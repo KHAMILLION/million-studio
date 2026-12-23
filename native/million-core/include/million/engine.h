@@ -1,0 +1,128 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#pragma once
+#include <array>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "million/audio_device.h"
+#include "million/latency_probe.h"
+#include "million/session.h"
+
+namespace million {
+
+// Lets one engine run on a 2 GB phone and on a fast one.
+struct Performance {
+  int maxTracks = 8;
+  int bufferBursts = 3;
+  int prefetchMs = 1000;
+  int recordBits = 24;
+};
+
+struct Result {
+  bool ok = true;
+  std::string error;
+  static Result fail(std::string e) { return {false, std::move(e)}; }
+};
+
+struct TakeResult : Result {
+  std::string path;
+  int64_t frames = 0;         // length of the recorded file
+  int64_t startFrame = 0;     // song position when recording began
+  double reportedDelayMs = -1;  // system's own estimate, or -1 if unknown
+  int64_t lostFrames = 0;     // microphone audio that did not reach the file
+};
+
+struct ExportResult : Result {
+  int64_t frames = 0, clippedSamples = 0;
+  float peak = 0;
+};
+
+enum class State { Stopped, Playing, Recording, Measuring, Ended, DeviceLost };
+
+struct Status {
+  State state = State::Stopped;
+  int64_t position = 0;
+  float outputPeak = 0, inputPeak = 0;
+  int64_t missedFrames = 0;  // our own dropouts: storage was too slow
+  int xruns = 0;             // dropouts counted by the system
+  float load95 = 0, loadMax = 0;  // share of the available time used, 0..1
+  double delayMs = -1;
+  bool recordingFailed = false;
+  DeviceInfo device;
+};
+
+// The control side may be called from any ordinary thread. The audio thread
+// only ever runs process(), which takes no locks and allocates no memory.
+class Engine : private AudioCallback {
+ public:
+  explicit Engine(std::unique_ptr<AudioDevice> device, Performance performance = {});
+  ~Engine() override;
+
+  Result setPerformance(const Performance& p);  // only while stopped
+  Result setSong(const SongSpec& song);         // only while stopped
+  Result play(int64_t fromFrame);               // while playing, this seeks
+  Result record(const std::string& path, int64_t fromFrame);
+  TakeResult stop();  // path is empty unless a take was recorded
+  Status status();
+
+  bool setTrackGain(int track, float gain);
+  bool setTrackPan(int track, float pan);
+  bool setTrackMute(int track, bool on);
+  bool setTrackSolo(int track, bool on);
+  bool setEffectEnabled(int track, int effect, bool on);
+  bool setMasterGain(float gain);
+
+  LatencyResult measureDelay();  // blocks for about five seconds
+
+  // Renders faster than real time through the same mixer as playback.
+  // progress gets 0..1 and may return false to cancel.
+  static ExportResult exportWav(const SongSpec& song, const std::string& path, int bits,
+                                const std::function<bool(float)>& progress = {});
+
+ private:
+  void process(const float* in, float* out, int frames) noexcept override;
+  void deviceLost() noexcept override { lost_.store(true); }
+  void diskLoop();
+  Result start(int64_t fromFrame, std::unique_ptr<Recorder> recorder);
+  void publish(std::unique_ptr<Session> session);
+  void retireOld();
+  void resetMeters();
+  TakeResult stopLocked();
+  TrackControls* track(int index);
+
+  std::unique_ptr<AudioDevice> device_;
+  Performance perf_;
+  std::mutex mutex_;         // control calls
+  std::mutex sessionMutex_;  // sessions_ and recorder_, shared with the disk thread
+
+  SongSpec song_;
+  std::shared_ptr<MixControls> controls_;
+  std::vector<std::unique_ptr<Session>> sessions_;
+  std::unique_ptr<Recorder> recorder_;
+  std::string takePath_;
+  int64_t takeStart_ = 0;
+  double takeDelay_ = -1;
+  int64_t lastPosition_ = 0, oldMissed_ = 0;
+  bool open_ = false;
+
+  // Hand-over to the audio thread. A session may be deleted only when it is
+  // neither current_ nor inUse_.
+  std::atomic<Session*> current_{nullptr}, inUse_{nullptr};
+  std::atomic<LatencyProbe*> probe_{nullptr};
+  std::atomic<bool> lost_{false};
+  std::atomic<float> inputPeak_{0};
+  std::array<std::atomic<uint32_t>, 64> load_{};  // histogram, 1/32 of the budget each
+  std::atomic<float> loadMax_{0};
+
+  std::thread disk_;
+  std::atomic<bool> quit_{false};
+};
+
+}  // namespace million

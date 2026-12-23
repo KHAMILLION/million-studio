@@ -1,0 +1,5 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": { "strict": true, "allowImportingTsExtensions": true, "noUnusedLocals": true, "types": ["node", "react-native"] },
+  "include": ["index.ts", "src", "tests"]
+}

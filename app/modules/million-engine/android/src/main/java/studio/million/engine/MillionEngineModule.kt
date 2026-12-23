@@ -1,0 +1,136 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package studio.million.engine
+
+import android.app.ActivityManager
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Build
+import android.view.WindowManager
+import expo.modules.kotlin.exception.CodedException
+import expo.modules.kotlin.functions.Coroutine
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+
+class MillionEngineModule : Module() {
+  private val context: Context
+    get() = appContext.reactContext ?: throw CodedException("The app is not ready yet")
+  private val audio: AudioManager
+    get() = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+  @Volatile private var interrupted = false
+  private var focus: AudioFocusRequest? = null
+
+  override fun definition() = ModuleDefinition {
+    Name("MillionEngine")
+
+    Function("deviceInfo") { deviceInfo() }
+    Function("status") { JSONObject(Native.status()).put("interrupted", interrupted).toString() }
+    Function("setEffectEnabled") { track: Int, effect: Int, on: Boolean -> Native.setEffectEnabled(track, effect, on) }
+    Function("setTrackGain") { track: Int, gain: Float -> Native.setTrackGain(track, gain) }
+    Function("setTrackMute") { track: Int, on: Boolean -> Native.setTrackMute(track, on) }
+    Function("exportProgress") { Native.exportProgress() }
+    Function("exportCancel") { Native.exportCancel() }
+
+    // Anything that opens a device or touches storage runs off the UI thread.
+    AsyncFunction("setPerformance") Coroutine { tracks: Int, bursts: Int, prefetchMs: Int, bits: Int ->
+      withContext(Dispatchers.IO) { Native.setPerformance(tracks, bursts, prefetchMs, bits) }
+    }
+    AsyncFunction("setSong") Coroutine { json: String ->
+      withContext(Dispatchers.IO) { Native.withSong(json) { Native.setSong(it) } }
+    }
+    AsyncFunction("play") Coroutine { from: Double ->
+      withContext(Dispatchers.IO) { begin(); Native.play(from.toLong()) }
+    }
+    AsyncFunction("record") Coroutine { uri: String, from: Double ->
+      withContext(Dispatchers.IO) { begin(); Native.record(Files.path(uri), from.toLong()) }
+    }
+    AsyncFunction("stop") Coroutine { ->
+      withContext(Dispatchers.IO) { Native.stop().also { end() } }
+    }
+    AsyncFunction("measureDelay") Coroutine { ->
+      withContext(Dispatchers.IO) { begin(); Native.measureDelay().also { end() } }
+    }
+    AsyncFunction("exportWav") Coroutine { json: String, uri: String, bits: Int ->
+      withContext(Dispatchers.IO) { Native.withSong(json) { Native.exportWav(it, Files.path(uri), bits) } }
+    }
+    AsyncFunction("importAudio") Coroutine { source: String, destination: String ->
+      withContext(Dispatchers.IO) { AudioImporter.import(context, source, Files.path(destination)) }
+    }
+    AsyncFunction("inspectWav") Coroutine { uri: String ->
+      withContext(Dispatchers.IO) { Native.inspectWav(Files.path(uri)) }
+    }
+    AsyncFunction("writeTextSafely") Coroutine { uri: String, text: String ->
+      withContext(Dispatchers.IO) { Files.writeTextSafely(Files.path(uri), text) }
+    }
+    AsyncFunction("saveToMusic") Coroutine { uri: String, name: String ->
+      withContext(Dispatchers.IO) { Files.saveToMusic(context, Files.path(uri), name) }
+    }
+
+    OnDestroy { Native.stop(); end() }
+  }
+
+  /** Asks other apps to be quiet, and notices when a call takes over. */
+  private fun begin() {
+    interrupted = false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focus == null) {
+      val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        .setAudioAttributes(
+          AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(),
+        )
+        .setOnAudioFocusChangeListener { change ->
+          if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) interrupted = true
+        }
+        .build()
+      audio.requestAudioFocus(request)
+      focus = request
+    }
+    keepScreenOn(true)
+  }
+
+  private fun end() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) focus?.let { audio.abandonAudioFocusRequest(it) }
+    focus = null
+    keepScreenOn(false)
+  }
+
+  private fun keepScreenOn(on: Boolean) {
+    val activity = appContext.currentActivity ?: return
+    activity.runOnUiThread {
+      if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+  }
+
+  private fun deviceInfo(): String {
+    val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    val memory = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
+    val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
+    val bluetooth = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, 26, 27)
+    val wired = setOf(
+      AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+      AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE,
+    )
+    return JSONObject()
+      .put("maker", Build.MANUFACTURER).put("model", Build.MODEL)
+      .put("android", Build.VERSION.RELEASE).put("api", Build.VERSION.SDK_INT)
+      .put("cores", Runtime.getRuntime().availableProcessors())
+      .put("memoryMb", memory.totalMem / (1024 * 1024))
+      .put("lowMemoryDevice", manager.isLowRamDevice)
+      .put("freeStorageMb", File(context.filesDir.path).usableSpace / (1024 * 1024))
+      .put("lowLatencyFeature", context.packageManager.hasSystemFeature("android.hardware.audio.low_latency"))
+      .put("nativeBurst", audio.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER) ?: "")
+      .put("nativeRate", audio.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE) ?: "")
+      .put("headphones", if (outputs.any { it in bluetooth }) "bluetooth" else if (outputs.any { it in wired }) "wired" else "none")
+      .toString()
+  }
+}

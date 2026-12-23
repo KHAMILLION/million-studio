@@ -1,0 +1,138 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import { Asset as BundledFile } from 'expo-asset';
+
+import { addImport, addTake, setVocalEffect, songLength, vocalIndex } from './edit';
+import { engine, LEVELS, suggestedLevel, type Level, type Status } from './engine';
+import { createProject, toEngineSong, type Project } from './format';
+import { assetUri, deleteProject, exportFile, newAudioFile, openProject, saveProject } from './storage';
+
+// The feasibility test. It drives the same code as the buttons on the screen:
+// import, play, record, save, reopen, export. Pass marks were fixed before
+// testing began; see docs/STATUS.md.
+
+export interface Check { name: string; pass: boolean; detail: string }
+export interface Report { app: string; when: string; phone: unknown; level: Level; seconds: number; checks: Check[]; passed: boolean }
+
+const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+const percent = (x: number) => `${Math.round(x * 100)}%`;
+
+export async function runSelfTest(options: { seconds: number; level?: Level; onStep?: (s: string) => void }): Promise<Report> {
+  const phone = engine.deviceInfo();
+  const level = options.level ?? suggestedLevel(phone);
+  const checks: Check[] = [];
+  let project: Project = createProject('Self test');
+
+  const check = async (name: string, body: () => Promise<{ pass: boolean; detail: string }>) => {
+    options.onStep?.(name);
+    try { checks.push({ name, ...(await body()) }); }
+    catch (e) { checks.push({ name, pass: false, detail: e instanceof Error ? e.message : String(e) }); }
+    finally { await engine.stop(); }
+  };
+  const load = (p: Project) => engine.setSong(toEngineSong(p, assetUri(p)).song);
+  const playFor = async (seconds: number, during?: () => void): Promise<Status> => {
+    const loops = Math.max(1, seconds * 1000);
+    await engine.play(0);
+    await wait(Math.min(1000, loops / 2));
+    during?.();
+    const until = Date.now() + loops;
+    let s = engine.status(), missed = 0, xruns = 0, worst = s.load95, peak = 0;
+    while (Date.now() < until) {
+      await wait(200);
+      s = engine.status();
+      peak = Math.max(peak, s.outputPeak);
+      worst = Math.max(worst, s.load95);
+      if (s.state === 'ended') { missed += s.missedFrames; xruns += s.xruns; await engine.stop(); await engine.play(0); }
+      if (s.state === 'deviceLost') throw new Error('The audio device disappeared');
+      if (s.interrupted) throw new Error('Another app or a call took over the sound. Please run the test again.');
+    }
+    return { ...s, missedFrames: s.missedFrames + missed, xruns: s.xruns + xruns, load95: worst, outputPeak: peak };
+  };
+  const describe = (s: Status) => `${s.missedFrames} missed frames, ${s.xruns} system dropouts, load ${percent(s.load95)}, ${s.api}, burst ${s.burst}, buffer ${s.buffer}`;
+
+  await engine.setLevel(level);
+
+  await check('Import an MP3 beat', async () => {
+    const [file] = await BundledFile.loadAsync(require('../assets/test-beat.mp3'));
+    const target = newAudioFile(project);
+    const r = await engine.importAudio(file.localUri ?? file.uri, target.uri);
+    project = addImport(project, { id: target.id, file: target.file, kind: 'import', name: 'Test beat', channels: r.channels, frames: r.frames, sampleRate: 48000 });
+    const s = r.frames / 48000;
+    return { pass: Math.abs(s - 8) < 0.15, detail: `${s.toFixed(2)} seconds, ${r.channels} channels (expected 8 seconds)` };
+  });
+
+  await check('Play 8 tracks at once', async () => {
+    const beat = project.tracks[0];
+    await load({ ...project, tracks: Array.from({ length: 8 }, (_, i) => ({ ...beat, id: `t${i}`, gainDb: -18 })) });
+    const s = await playFor(options.seconds);
+    return { pass: s.missedFrames === 0 && s.xruns <= 1 && s.outputPeak > 0.01, detail: describe(s) };
+  });
+
+  await check('Sound survives a frozen screen', async () => {
+    const s = await playFor(3, () => { const end = Date.now() + 2000; while (Date.now() < end); });
+    return { pass: s.missedFrames === 0 && s.xruns <= 1, detail: `Screen blocked for 2 seconds: ${describe(s)}` };
+  });
+
+  await check('Record while playing', async () => {
+    await load(project);
+    const target = newAudioFile(project);
+    await engine.record(target.uri, 0);
+    const seconds = Math.min(6, options.seconds);
+    await wait(seconds * 1000);
+    const live = engine.status();
+    const take = await engine.stop();
+    if (!take.ok) throw new Error(take.error);
+    const file = await engine.inspectWav(target.uri);
+    project = addTake(project, { id: target.id, file: target.file, kind: 'recording', name: 'Take', channels: 1, frames: take.frames, sampleRate: 48000 }, take.startFrame, Math.max(0, take.delayMs));
+    return {
+      pass: take.lostFrames === 0 && live.missedFrames === 0 && file.frames === take.frames && take.frames > (seconds - 1) * 48000,
+      detail: `${(take.frames / 48000).toFixed(2)} seconds, ${file.bits}-bit, ${take.lostFrames} lost frames, system delay estimate ${take.delayMs < 0 ? 'unknown' : `${take.delayMs.toFixed(1)} ms`}`,
+    };
+  });
+
+  await check('Save, close and reopen the project', async () => {
+    await saveProject(project);
+    const { project: again, warnings } = await openProject(project.id);
+    const same = JSON.stringify({ ...again, modifiedAt: '' }) === JSON.stringify({ ...project, modifiedAt: '' });
+    project = again;
+    await load(again);
+    const s = await playFor(2);
+    return { pass: same && !warnings.length && s.outputPeak > 0.01, detail: `${again.tracks.length} tracks, ${again.assets.length} audio files, plays after reopening` };
+  });
+
+  await check('Play with all four effects on the vocal', async () => {
+    const at = vocalIndex(project);
+    if (at < 0) throw new Error('There is no recording to test with');
+    let wet = project;
+    for (let i = 0; i < 4; i++) wet = setVocalEffect(wet, i, true);
+    // Eight tracks, each with the full chain: heavier than a real song.
+    const vocal = wet.tracks[at];
+    await load({ ...wet, tracks: Array.from({ length: 8 }, (_, i) => ({ ...vocal, id: `t${i}` })) });
+    const s = await playFor(Math.min(options.seconds, 60));
+    return { pass: s.missedFrames === 0 && s.load95 < 0.7, detail: `32 effects running: ${describe(s)} (limit 70%)` };
+  });
+
+  await check('Export the song as WAV', async () => {
+    const out = exportFile(project), begin = Date.now();
+    const r = await engine.exportWav(toEngineSong(project, assetUri(project)).song, out.uri, 16);
+    const file = await engine.inspectWav(out.uri), seconds = (Date.now() - begin) / 1000;
+    return {
+      pass: file.frames >= songLength(project) && file.channels === 2 && file.bits === 16 && r.peak > 0.01,
+      detail: `${(file.frames / 48000).toFixed(1)} seconds exported in ${seconds.toFixed(1)} seconds`,
+    };
+  });
+
+  deleteProject(project.id);
+  return {
+    app: '0.1.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    checks, passed: checks.every((c) => c.pass),
+  };
+}
+
+export const reportText = (r: Report) => [
+  `Million Studio engine test: ${r.passed ? 'PASSED' : 'NOT PASSED'}`,
+  ...r.checks.map((c) => `${c.pass ? 'PASS' : 'FAIL'}  ${c.name}\n      ${c.detail}`),
+  '', JSON.stringify({ ...r, performance: LEVELS[r.level], checks: undefined }),
+].join('\n');

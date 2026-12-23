@@ -1,0 +1,287 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The Million Studio project format. This file is the reference
+// implementation of docs/PROJECT_FORMAT.md. It has no dependencies and knows
+// nothing about React Native, Android or the audio engine.
+
+export const FORMAT = 'million-studio-project';
+export const FORMAT_VERSION = '0.2.0';
+export const SAMPLE_RATE = 48000;
+export const TICKS_PER_BEAT = 960;
+
+export interface Effect {
+  id: string;
+  type: string; // "million.eq", ...
+  version: number; // so an old song keeps its sound when an effect improves
+  enabled: boolean;
+  params: Record<string, number>; // real units: dB, Hz, ms
+}
+export interface AutomationPoint { frame: number; value: number; curve: 'linear' | 'hold' }
+export interface AutomationLane { target: string; points: AutomationPoint[] } // "gainDb", "pan", "effects/<id>/<param>"
+export interface AudioClip {
+  id: string;
+  type: 'audio';
+  asset: string;
+  startFrame: number; // position in the song
+  sourceStartFrame: number; // position inside the recording
+  lengthFrames: number;
+  gainDb: number;
+  fadeInFrames: number;
+  fadeOutFrames: number;
+}
+export interface Note { tick: number; lengthTicks: number; pitch: number; velocity: number } // pitch 0-127, velocity 1-127
+export interface MidiClip {
+  id: string;
+  type: 'midi';
+  startTick: number;
+  lengthTicks: number;
+  notes: Note[];
+  controls: { tick: number; controller: number; value: number }[];
+}
+export interface Track {
+  id: string;
+  type: 'audio' | 'midi';
+  name: string;
+  gainDb: number;
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  instrument?: { type: string; params: Record<string, number> };
+  effects: Effect[];
+  automation: AutomationLane[];
+  clips: (AudioClip | MidiClip)[];
+}
+export interface Asset {
+  id: string;
+  file: string; // inside the project folder, always with "/"
+  kind: 'import' | 'recording';
+  name: string;
+  channels: number;
+  frames: number;
+  sampleRate: number;
+}
+export interface Project {
+  format: typeof FORMAT;
+  formatVersion: string;
+  id: string;
+  title: string;
+  createdAt: string;
+  modifiedAt: string;
+  sampleRate: number;
+  ticksPerBeat: number;
+  tempoMap: { tick: number; bpm: number }[];
+  timeSignatures: { tick: number; numerator: number; denominator: number }[];
+  master: { gainDb: number; effects: Effect[]; automation: AutomationLane[] };
+  assets: Asset[];
+  tracks: Track[];
+  settings: Record<string, unknown>;
+}
+
+export class FormatError extends Error {}
+
+let counter = 0;
+export function newId(prefix: string): string {
+  counter = (counter + 1) % 1296;
+  return `${prefix}_${Date.now().toString(36)}${counter.toString(36).padStart(2, '0')}${Math.floor(Math.random() * 46656).toString(36).padStart(3, '0')}`;
+}
+
+export function createProject(title: string, now = new Date()): Project {
+  return {
+    format: FORMAT, formatVersion: FORMAT_VERSION, id: newId('p'), title,
+    createdAt: now.toISOString(), modifiedAt: now.toISOString(),
+    sampleRate: SAMPLE_RATE, ticksPerBeat: TICKS_PER_BEAT,
+    tempoMap: [{ tick: 0, bpm: 120 }], timeSignatures: [{ tick: 0, numerator: 4, denominator: 4 }],
+    master: { gainDb: 0, effects: [], automation: [] },
+    assets: [], tracks: [], settings: {},
+  };
+}
+
+export function newTrack(name: string, type: Track['type'] = 'audio'): Track {
+  return { id: newId('t'), type, name, gainDb: 0, pan: 0, mute: false, solo: false, effects: [], automation: [], clips: [] };
+}
+
+// ---- Reading ----
+
+type Json = Record<string, any>;
+
+/** Each step turns one older version into the next. Never edit a released step. */
+const MIGRATIONS: { from: string; to: string; run: (p: Json) => void }[] = [
+  {
+    from: '0.1.0', to: '0.2.0',
+    run(p) {
+      // 0.1 was a published draft: tempo list called "tempo", clip positions
+      // in ticks, volume called "volumeDb", no ids on clips or effects.
+      p.tempoMap = p.tempo ?? [{ tick: 0, bpm: 120 }];
+      delete p.tempo;
+      p.ticksPerBeat ??= 960;
+      p.id ??= newId('p');
+      p.createdAt ??= new Date(0).toISOString();
+      p.modifiedAt ??= p.createdAt;
+      p.timeSignatures ??= [{ tick: 0, numerator: 4, denominator: 4 }];
+      p.master ??= { gainDb: 0, effects: [], automation: [] };
+      p.settings ??= {};
+      for (const a of p.assets ?? []) {
+        a.kind ??= 'import'; a.name ??= a.file; a.sampleRate ??= p.sampleRate; a.frames ??= 0;
+      }
+      for (const t of p.tracks ?? []) {
+        t.gainDb = t.volumeDb ?? 0; delete t.volumeDb;
+        t.mute ??= false; t.solo ??= false; t.automation ??= []; t.effects ??= [];
+        for (const e of t.effects) { e.id ??= newId('fx'); e.enabled ??= true; }
+        for (const c of t.clips ?? []) {
+          c.id ??= newId('c'); c.type ??= 'audio';
+          c.startFrame = tickToFrame(c.startTick ?? 0, p.tempoMap, p.ticksPerBeat, p.sampleRate); delete c.startTick;
+          c.sourceStartFrame = c.sourceStartSample ?? 0; delete c.sourceStartSample;
+          c.lengthFrames = c.lengthSamples ?? 0; delete c.lengthSamples;
+          c.fadeInFrames = Math.round(((c.fadeInMs ?? 0) * p.sampleRate) / 1000); delete c.fadeInMs;
+          c.fadeOutFrames = Math.round(((c.fadeOutMs ?? 0) * p.sampleRate) / 1000); delete c.fadeOutMs;
+          c.gainDb ??= 0;
+        }
+      }
+    },
+  },
+];
+
+export function tickToFrame(tick: number, tempo: { tick: number; bpm: number }[], ticksPerBeat = TICKS_PER_BEAT, rate = SAMPLE_RATE): number {
+  let seconds = 0;
+  for (let i = 0; i < tempo.length; i++) {
+    const from = tempo[i].tick;
+    if (tick <= from && i > 0) break;
+    const to = i + 1 < tempo.length ? Math.min(tick, tempo[i + 1].tick) : tick;
+    seconds += ((to - from) / ticksPerBeat) * (60 / tempo[i].bpm);
+  }
+  return Math.round(seconds * rate);
+}
+
+const parts = (v: string) => v.split('.').map(Number);
+
+/**
+ * Opens a project file. Anything this version does not understand is kept
+ * exactly as it was, so saving never destroys a newer app's work.
+ */
+export function parseProject(text: string): { project: Project; warnings: string[] } {
+  let p: Json;
+  try { p = JSON.parse(text); } catch { throw new FormatError('The project file is damaged and cannot be read'); }
+  if (!p || typeof p !== 'object' || p.format !== FORMAT) throw new FormatError('This is not a Million Studio project');
+  if (typeof p.formatVersion !== 'string' || !/^\d+\.\d+\.\d+$/.test(p.formatVersion)) throw new FormatError('The project has no valid version');
+  const warnings: string[] = [];
+  for (const m of MIGRATIONS) if (p.formatVersion === m.from) { m.run(p); p.formatVersion = m.to; }
+  const [major, minor] = parts(p.formatVersion), [ourMajor, ourMinor] = parts(FORMAT_VERSION);
+  if (major > ourMajor) throw new FormatError('This project was made by a newer Million Studio. Please update the app');
+  if (major < ourMajor || minor < ourMinor) throw new FormatError(`Version ${p.formatVersion} projects cannot be opened`);
+  if (minor > ourMinor) warnings.push('This project was made by a newer version. Some parts may not play here, but they are kept.');
+  validate(p);
+  return { project: p as Project, warnings };
+}
+
+function validate(p: Json): void {
+  const bad = (what: string): never => { throw new FormatError(`The project file is damaged: ${what}`); };
+  const num = (v: unknown, what: string, min = -Infinity, max = Infinity) => {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) bad(what);
+  };
+  const int = (v: unknown, what: string, min = 0) => { num(v, what, min, Number.MAX_SAFE_INTEGER); if (!Number.isInteger(v)) bad(what); };
+  const list = (v: unknown, what: string): Json[] => (Array.isArray(v) ? v : bad(what));
+  const unique = (seen: Set<string>, v: unknown, what: string) => {
+    if (typeof v !== 'string' || !v || seen.has(v)) bad(what);
+    seen.add(v as string);
+  };
+  if (typeof p.title !== 'string') bad('title');
+  if (p.sampleRate !== SAMPLE_RATE) bad('sampleRate');
+  int(p.ticksPerBeat, 'ticksPerBeat', 1);
+  const tempo = list(p.tempoMap, 'tempoMap');
+  if (!tempo.length || tempo[0].tick !== 0) bad('tempoMap');
+  tempo.forEach((t, i) => { int(t.tick, 'tempo tick', i ? tempo[i - 1].tick + 1 : 0); num(t.bpm, 'bpm', 1, 1000); });
+  list(p.timeSignatures, 'timeSignatures');
+  const effects = (v: unknown, where: string) => {
+    const ids = new Set<string>();
+    for (const e of list(v, `${where} effects`)) {
+      unique(ids, e.id, 'effect id');
+      if (typeof e.type !== 'string' || typeof e.enabled !== 'boolean') bad(`${where} effect`);
+      for (const [k, x] of Object.entries(e.params ?? bad('effect params'))) num(x, `effect setting ${k}`);
+    }
+  };
+  const lanes = (v: unknown, where: string) => {
+    for (const l of list(v, `${where} automation`)) {
+      if (typeof l.target !== 'string') bad('automation target');
+      let last = -1;
+      for (const pt of list(l.points, 'automation points')) { int(pt.frame, 'automation frame', last + 1); num(pt.value, 'automation value'); last = pt.frame; }
+    }
+  };
+  if (!p.master) bad('master');
+  num(p.master.gainDb, 'master volume', -200, 24);
+  effects(p.master.effects, 'master');
+  lanes(p.master.automation, 'master');
+  const assets = new Map<string, Json>(), assetIds = new Set<string>();
+  for (const a of list(p.assets, 'assets')) {
+    unique(assetIds, a.id, 'asset id');
+    // A shared project must never reach outside its own folder.
+    if (typeof a.file !== 'string' || !a.file || /^[/\\]|^[a-z]+:|\\|(^|\/)\.\.?(\/|$)|\0/i.test(a.file)) bad('asset file');
+    int(a.frames, 'asset length'); int(a.channels, 'asset channels', 1);
+    assets.set(a.id, a);
+  }
+  const trackIds = new Set<string>(), clipIds = new Set<string>();
+  for (const t of list(p.tracks, 'tracks')) {
+    unique(trackIds, t.id, 'track id');
+    if (typeof t.name !== 'string' || typeof t.mute !== 'boolean' || typeof t.solo !== 'boolean') bad('track');
+    num(t.gainDb, 'track volume', -200, 24); num(t.pan, 'pan', -1, 1);
+    effects(t.effects, 'track'); lanes(t.automation, 'track');
+    for (const c of list(t.clips, 'clips')) {
+      unique(clipIds, c.id, 'clip id');
+      if (c.type === 'audio') {
+        if (!assets.has(c.asset)) bad('clip refers to missing audio');
+        int(c.startFrame, 'clip start'); int(c.sourceStartFrame, 'clip source'); int(c.lengthFrames, 'clip length');
+        num(c.gainDb, 'clip volume', -200, 24); int(c.fadeInFrames, 'fade in'); int(c.fadeOutFrames, 'fade out');
+      } else if (c.type === 'midi') {
+        int(c.startTick, 'clip start'); int(c.lengthTicks, 'clip length');
+        for (const n of list(c.notes, 'notes')) { int(n.tick, 'note'); int(n.lengthTicks, 'note length'); num(n.pitch, 'pitch', 0, 127); num(n.velocity, 'velocity', 1, 127); }
+      }
+    }
+  }
+}
+
+// ---- Writing ----
+
+export function serialiseProject(p: Project, now = new Date()): string {
+  const out = { ...p, modifiedAt: now.toISOString() };
+  const text = JSON.stringify(out, null, 2) + '\n';
+  parseProject(text); // never save something that could not be opened again
+  return text;
+}
+
+// ---- Handing a project to the engine ----
+
+export const dbToGain = (db: number) => (db <= -100 ? 0 : Math.pow(10, db / 20));
+const ENGINE_EFFECTS = new Set(['million.eq', 'million.compressor', 'million.delay', 'million.reverb']);
+
+export interface EngineSong {
+  masterGain: number;
+  tracks: {
+    gain: number; pan: number; mute: boolean; solo: boolean;
+    clips: { uri: string; start: number; sourceStart: number; length: number; gain: number; fadeIn: number; fadeOut: number }[];
+    effects: { type: string; enabled: boolean; params: Record<string, number> }[];
+  }[];
+}
+
+/** `skipped` names what is in the project but cannot be heard yet. */
+export function toEngineSong(p: Project, assetUri: (a: Asset) => string): { song: EngineSong; skipped: string[] } {
+  const skipped = new Set<string>();
+  const assets = new Map(p.assets.map((a) => [a.id, a]));
+  if (p.master.effects.some((e) => e.enabled)) skipped.add('effects on the whole song');
+  if (p.master.automation.length || p.tracks.some((t) => t.automation.length)) skipped.add('automation');
+  const tracks = p.tracks.map((t) => {
+    if (t.clips.some((c) => c.type !== 'audio')) skipped.add('MIDI');
+    return {
+      gain: dbToGain(t.gainDb), pan: t.pan, mute: t.mute, solo: t.solo,
+      clips: t.clips.filter((c): c is AudioClip => c.type === 'audio').map((c) => ({
+        uri: assetUri(assets.get(c.asset)!), start: c.startFrame, sourceStart: c.sourceStartFrame, length: c.lengthFrames,
+        gain: dbToGain(c.gainDb), fadeIn: c.fadeInFrames, fadeOut: c.fadeOutFrames,
+      })),
+      effects: t.effects.map((e) => {
+        if (!ENGINE_EFFECTS.has(e.type)) skipped.add(`the effect "${e.type}"`);
+        return { type: e.type, enabled: e.enabled, params: e.params };
+      }),
+    };
+  });
+  return { song: { masterGain: dbToGain(p.master.gainDb), tracks }, skipped: [...skipped] };
+}

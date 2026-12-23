@@ -1,0 +1,69 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import { requireNativeModule } from 'expo';
+
+import type { EngineSong } from './format';
+
+// Typed access to the C++ engine. The screen never talks to it directly.
+const native = requireNativeModule('MillionEngine');
+
+export interface Reply { ok: boolean; error: string }
+export interface Take extends Reply { path: string; frames: number; startFrame: number; delayMs: number; lostFrames: number }
+export interface Imported extends Reply { frames: number; channels: number }
+export interface Exported extends Reply { frames: number; clippedSamples: number; peak: number }
+export interface DelayResult extends Reply { ms: number; spreadMs: number; found: number }
+export interface WavInfo extends Reply { frames: number; channels: number; sampleRate: number; bits: number }
+export interface Status {
+  state: 'stopped' | 'playing' | 'recording' | 'measuring' | 'ended' | 'deviceLost';
+  position: number; outputPeak: number; inputPeak: number;
+  missedFrames: number; xruns: number; load95: number; loadMax: number; delayMs: number;
+  recordingFailed: boolean; interrupted: boolean;
+  api: string; burst: number; buffer: number; lowLatency: boolean; exclusive: boolean;
+}
+export interface DeviceInfo {
+  maker: string; model: string; android: string; api: number; cores: number;
+  memoryMb: number; lowMemoryDevice: boolean; freeStorageMb: number;
+  lowLatencyFeature: boolean; nativeBurst: string; nativeRate: string;
+  headphones: 'none' | 'wired' | 'bluetooth';
+}
+
+export type Level = 'basic' | 'standard' | 'fast';
+export const LEVELS: Record<Level, { tracks: number; bursts: number; prefetchMs: number; bits: number; about: string }> = {
+  basic: { tracks: 8, bursts: 6, prefetchMs: 2000, bits: 16, about: 'Safest. For phones with 2 to 3 GB of memory' },
+  standard: { tracks: 8, bursts: 3, prefetchMs: 1000, bits: 24, about: 'For most phones' },
+  fast: { tracks: 16, bursts: 2, prefetchMs: 500, bits: 24, about: 'Least delay. For strong phones' },
+};
+export function suggestedLevel(d: DeviceInfo): Level {
+  if (d.lowMemoryDevice || d.memoryMb < 3300) return 'basic';
+  return d.memoryMb < 6500 ? 'standard' : 'fast';
+}
+
+const read = async <T extends Reply>(reply: Promise<string>): Promise<T> => {
+  const r = JSON.parse(await reply) as T;
+  if (!r.ok) throw new Error(r.error || 'The audio engine reported a problem');
+  return r;
+};
+
+export const engine = {
+  deviceInfo: (): DeviceInfo => JSON.parse(native.deviceInfo()),
+  status: (): Status => JSON.parse(native.status()),
+  setLevel: (l: Level) => read<Reply>(native.setPerformance(LEVELS[l].tracks, LEVELS[l].bursts, LEVELS[l].prefetchMs, LEVELS[l].bits)),
+  setSong: (s: EngineSong) => read<Reply>(native.setSong(JSON.stringify(s))),
+  play: (from = 0) => read<Reply>(native.play(from)),
+  record: (uri: string, from = 0) => read<Reply>(native.record(uri, from)),
+  // A take can be partly damaged and still worth keeping, so no exception here.
+  stop: async (): Promise<Take> => JSON.parse(await native.stop()),
+  setEffectEnabled: (track: number, effect: number, on: boolean): boolean => native.setEffectEnabled(track, effect, on),
+  setTrackGain: (track: number, gain: number): boolean => native.setTrackGain(track, gain),
+  setTrackMute: (track: number, on: boolean): boolean => native.setTrackMute(track, on),
+  measureDelay: async (): Promise<DelayResult> => JSON.parse(await native.measureDelay()),
+  importAudio: (source: string, destination: string) => read<Imported>(native.importAudio(source, destination)),
+  inspectWav: (uri: string) => read<WavInfo>(native.inspectWav(uri)),
+  exportWav: (s: EngineSong, uri: string, bits: 16 | 24) => read<Exported>(native.exportWav(JSON.stringify(s), uri, bits)),
+  exportProgress: (): number => native.exportProgress(),
+  exportCancel: (): void => native.exportCancel(),
+  writeTextSafely: (uri: string, text: string): Promise<void> => native.writeTextSafely(uri, text),
+  saveToMusic: (uri: string, name: string): Promise<string> => native.saveToMusic(uri, name),
+};

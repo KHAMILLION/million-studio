@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+"""Installs the app on a running emulator, starts its self test and checks the
+result. An emulator has no real microphone, speaker or audio timing, so only
+"does it work" is judged here. "Is it fast enough" needs a real phone."""
+import json, os, subprocess, sys, time
+
+PACKAGE = "studio.million.poc"
+MUST_PASS = {"Import an MP3 beat", "Record while playing", "Save, close and reopen the project", "Export the song as WAV"}
+
+
+def adb(*args, check=True):
+    return subprocess.run(["adb", *args], capture_output=True, text=True, check=check).stdout
+
+
+def find_result(log):
+    for line in log.splitlines():
+        if "MILLION_RESULT" in line and "{" in line:
+            try:
+                return json.loads(line[line.index("{"): line.rindex("}") + 1])
+            except ValueError:
+                pass
+    return None
+
+
+def main():
+    os.makedirs("build", exist_ok=True)
+    adb("install", "-r", "-g", sys.argv[1])
+    adb("logcat", "-c", check=False)
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "millionstudio-poc://selftest", PACKAGE)
+    result, log = None, ""
+    for _ in range(60):
+        time.sleep(5)
+        log = adb("logcat", "-d", "-v", "raw", check=False)
+        result = find_result(log)
+        if result or "FATAL EXCEPTION" in log or "Fatal signal" in log:
+            break
+    open("build/emulator-log.txt", "w").write(log)
+    if not result:
+        print("\n".join(log.splitlines()[-150:]))
+        print("\nThe self test did not finish.")
+        return 1
+    json.dump(result, open("build/emulator-result.json", "w"), indent=2)
+    failed = 0
+    for c in result["checks"]:
+        needed = c["name"] in MUST_PASS
+        failed += needed and not c["pass"]
+        print(f"{'PASS' if c['pass'] else 'FAIL'}  {c['name']}{'' if needed else '  (information only here)'}\n      {c['detail']}")
+    return 1 if failed or not MUST_PASS <= {c["name"] for c in result["checks"]} else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

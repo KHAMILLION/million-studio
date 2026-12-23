@@ -1,0 +1,140 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#pragma once
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "million/effects.h"
+#include "million/spsc_ring.h"
+#include "million/wav.h"
+
+namespace million {
+
+// ---- What to play. Plain data, positions in frames at 48 kHz. ----
+
+struct ClipSpec {
+  std::string path;
+  int64_t timelineStart = 0;  // where the clip sits in the song
+  int64_t sourceStart = 0;    // where it starts inside the audio file
+  int64_t length = 0;
+  float gain = 1.0f;
+  int64_t fadeIn = 0, fadeOut = 0;
+};
+
+struct EffectSpec {
+  std::string type;
+  bool enabled = true;
+  std::vector<std::pair<std::string, float>> params;
+};
+
+struct TrackSpec {
+  float gain = 1.0f;
+  float pan = 0.0f;  // -1 left, +1 right
+  bool mute = false, solo = false;
+  std::vector<ClipSpec> clips;
+  std::vector<EffectSpec> effects;
+};
+
+struct SongSpec {
+  float masterGain = 1.0f;
+  std::vector<TrackSpec> tracks;
+  int64_t endFrame() const;
+};
+
+constexpr int kRate = 48000;
+constexpr int kMaxBlock = 512;
+constexpr int kMaxEffects = 8;
+
+// ---- Live controls, shared by the screen and the audio thread. ----
+
+struct TrackControls {
+  std::atomic<float> gain{1.0f}, pan{0.0f};
+  std::atomic<bool> mute{false}, solo{false};
+  std::atomic<bool> effectOn[kMaxEffects] = {};
+  std::atomic<float> peak{0.0f};
+};
+
+struct MixControls {
+  explicit MixControls(const SongSpec& song);
+  std::vector<std::unique_ptr<TrackControls>> tracks;
+  std::atomic<float> masterGain{1.0f};
+  std::atomic<float> masterPeak{0.0f};
+};
+
+// Writes the microphone to disk while the song plays.
+class Recorder {
+ public:
+  bool open(const std::string& path, int bits);
+  void push(const float* mono, int frames) noexcept;  // audio thread
+  void drain();                                       // disk thread
+  bool finish();                                      // after the audio thread has let go
+  int64_t frames() const { return writer_.frames(); }
+  int64_t lostFrames() const { return lost_.load(); }
+  bool failed() const { return failed_.load(); }
+
+ private:
+  SpscRing ring_{kRate * 4};
+  WavWriter writer_;
+  std::vector<float> scratch_ = std::vector<float>(4096);
+  int64_t gap_ = 0;  // audio thread only
+  std::atomic<int64_t> lost_{0};
+  std::atomic<bool> failed_{false};
+};
+
+// One continuous run of the song from a start position. Playback and export
+// both use this class, so an exported song is the same mix as the one heard.
+class Session {
+ public:
+  Session(const SongSpec& song, std::shared_ptr<MixControls> controls, int64_t startFrame,
+          int prefetchFrames);
+
+  bool open(std::string& error);  // opens every audio file and checks it
+  bool fill();                    // disk thread: true if anything was read
+  void process(const float* in, float* out, int frames) noexcept;  // audio thread
+
+  int64_t position() const { return position_.load(std::memory_order_relaxed); }
+  int64_t startFrame() const { return start_; }
+  int64_t endFrame() const { return end_; }
+  bool ended() const { return ended_.load(); }
+  int64_t missedFrames() const { return missed_.load(); }
+
+  // Asks for a short fade to silence. faded() becomes true once it is done.
+  void requestFadeOut() { fadeRequested_.store(true); }
+  bool faded() const { return faded_.load(); }
+
+  Recorder* recorder = nullptr;  // set before the session is published
+  bool runPastEnd = false;       // recording continues after the last clip
+
+ private:
+  struct Clip { ClipSpec spec; WavReader reader; };
+  struct Slot { std::unique_ptr<Effect> effect; float wet = 0; bool idle = true; };
+  struct Track {
+    explicit Track(size_t ring) : ring(ring) {}
+    std::vector<std::unique_ptr<Clip>> clips;
+    std::vector<Slot> effects;
+    SpscRing ring;          // interleaved stereo
+    int64_t owed = 0;       // samples to skip after a dropout, to stay in time
+    float left = 0, right = 0;  // smoothed gains
+  };
+  void readTrack(Track& t, int64_t frame, float* stereo, int frames);
+  void block(const float* in, float* out, int frames) noexcept;
+
+  SongSpec song_;
+  std::shared_ptr<MixControls> controls_;
+  int64_t start_, end_, fillAt_;
+  std::vector<std::unique_ptr<Track>> tracks_;
+  std::vector<float> diskMix_, diskMono_;
+  std::vector<float> scratch_, dry_;
+  float master_ = 0, fade_ = 1;
+  bool first_ = true;
+  std::atomic<int64_t> position_, missed_{0};
+  std::atomic<bool> ended_{false}, fadeRequested_{false}, faded_{false};
+};
+
+}  // namespace million

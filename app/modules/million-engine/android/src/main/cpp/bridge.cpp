@@ -1,0 +1,178 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Bridge between Kotlin and the engine. Results travel as short JSON texts,
+// so neither side needs to know the other's memory layout.
+#include <jni.h>
+
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <memory>
+#include <mutex>
+#include <string>
+
+#include "million/engine.h"
+#include "million/import_writer.h"
+#include "oboe_device.h"
+
+using namespace million;
+
+namespace {
+Engine& engine() {
+  // Lives as long as the app process. Never destroyed on purpose: Android may
+  // still deliver a late audio callback while the process shuts down.
+  static Engine* e = new Engine(std::make_unique<OboeDevice>());
+  return *e;
+}
+std::atomic<float> g_exportProgress{0};
+std::atomic<bool> g_exportCancel{false};
+
+std::string text(JNIEnv* env, jstring s) {
+  if (!s) return {};
+  const char* c = env->GetStringUTFChars(s, nullptr);
+  std::string out = c ? c : "";
+  if (c) env->ReleaseStringUTFChars(s, c);
+  return out;
+}
+
+class Json {
+ public:
+  Json& add(const char* k, const std::string& v) {
+    key(k); s_ += '"';
+    for (char ch : v) {
+      if (ch == '"' || ch == '\\') { s_ += '\\'; s_ += ch; }
+      else if (static_cast<unsigned char>(ch) < 0x20) s_ += ' ';
+      else s_ += ch;
+    }
+    s_ += '"';
+    return *this;
+  }
+  Json& add(const char* k, const char* v) { return add(k, std::string(v)); }
+  Json& add(const char* k, bool v) { key(k); s_ += v ? "true" : "false"; return *this; }
+  Json& add(const char* k, int64_t v) { key(k); s_ += std::to_string(v); return *this; }
+  Json& add(const char* k, int v) { return add(k, int64_t(v)); }
+  Json& add(const char* k, double v) {
+    char b[40]; std::snprintf(b, sizeof b, "%.6g", std::isfinite(v) ? v : 0.0);
+    for (char* c = b; *c; ++c) if (*c == ',') *c = '.';
+    key(k); s_ += b; return *this;
+  }
+  jstring done(JNIEnv* env) { return env->NewStringUTF((s_ + "}").c_str()); }
+ private:
+  void key(const char* k) { if (s_.size() > 1) s_ += ','; s_ += '"'; s_ += k; s_ += "\":"; }
+  std::string s_ = "{";
+};
+jstring result(JNIEnv* env, const Result& r) { return Json().add("ok", r.ok).add("error", r.error).done(env); }
+const char* name(State s) {
+  switch (s) {
+    case State::Stopped: return "stopped";
+    case State::Playing: return "playing";
+    case State::Recording: return "recording";
+    case State::Measuring: return "measuring";
+    case State::Ended: return "ended";
+    case State::DeviceLost: return "deviceLost";
+  }
+  return "stopped";
+}
+SongSpec* song(jlong p) { return reinterpret_cast<SongSpec*>(p); }
+ImportWriter* writer(jlong p) { return reinterpret_cast<ImportWriter*>(p); }
+}  // namespace
+
+#define FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_studio_million_engine_Native_##name
+
+// ---- Building a song ----
+FN(jlong, songNew)(JNIEnv*, jobject, jfloat masterGain) {
+  auto* s = new SongSpec; s->masterGain = masterGain; return reinterpret_cast<jlong>(s);
+}
+FN(void, songFree)(JNIEnv*, jobject, jlong p) { delete song(p); }
+FN(void, songTrack)(JNIEnv*, jobject, jlong p, jfloat gain, jfloat pan, jboolean mute, jboolean solo) {
+  TrackSpec t; t.gain = gain; t.pan = pan; t.mute = mute; t.solo = solo;
+  song(p)->tracks.push_back(std::move(t));
+}
+FN(void, songClip)(JNIEnv* env, jobject, jlong p, jstring path, jlong start, jlong sourceStart, jlong length,
+                   jfloat gain, jlong fadeIn, jlong fadeOut) {
+  song(p)->tracks.back().clips.push_back({text(env, path), start, sourceStart, length, gain, fadeIn, fadeOut});
+}
+FN(void, songEffect)(JNIEnv* env, jobject, jlong p, jstring type, jboolean enabled) {
+  EffectSpec e; e.type = text(env, type); e.enabled = enabled;
+  song(p)->tracks.back().effects.push_back(std::move(e));
+}
+FN(void, songParam)(JNIEnv* env, jobject, jlong p, jstring key, jfloat value) {
+  song(p)->tracks.back().effects.back().params.emplace_back(text(env, key), value);
+}
+
+// ---- Engine ----
+FN(jstring, setPerformance)(JNIEnv* env, jobject, jint tracks, jint bursts, jint prefetchMs, jint bits) {
+  return result(env, engine().setPerformance({tracks, bursts, prefetchMs, bits}));
+}
+FN(jstring, setSong)(JNIEnv* env, jobject, jlong p) { return result(env, engine().setSong(*song(p))); }
+FN(jstring, play)(JNIEnv* env, jobject, jlong from) { return result(env, engine().play(from)); }
+FN(jstring, record)(JNIEnv* env, jobject, jstring path, jlong from) {
+  return result(env, engine().record(text(env, path), from));
+}
+FN(jstring, stop)(JNIEnv* env, jobject) {
+  const TakeResult t = engine().stop();
+  return Json().add("ok", t.ok).add("error", t.error).add("path", t.path).add("frames", t.frames)
+      .add("startFrame", t.startFrame).add("delayMs", t.reportedDelayMs).add("lostFrames", t.lostFrames).done(env);
+}
+FN(jstring, status)(JNIEnv* env, jobject) {
+  const Status s = engine().status();
+  return Json().add("state", name(s.state)).add("position", s.position)
+      .add("outputPeak", double(s.outputPeak)).add("inputPeak", double(s.inputPeak))
+      .add("missedFrames", s.missedFrames).add("xruns", s.xruns)
+      .add("load95", double(s.load95)).add("loadMax", double(s.loadMax)).add("delayMs", s.delayMs)
+      .add("recordingFailed", s.recordingFailed).add("api", s.device.api)
+      .add("burst", s.device.framesPerBurst).add("buffer", s.device.bufferFrames)
+      .add("lowLatency", s.device.lowLatency).add("exclusive", s.device.exclusive).done(env);
+}
+FN(jboolean, setEffectEnabled)(JNIEnv*, jobject, jint track, jint effect, jboolean on) { return engine().setEffectEnabled(track, effect, on); }
+FN(jboolean, setTrackGain)(JNIEnv*, jobject, jint track, jfloat gain) { return engine().setTrackGain(track, gain); }
+FN(jboolean, setTrackMute)(JNIEnv*, jobject, jint track, jboolean on) { return engine().setTrackMute(track, on); }
+
+FN(jstring, measureDelay)(JNIEnv* env, jobject) {
+  const LatencyResult r = engine().measureDelay();
+  return Json().add("ok", r.ok).add("error", r.message).add("ms", r.ms).add("spreadMs", r.spreadMs).add("found", r.found).done(env);
+}
+
+FN(jfloat, exportProgress)(JNIEnv*, jobject) { return g_exportProgress.load(); }
+FN(void, exportCancel)(JNIEnv*, jobject) { g_exportCancel.store(true); }
+FN(jstring, exportWav)(JNIEnv* env, jobject, jlong p, jstring path, jint bits) {
+  static std::mutex one;
+  std::lock_guard<std::mutex> lock(one);
+  g_exportProgress = 0; g_exportCancel = false;
+  const ExportResult r = Engine::exportWav(*song(p), text(env, path), bits, [](float f) {
+    g_exportProgress = f; return !g_exportCancel.load();
+  });
+  return Json().add("ok", r.ok).add("error", r.error).add("frames", r.frames)
+      .add("clippedSamples", r.clippedSamples).add("peak", double(r.peak)).done(env);
+}
+
+// ---- Import ----
+FN(jlong, importOpen)(JNIEnv* env, jobject, jstring path, jint rate, jint channels) {
+  auto w = std::make_unique<ImportWriter>();
+  return w->open(text(env, path), rate, channels) ? reinterpret_cast<jlong>(w.release()) : 0;
+}
+FN(jboolean, importWrite)(JNIEnv* env, jobject, jlong p, jobject buffer, jint offset, jint bytes, jint channels, jboolean isFloat) {
+  const auto* base = static_cast<const uint8_t*>(env->GetDirectBufferAddress(buffer));
+  if (!base || bytes < 0 || offset < 0 || env->GetDirectBufferCapacity(buffer) < jlong(offset) + bytes) return false;
+  base += offset;
+  if (isFloat) return writer(p)->write(reinterpret_cast<const float*>(base), bytes / 4 / channels);
+  thread_local std::vector<float> f;
+  const auto* s = reinterpret_cast<const int16_t*>(base);
+  f.resize(size_t(bytes / 2));
+  for (size_t i = 0; i < f.size(); ++i) f[i] = float(s[i]) / 32768.0f;
+  return writer(p)->write(f.data(), bytes / 2 / channels);
+}
+FN(jstring, importClose)(JNIEnv* env, jobject, jlong p) {
+  std::unique_ptr<ImportWriter> w(writer(p));
+  const bool ok = w->finish();
+  return Json().add("ok", ok).add("error", ok ? "" : "No audio could be saved. Storage may be full.")
+      .add("frames", w->frames()).add("channels", w->channels()).done(env);
+}
+FN(jstring, inspectWav)(JNIEnv* env, jobject, jstring path) {
+  WavReader r; std::string error;
+  const bool ok = r.open(text(env, path), error);
+  return Json().add("ok", ok).add("error", error).add("frames", r.frames()).add("channels", r.channels())
+      .add("sampleRate", r.sampleRate()).add("bits", r.bits()).done(env);
+}

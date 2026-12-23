@@ -1,0 +1,251 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#include "million/session.h"
+
+#include <cmath>
+
+#if defined(__SSE2__)
+#include <xmmintrin.h>
+#endif
+
+namespace million {
+namespace {
+// Very small numbers make some processors extremely slow. Effects tails are
+// full of them, so they are treated as zero while audio is processed.
+class FlushTinyNumbers {
+ public:
+#if defined(__SSE2__)
+  FlushTinyNumbers() : old_(_mm_getcsr()) { _mm_setcsr(old_ | 0x8040); }
+  ~FlushTinyNumbers() { _mm_setcsr(old_); }
+ private:
+  unsigned old_;
+#elif defined(__aarch64__)
+  FlushTinyNumbers() { asm volatile("mrs %0, fpcr" : "=r"(old_)); asm volatile("msr fpcr, %0" :: "r"(old_ | (1ull << 24))); }
+  ~FlushTinyNumbers() { asm volatile("msr fpcr, %0" :: "r"(old_)); }
+ private:
+  uint64_t old_;
+#elif defined(__arm__)
+  FlushTinyNumbers() { asm volatile("vmrs %0, fpscr" : "=r"(old_)); asm volatile("vmsr fpscr, %0" :: "r"(old_ | (1u << 24))); }
+  ~FlushTinyNumbers() { asm volatile("vmsr fpscr, %0" :: "r"(old_)); }
+ private:
+  uint32_t old_;
+#else
+  FlushTinyNumbers() {}
+#endif
+};
+
+void raisePeak(std::atomic<float>& peak, float v) {
+  if (v > peak.load(std::memory_order_relaxed)) peak.store(v, std::memory_order_relaxed);
+}
+}  // namespace
+
+int64_t SongSpec::endFrame() const {
+  int64_t end = 0;
+  for (auto& t : tracks) for (auto& c : t.clips) end = std::max(end, c.timelineStart + c.length);
+  return end;
+}
+
+MixControls::MixControls(const SongSpec& song) : masterGain(song.masterGain) {
+  for (auto& t : song.tracks) {
+    auto c = std::make_unique<TrackControls>();
+    c->gain = t.gain; c->pan = t.pan; c->mute = t.mute; c->solo = t.solo;
+    for (size_t i = 0; i < t.effects.size() && i < kMaxEffects; ++i) c->effectOn[i] = t.effects[i].enabled;
+    tracks.push_back(std::move(c));
+  }
+}
+
+bool Recorder::open(const std::string& path, int bits) { return writer_.open(path, kRate, 1, bits); }
+void Recorder::push(const float* mono, int frames) noexcept {
+  // If storage stalls for seconds, some audio is lost. The gap is filled with
+  // silence, so everything after it is still in time with the song.
+  static constexpr float kSilence[kMaxBlock] = {};
+  while (gap_ > 0) {
+    const size_t n = ring_.write(kSilence, size_t(std::min<int64_t>(gap_, kMaxBlock)));
+    if (!n) break;
+    gap_ -= int64_t(n);
+  }
+  const size_t done = gap_ ? 0 : ring_.write(mono, size_t(frames));
+  if (done < size_t(frames)) {
+    gap_ += frames - int64_t(done);
+    lost_.fetch_add(frames - int64_t(done));
+  }
+}
+void Recorder::drain() {
+  while (size_t n = ring_.read(scratch_.data(), scratch_.size()))
+    if (!writer_.write(scratch_.data(), int64_t(n))) failed_.store(true);
+}
+bool Recorder::finish() {
+  drain();
+  if (!writer_.close()) failed_.store(true);
+  return !failed_.load();
+}
+
+Session::Session(const SongSpec& song, std::shared_ptr<MixControls> controls, int64_t startFrame, int prefetch)
+    : song_(song), controls_(std::move(controls)), start_(startFrame), end_(song.endFrame()),
+      fillAt_(startFrame), diskMix_(kMaxBlock * 2), diskMono_(kMaxBlock * 2),
+      scratch_(kMaxBlock * 2), dry_(kMaxBlock * 2), position_(startFrame) {
+  float tail = 0;
+  for (auto& spec : song_.tracks) {
+    auto t = std::make_unique<Track>(size_t(std::max(prefetch, kMaxBlock * 2)) * 2);
+    for (size_t i = 0; i < spec.effects.size() && i < kMaxEffects; ++i) {
+      Slot slot;
+      slot.effect = makeEffect(spec.effects[i].type);
+      if (slot.effect) {
+        for (auto& [name, value] : spec.effects[i].params) slot.effect->set(name, value);
+        slot.effect->prepare(kRate);
+        if (spec.effects[i].enabled) tail = std::max(tail, slot.effect->tailSeconds());
+      }
+      t->effects.push_back(std::move(slot));
+    }
+    tracks_.push_back(std::move(t));
+  }
+  end_ += int64_t(tail * kRate);  // let echoes and reverb finish
+}
+
+bool Session::open(std::string& error) {
+  for (size_t i = 0; i < tracks_.size(); ++i)
+    for (auto& spec : song_.tracks[i].clips) {
+      auto clip = std::make_unique<Clip>();
+      clip->spec = spec;
+      if (!clip->reader.open(spec.path, error)) return false;
+      if (clip->reader.sampleRate() != kRate) { error = "Audio must be 48 kHz: " + spec.path; return false; }
+      tracks_[i]->clips.push_back(std::move(clip));
+    }
+  return true;
+}
+
+void Session::readTrack(Track& t, int64_t frame, float* out, int frames) {
+  std::fill(out, out + frames * 2, 0.0f);
+  for (auto& c : t.clips) {
+    const ClipSpec& s = c->spec;
+    const int64_t from = std::max(frame, s.timelineStart);
+    const int64_t to = std::min(frame + frames, s.timelineStart + s.length);
+    if (from >= to) continue;
+    const int64_t inClip = from - s.timelineStart;
+    int64_t source = s.sourceStart + inClip, skip = 0;
+    if (source < 0) { skip = std::min(-source, to - from); source = 0; }
+    const int ch = c->reader.channels();
+    const int64_t got = c->reader.read(source, diskMono_.data(), to - from - skip);
+    float* o = out + (from + skip - frame) * 2;
+    for (int64_t i = 0; i < got; ++i) {
+      const int64_t at = inClip + skip + i;
+      float g = s.gain;
+      if (at < s.fadeIn) g *= float(at) / float(s.fadeIn);
+      if (s.length - at < s.fadeOut) g *= float(s.length - at) / float(s.fadeOut);
+      o[2 * i] += diskMono_[size_t(i * ch)] * g;
+      o[2 * i + 1] += diskMono_[size_t(i * ch + ch - 1)] * g;
+    }
+  }
+}
+
+bool Session::fill() {
+  bool worked = false;
+  for (;;) {
+    size_t space = size_t(-1);
+    for (auto& t : tracks_) space = std::min(space, t->ring.space());
+    if (tracks_.empty() || space < kMaxBlock * 2) return worked;
+    for (auto& t : tracks_) {
+      readTrack(*t, fillAt_, diskMix_.data(), kMaxBlock);
+      t->ring.write(diskMix_.data(), kMaxBlock * 2);
+    }
+    fillAt_ += kMaxBlock;
+    worked = true;
+  }
+}
+
+void Session::process(const float* in, float* out, int frames) noexcept {
+  FlushTinyNumbers guard;
+  while (frames > 0) {
+    const int n = std::min(frames, kMaxBlock);
+    block(in, out, n);
+    if (in) in += n;
+    out += n * 2;
+    frames -= n;
+  }
+}
+
+void Session::block(const float* in, float* out, int n) noexcept {
+  std::fill(out, out + n * 2, 0.0f);
+  if (faded_.load(std::memory_order_relaxed) || ended_.load(std::memory_order_relaxed)) return;
+  if (recorder && in) recorder->push(in, n);
+
+  auto& ctl = *controls_;
+  bool anySolo = false;
+  for (auto& c : ctl.tracks) anySolo |= c->solo.load(std::memory_order_relaxed);
+
+  for (size_t k = 0; k < tracks_.size(); ++k) {
+    Track& t = *tracks_[k];
+    TrackControls& c = *ctl.tracks[k];
+    const size_t want = size_t(n) * 2;
+    // After a dropout the late audio is thrown away, not played late.
+    // Otherwise this track would run behind the others from then on.
+    if (t.owed) t.owed -= int64_t(t.ring.read(nullptr, size_t(t.owed)));
+    size_t got = t.owed ? 0 : t.ring.read(scratch_.data(), want);
+    if (got < want) {
+      std::fill(scratch_.begin() + long(got), scratch_.begin() + long(want), 0.0f);
+      t.owed += int64_t(want - got);
+      missed_.fetch_add(int64_t(want - got) / 2, std::memory_order_relaxed);
+    }
+
+    for (size_t e = 0; e < t.effects.size(); ++e) {
+      Slot& s = t.effects[e];
+      if (!s.effect) continue;
+      const bool on = c.effectOn[e].load(std::memory_order_relaxed);
+      if (first_) s.wet = on ? 1.0f : 0.0f;
+      if (!on && s.wet <= 0) {
+        if (!s.idle) { s.effect->reset(); s.idle = true; }
+        continue;  // a switched-off effect costs nothing
+      }
+      s.idle = false;
+      if (on && s.wet >= 1) { s.effect->process(scratch_.data(), n); continue; }
+      std::copy(scratch_.begin(), scratch_.begin() + long(want), dry_.begin());
+      s.effect->process(scratch_.data(), n);
+      const float step = (on ? 1.0f : -1.0f) / 480.0f;  // 10 ms, avoids a click
+      for (int i = 0; i < n; ++i) {
+        s.wet = std::clamp(s.wet + step, 0.0f, 1.0f);
+        for (int ch = 0; ch < 2; ++ch) {
+          float& x = scratch_[size_t(2 * i + ch)];
+          x = dry_[size_t(2 * i + ch)] + s.wet * (x - dry_[size_t(2 * i + ch)]);
+        }
+      }
+    }
+
+    const bool silent = c.mute.load(std::memory_order_relaxed) ||
+                        (anySolo && !c.solo.load(std::memory_order_relaxed));
+    const float g = silent ? 0.0f : c.gain.load(std::memory_order_relaxed);
+    const float pan = std::clamp(c.pan.load(std::memory_order_relaxed), -1.0f, 1.0f);
+    // Centre leaves a track at full level; panning turns one side down.
+    const float targetL = g * std::min(1.0f, 1.0f - pan), targetR = g * std::min(1.0f, 1.0f + pan);
+    if (first_) { t.left = targetL; t.right = targetR; }
+    float peak = 0;
+    for (int i = 0; i < n; ++i) {
+      t.left += 0.005f * (targetL - t.left);
+      t.right += 0.005f * (targetR - t.right);
+      const float l = scratch_[size_t(2 * i)] * t.left, r = scratch_[size_t(2 * i + 1)] * t.right;
+      peak = std::max({peak, std::fabs(l), std::fabs(r)});
+      out[2 * i] += l; out[2 * i + 1] += r;
+    }
+    raisePeak(c.peak, peak);
+  }
+
+  const float targetMaster = ctl.masterGain.load(std::memory_order_relaxed);
+  if (first_) master_ = targetMaster;
+  const bool fading = fadeRequested_.load(std::memory_order_relaxed);
+  float peak = 0;
+  for (int i = 0; i < n; ++i) {
+    master_ += 0.005f * (targetMaster - master_);
+    if (fading) fade_ = std::max(0.0f, fade_ - 1.0f / 240.0f);  // 5 ms
+    out[2 * i] *= master_ * fade_; out[2 * i + 1] *= master_ * fade_;
+    peak = std::max({peak, std::fabs(out[2 * i]), std::fabs(out[2 * i + 1])});
+  }
+  raisePeak(ctl.masterPeak, peak);
+  first_ = false;
+  const int64_t now = position_.load(std::memory_order_relaxed) + n;
+  position_.store(now, std::memory_order_relaxed);
+  if (fading && fade_ <= 0) faded_.store(true);
+  if (!runPastEnd && now >= end_) ended_.store(true);
+}
+
+}  // namespace million

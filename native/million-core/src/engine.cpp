@@ -1,0 +1,334 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#include "million/engine.h"
+
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+
+namespace million {
+using Clock = std::chrono::steady_clock;
+
+Engine::Engine(std::unique_ptr<AudioDevice> device, Performance p) : device_(std::move(device)), perf_(p) {
+  controls_ = std::make_shared<MixControls>(song_);
+  disk_ = std::thread([this] { diskLoop(); });
+}
+
+Engine::~Engine() {
+  stop();
+  quit_.store(true);
+  disk_.join();
+}
+
+// ---- Audio thread ----
+
+void Engine::process(const float* in, float* out, int frames) noexcept {
+  const auto begin = Clock::now();
+  if (in) {
+    float peak = 0;
+    for (int i = 0; i < frames; ++i) peak = std::max(peak, std::fabs(in[i]));
+    if (peak > inputPeak_.load(std::memory_order_relaxed)) inputPeak_.store(peak, std::memory_order_relaxed);
+  }
+  if (LatencyProbe* p = probe_.load(std::memory_order_acquire)) {
+    p->process(in, out, frames);
+    return;
+  }
+  // Announce the session before using it, then check it is still the current
+  // one. This is what makes it safe for another thread to delete old ones.
+  Session* s = current_.load();
+  for (;;) {
+    inUse_.store(s);
+    Session* again = current_.load();
+    if (again == s) break;
+    s = again;
+  }
+  if (s) s->process(in, out, frames);
+  else std::fill(out, out + frames * 2, 0.0f);
+  inUse_.store(nullptr);
+
+  const double spent = std::chrono::duration<double>(Clock::now() - begin).count();
+  const float load = float(spent * kRate / frames);
+  load_[size_t(std::min(63, int(load * 32)))].fetch_add(1, std::memory_order_relaxed);
+  if (load > loadMax_.load(std::memory_order_relaxed)) loadMax_.store(load, std::memory_order_relaxed);
+}
+
+// ---- Disk thread ----
+
+void Engine::diskLoop() {
+  while (!quit_.load()) {
+    bool worked = false;
+    {
+      std::lock_guard<std::mutex> lock(sessionMutex_);
+      retireOld();
+      if (Session* s = current_.load()) worked = s->fill();
+      if (recorder_) recorder_->drain();
+    }
+    if (!worked) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+}
+
+void Engine::retireOld() {
+  for (size_t i = 0; i < sessions_.size();) {
+    Session* s = sessions_[i].get();
+    if (s != current_.load() && s != inUse_.load()) {
+      oldMissed_ += s->missedFrames();
+      sessions_.erase(sessions_.begin() + long(i));
+    } else ++i;
+  }
+}
+
+// ---- Control ----
+
+void Engine::publish(std::unique_ptr<Session> session) {
+  std::lock_guard<std::mutex> lock(sessionMutex_);
+  Session* s = session.get();
+  if (session) sessions_.push_back(std::move(session));
+  current_.store(s);
+}
+
+void Engine::resetMeters() {
+  for (auto& b : load_) b.store(0);
+  loadMax_.store(0);
+  inputPeak_.store(0);
+  std::lock_guard<std::mutex> lock(sessionMutex_);
+  oldMissed_ = 0;
+}
+
+Result Engine::setPerformance(const Performance& p) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (open_) return Result::fail("Stop playback first");
+  perf_ = p;
+  return {};
+}
+
+Result Engine::setSong(const SongSpec& song) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (open_) return Result::fail("Stop playback first");
+  if (int(song.tracks.size()) > perf_.maxTracks)
+    return Result::fail("This performance level allows " + std::to_string(perf_.maxTracks) + " tracks");
+  song_ = song;
+  controls_ = std::make_shared<MixControls>(song_);
+  return {};
+}
+
+Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder) {
+  auto session = std::make_unique<Session>(song_, controls_, std::max<int64_t>(0, from),
+                                           perf_.prefetchMs * kRate / 1000);
+  Result r;
+  if (!session->open(r.error)) { r.ok = false; return r; }
+  session->fill();  // ready before the first callback, so the start is clean
+  const bool recording = recorder != nullptr;
+  if (!open_) {
+    resetMeters();
+    lost_.store(false);
+    DeviceConfig cfg;
+    cfg.input = recording;
+    cfg.bufferBursts = perf_.bufferBursts;
+    if (!device_->open(cfg, this, r.error)) { r.ok = false; return r; }
+    open_ = true;
+  }
+  if (recording) {
+    // Let the microphone settle, so the take starts with real audio and the
+    // system's delay estimate is based on running streams.
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    takeDelay_ = device_->roundTripLatencyMs().value_or(-1);
+    takeStart_ = session->startFrame();
+    session->recorder = recorder.get();
+    session->runPastEnd = true;
+    std::lock_guard<std::mutex> lock(sessionMutex_);
+    recorder_ = std::move(recorder);
+  }
+  publish(std::move(session));
+  return r;
+}
+
+Result Engine::play(int64_t from) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (recorder_) return Result::fail("Stop recording first");
+  return start(from, nullptr);
+}
+
+Result Engine::record(const std::string& path, int64_t from) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (open_) stopLocked();
+  auto recorder = std::make_unique<Recorder>();
+  if (!recorder->open(path, perf_.recordBits)) return Result::fail("Cannot create the recording file. Is storage full?");
+  Result r = start(from, std::move(recorder));
+  if (r.ok) takePath_ = path;
+  else std::remove(path.c_str());
+  return r;
+}
+
+TakeResult Engine::stop() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return stopLocked();
+}
+
+TakeResult Engine::stopLocked() {
+  TakeResult take;
+  if (!open_) return take;
+  if (Session* s = current_.load()) {
+    s->requestFadeOut();
+    for (int i = 0; i < 60 && !s->faded() && !s->ended() && !lost_.load(); ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    lastPosition_ = s->position();
+  }
+  // By now the estimate rests on the whole take, so it beats the first one.
+  if (recorder_ && !lost_.load()) takeDelay_ = device_->roundTripLatencyMs().value_or(takeDelay_);
+  device_->close();  // no callback runs after this
+  open_ = false;
+  publish(nullptr);
+  std::lock_guard<std::mutex> lock(sessionMutex_);
+  retireOld();
+  if (recorder_) {
+    take.ok = recorder_->finish();
+    if (!take.ok) take.error = "The take could not be saved completely. Storage may be full.";
+    take.path = takePath_;
+    take.frames = recorder_->frames();
+    take.startFrame = takeStart_;
+    take.reportedDelayMs = takeDelay_;
+    take.lostFrames = recorder_->lostFrames();
+    recorder_.reset();
+    takePath_.clear();
+  }
+  return take;
+}
+
+Status Engine::status() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  Status st;
+  st.position = lastPosition_;
+  if (open_) {
+    std::lock_guard<std::mutex> inner(sessionMutex_);
+    st.state = probe_.load() ? State::Measuring : recorder_ ? State::Recording : State::Playing;
+    if (Session* s = current_.load()) {
+      st.position = lastPosition_ = s->position();
+      if (s->ended()) st.state = State::Ended;
+      st.missedFrames = s->missedFrames();
+    }
+    if (recorder_) st.recordingFailed = recorder_->failed();
+    if (lost_.load()) st.state = State::DeviceLost;
+    st.xruns = device_->xruns();
+    st.delayMs = device_->roundTripLatencyMs().value_or(-1);
+    st.device = device_->info();
+  }
+  {
+    std::lock_guard<std::mutex> inner(sessionMutex_);
+    st.missedFrames += oldMissed_;
+  }
+  st.outputPeak = controls_->masterPeak.exchange(0);
+  st.inputPeak = inputPeak_.exchange(0);
+  uint64_t total = 0, sum = 0;
+  for (auto& b : load_) total += b.load();
+  for (size_t i = 0; i < load_.size() && total; ++i)
+    if ((sum += load_[i].load()) >= (total * 95 + 99) / 100) { st.load95 = float(i + 1) / 32; break; }
+  st.loadMax = loadMax_.load();
+  return st;
+}
+
+TrackControls* Engine::track(int i) {
+  return i >= 0 && size_t(i) < controls_->tracks.size() ? controls_->tracks[size_t(i)].get() : nullptr;
+}
+bool Engine::setTrackGain(int t, float g) {
+  std::lock_guard<std::mutex> l(mutex_);
+  auto* c = track(t);
+  if (!c || !std::isfinite(g)) return false;
+  song_.tracks[size_t(t)].gain = std::clamp(g, 0.0f, 4.0f);
+  c->gain = song_.tracks[size_t(t)].gain;
+  return true;
+}
+bool Engine::setTrackPan(int t, float p) {
+  std::lock_guard<std::mutex> l(mutex_);
+  auto* c = track(t);
+  if (!c || !std::isfinite(p)) return false;
+  c->pan = song_.tracks[size_t(t)].pan = std::clamp(p, -1.0f, 1.0f);
+  return true;
+}
+bool Engine::setTrackMute(int t, bool on) {
+  std::lock_guard<std::mutex> l(mutex_);
+  auto* c = track(t);
+  if (c) c->mute = song_.tracks[size_t(t)].mute = on;
+  return c;
+}
+bool Engine::setTrackSolo(int t, bool on) {
+  std::lock_guard<std::mutex> l(mutex_);
+  auto* c = track(t);
+  if (c) c->solo = song_.tracks[size_t(t)].solo = on;
+  return c;
+}
+bool Engine::setEffectEnabled(int t, int e, bool on) {
+  std::lock_guard<std::mutex> l(mutex_);
+  auto* c = track(t);
+  if (!c || e < 0 || e >= kMaxEffects || size_t(e) >= song_.tracks[size_t(t)].effects.size()) return false;
+  c->effectOn[e] = song_.tracks[size_t(t)].effects[size_t(e)].enabled = on;
+  return true;
+}
+bool Engine::setMasterGain(float g) {
+  std::lock_guard<std::mutex> l(mutex_);
+  if (!std::isfinite(g)) return false;
+  controls_->masterGain = song_.masterGain = std::clamp(g, 0.0f, 4.0f);
+  return true;
+}
+
+LatencyResult Engine::measureDelay() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  LatencyResult r;
+  if (open_) stopLocked();
+  resetMeters();
+  lost_.store(false);
+  auto probe = std::make_unique<LatencyProbe>();
+  probe_.store(probe.get());
+  DeviceConfig cfg;
+  cfg.input = true;
+  cfg.bufferBursts = perf_.bufferBursts;
+  if (!device_->open(cfg, this, r.message)) { probe_.store(nullptr); return r; }
+  for (int i = 0; i < 800 && !probe->done() && !lost_.load(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  device_->close();
+  probe_.store(nullptr);
+  if (!probe->done()) { r.message = "The audio device stopped during the test."; return r; }
+  return probe->analyse();
+}
+
+ExportResult Engine::exportWav(const SongSpec& song, const std::string& path, int bits,
+                               const std::function<bool(float)>& progress) {
+  ExportResult r;
+  auto controls = std::make_shared<MixControls>(song);
+  Session session(song, controls, 0, kMaxBlock * 8);
+  auto fail = [&](std::string e) { r.ok = false; r.error = std::move(e); return r; };
+  if (!session.open(r.error)) { r.ok = false; return r; }
+  if (session.endFrame() <= 0) return fail("There is nothing to export yet");
+  // Write beside the target and rename, so a failed export never leaves a
+  // broken file under the real name.
+  const std::string temp = path + ".part";
+  WavWriter out;
+  if (!out.open(temp, kRate, 2, bits)) return fail("Cannot create the export file");
+  std::vector<float> buffer(kMaxBlock * 2);
+  const int64_t end = session.endFrame();
+  int step = 0;
+  for (int64_t at = 0; at < end; at += kMaxBlock) {
+    session.fill();
+    session.process(nullptr, buffer.data(), kMaxBlock);
+    if (!out.write(buffer.data(), std::min<int64_t>(kMaxBlock, end - at))) {
+      out.close(); std::remove(temp.c_str());
+      return fail("The export could not be written. Storage may be full.");
+    }
+    if (progress && ++step % 64 == 0 && !progress(float(double(at) / double(end)))) {
+      out.close(); std::remove(temp.c_str());
+      return fail("Export cancelled");
+    }
+  }
+  r.frames = out.frames();
+  r.clippedSamples = out.clippedSamples();
+  r.peak = controls->masterPeak.load();
+  if (!out.close() || std::rename(temp.c_str(), path.c_str())) {
+    std::remove(temp.c_str());
+    return fail("The export could not be saved. Storage may be full.");
+  }
+  if (progress) progress(1.0f);
+  return r;
+}
+
+}  // namespace million

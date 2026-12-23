@@ -1,0 +1,51 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Lists every Android library that ends up in the app, direct or not, with
+// its published description file (POM), for tools/licence_audit.py.
+import org.gradle.maven.MavenModule
+import org.gradle.maven.MavenPomArtifact
+
+allprojects { p ->
+  if (p.path == ':app') {
+    p.tasks.register('listArtifacts') {
+      notCompatibleWithConfigurationCache('reads the dependency graph while running')
+      doLast {
+        def found = [:], queue = [], done = [] as Set
+        p.configurations.getByName('releaseRuntimeClasspath').incoming.resolutionResult.allComponents.each {
+          if (it.id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier) queue << it.id
+        }
+        p.dependencies.createArtifactResolutionQuery().forComponents(queue).withArtifacts(MavenModule, MavenPomArtifact).execute().resolvedComponents.each { c ->
+          c.getArtifacts(MavenPomArtifact).each { a -> if (a.hasProperty('file')) found[c.id.toString()] = a.file.absolutePath }
+        }
+        queue.each { found.putIfAbsent(it.toString(), '') }
+        // Many POMs name their licence only in a parent, so those are fetched too.
+        def pending = found.values().findAll { it }
+        while (pending) {
+          def next = []
+          pending.each { path ->
+            def parent = new groovy.xml.XmlSlurper(false, false).parse(new File(path)).parent
+            if (!parent.isEmpty()) {
+              def id = "${parent.groupId.text().trim()}:${parent.artifactId.text().trim()}:${parent.version.text().trim()}"
+              if (done.add(id)) {
+                try {
+                  def f = p.configurations.detachedConfiguration(p.dependencies.create("${id}@pom"))
+                  f.transitive = false
+                  def file = f.singleFile
+                  found["parent:${id}".toString()] = file.absolutePath
+                  next << file.absolutePath
+                } catch (Exception ignored) { println "No parent POM for ${id}" }
+              }
+            }
+          }
+          pending = next
+        }
+        def out = new File(p.findProperty('auditOutput') ?: "${p.buildDir}/artifacts.json")
+        out.parentFile.mkdirs()
+        out.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(found))
+        println "Listed ${queue.size()} Android libraries in ${out}"
+      }
+    }
+  }
+}

@@ -1,0 +1,67 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package studio.million.engine
+
+import org.json.JSONObject
+
+/** The C++ engine. Every function here is implemented in bridge.cpp. */
+internal object Native {
+  init { System.loadLibrary("millionengine") }
+
+  external fun songNew(masterGain: Float): Long
+  external fun songFree(song: Long)
+  external fun songTrack(song: Long, gain: Float, pan: Float, mute: Boolean, solo: Boolean)
+  external fun songClip(song: Long, path: String, start: Long, sourceStart: Long, length: Long, gain: Float, fadeIn: Long, fadeOut: Long)
+  external fun songEffect(song: Long, type: String, enabled: Boolean)
+  external fun songParam(song: Long, key: String, value: Float)
+
+  external fun setPerformance(tracks: Int, bursts: Int, prefetchMs: Int, bits: Int): String
+  external fun setSong(song: Long): String
+  external fun play(from: Long): String
+  external fun record(path: String, from: Long): String
+  external fun stop(): String
+  external fun status(): String
+  external fun setEffectEnabled(track: Int, effect: Int, on: Boolean): Boolean
+  external fun setTrackGain(track: Int, gain: Float): Boolean
+  external fun setTrackMute(track: Int, on: Boolean): Boolean
+  external fun measureDelay(): String
+  external fun exportProgress(): Float
+  external fun exportCancel()
+  external fun exportWav(song: Long, path: String, bits: Int): String
+
+  external fun importOpen(path: String, rate: Int, channels: Int): Long
+  external fun importWrite(writer: Long, buffer: java.nio.ByteBuffer, offset: Int, bytes: Int, channels: Int, isFloat: Boolean): Boolean
+  external fun importClose(writer: Long): String
+  external fun inspectWav(path: String): String
+
+  /** Builds the engine's song from the app's JSON, uses it, and frees it. */
+  fun <T> withSong(json: String, use: (Long) -> T): T {
+    val root = JSONObject(json)
+    val song = songNew(root.getDouble("masterGain").toFloat())
+    try {
+      val tracks = root.getJSONArray("tracks")
+      for (i in 0 until tracks.length()) {
+        val t = tracks.getJSONObject(i)
+        songTrack(song, t.getDouble("gain").toFloat(), t.getDouble("pan").toFloat(), t.getBoolean("mute"), t.getBoolean("solo"))
+        val clips = t.getJSONArray("clips")
+        for (k in 0 until clips.length()) {
+          val c = clips.getJSONObject(k)
+          songClip(song, Files.path(c.getString("uri")), c.getLong("start"), c.getLong("sourceStart"), c.getLong("length"),
+            c.getDouble("gain").toFloat(), c.getLong("fadeIn"), c.getLong("fadeOut"))
+        }
+        val effects = t.getJSONArray("effects")
+        for (k in 0 until effects.length()) {
+          val e = effects.getJSONObject(k)
+          songEffect(song, e.getString("type"), e.getBoolean("enabled"))
+          val params = e.getJSONObject("params")
+          for (key in params.keys()) songParam(song, key, params.getDouble(key).toFloat())
+        }
+      }
+      return use(song)
+    } finally {
+      songFree(song)
+    }
+  }
+}

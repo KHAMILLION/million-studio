@@ -1,0 +1,338 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#include "support.h"
+
+#include <unistd.h>
+
+#include "million/engine.h"
+#include "million/import_writer.h"
+
+using namespace million;
+
+static std::vector<float> sine(double hz, int frames, float amp, int ch = 1) {
+  std::vector<float> x(size_t(frames * ch));
+  for (int i = 0; i < frames; ++i) for (int c = 0; c < ch; ++c) x[size_t(i * ch + c)] = float(amp * std::sin(2 * M_PI * hz * i / 48000));
+  return x;
+}
+static double rms(const std::vector<float>& x, size_t from) {
+  double s = 0; for (size_t i = from; i < x.size(); ++i) s += double(x[i]) * x[i];
+  return std::sqrt(s / double(x.size() - from));
+}
+static double db(double g) { return 20 * std::log10(g); }
+static SongSpec oneClip(const std::string& path, int64_t frames) {
+  SongSpec s; s.tracks.resize(1); s.tracks[0].clips.push_back({path, 0, 0, frames, 1, 0, 0}); return s;
+}
+static void waitUntil(const std::function<bool()>& f, int ms = 20000) {
+  for (int i = 0; i < ms && !f(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+}
+// Position of every click (a single loud sample after quiet).
+static std::vector<int64_t> clicks(const std::vector<float>& x, int ch, float level) {
+  std::vector<int64_t> at;
+  for (size_t i = 0; i < x.size() / size_t(ch); ++i)
+    if (std::fabs(x[i * size_t(ch)]) > level && (at.empty() || int64_t(i) - at.back() > 2000)) at.push_back(int64_t(i));
+  return at;
+}
+static std::vector<float> clickTrack(int seconds) {
+  std::vector<float> x(size_t(seconds) * 48000);
+  for (size_t i = 12000; i < x.size(); i += 24000) x[i] = 0.9f;
+  return x;
+}
+
+// ---- WAV files ----
+
+TEST(wavRound, "WAV: 16, 24 and 32-bit files keep their audio") {
+  auto x = sine(440, 48000, 0.7f, 2);
+  for (int bits : {16, 24, 32}) {
+    saveWav(tmp("r.wav"), x, 2, bits);
+    int ch = 0; auto y = loadWav(tmp("r.wav"), &ch);
+    CHECK(ch == 2); CHECK(y.size() == x.size());
+    double worst = 0; for (size_t i = 0; i < y.size(); ++i) worst = std::max(worst, double(std::fabs(x[i] - y[i])));
+    CHECK(worst < (bits == 16 ? 6e-5 : bits == 24 ? 2e-7 : 1e-9));
+  }
+}
+TEST(wavCrash, "WAV: a recording cut off by a crash can still be opened") {
+  WavWriter w; CHECK(w.open(tmp("c.wav"), 48000, 1, 24));
+  auto x = sine(220, 48000 * 3 + 7000, 0.5f);
+  CHECK(w.write(x.data(), int64_t(x.size())));
+  CHECK(w.sync());
+  // Copy the file while it is still open, as if the phone had died here.
+  std::string cmd = "cp " + tmp("c.wav") + " " + tmp("dead.wav"); CHECK(std::system(cmd.c_str()) == 0);
+  CHECK(loadWav(tmp("dead.wav")).size() == x.size());
+  // And with a stale header that claims no audio at all.
+  FILE* f = std::fopen(tmp("dead.wav").c_str(), "rb+"); std::fseek(f, 40, SEEK_SET); std::fwrite("\0\0\0\0", 1, 4, f); std::fclose(f);
+  CHECK(loadWav(tmp("dead.wav")).size() == x.size());
+}
+TEST(wavBad, "WAV: damaged and unsupported files give an error, not a crash") {
+  std::string e; WavReader r;
+  CHECK(!r.open(tmp("missing.wav"), e)); CHECK(!e.empty());
+  for (std::string body : {std::string(), std::string("RIFF"), std::string("hello world, this is not audio"),
+                           std::string("RIFF\x10\0\0\0WAVEfmt \xff\xff\xff\x7f", 20)}) {
+    FILE* f = std::fopen(tmp("bad.wav").c_str(), "wb"); std::fwrite(body.data(), 1, body.size(), f); std::fclose(f);
+    WavReader q; CHECK(!q.open(tmp("bad.wav"), e));
+  }
+}
+TEST(wavLoud, "WAV: overload is counted and NaN never reaches a file") {
+  WavWriter w; w.open(tmp("l.wav"), 48000, 1, 16);
+  float x[4] = {2.0f, -3.0f, NAN, 0.0f}; w.write(x, 4);
+  CHECK(w.clippedSamples() == 2); w.close();
+  auto y = loadWav(tmp("l.wav")); NEAR(y[0], 1, 1e-3); NEAR(y[1], -1, 1e-3); CHECK(y[2] == 0); CHECK(y[3] == 0);
+}
+TEST(fullDisk, "Recorder: a full disk is reported") {
+  if (access("/dev/full", W_OK)) return;
+  Recorder r; const bool opened = r.open("/dev/full", 24);
+  std::vector<float> x(48000, 0.1f); r.push(x.data(), 48000); r.drain();
+  CHECK(!opened || r.failed() || !r.finish());
+}
+
+// ---- Import ----
+
+TEST(import, "Import: 44.1, 22.05, 48 and 96 kHz audio keeps its pitch, level, length and timing") {
+  for (int rate : {44100, 22050, 48000, 96000}) {
+    std::vector<float> x(size_t(rate) * 3 * 2);
+    for (int i = 0; i < rate * 3; ++i) { x[size_t(2 * i)] = float(0.5 * std::sin(2 * M_PI * 1000.0 * i / rate)); x[size_t(2 * i + 1)] = -x[size_t(2 * i)]; }
+    ImportWriter w; CHECK(w.open(tmp("i.wav"), rate, 2, 24));
+    for (int i = 0; i < rate * 3;) { const int n = std::min(1000 + i % 777, rate * 3 - i); CHECK(w.write(&x[size_t(i) * 2], n)); i += n; }
+    CHECK(w.finish()); auto y = loadWav(tmp("i.wav")); CHECK(y.size() == 144000 * 2);
+    double err = 0; for (int i = 1000; i < 143000; ++i) { const double want = 0.5 * std::sin(2 * M_PI * 1000.0 * i / 48000); err = std::max({err, std::fabs(y[size_t(2 * i)] - want), std::fabs(y[size_t(2 * i + 1)] + want)}); }
+    CHECK(err < 2e-4);  // better than 68 dB down, and exactly in time
+  }
+}
+TEST(alias, "Import: sound too high for 48 kHz is removed, not folded into a wrong note") {
+  std::vector<float> x(96000); for (size_t i = 0; i < x.size(); ++i) x[i] = float(0.5 * std::sin(2 * M_PI * 30000.0 * double(i) / 96000));
+  ImportWriter w; CHECK(w.open(tmp("al.wav"), 96000, 1, 24)); w.write(x.data(), 96000); CHECK(w.finish());
+  auto y = loadWav(tmp("al.wav")); y.resize(47000); CHECK(rms(y, 1000) < 0.0005);
+}
+TEST(surround, "Import: surround files use the front pair, silence and nonsense are refused") {
+  ImportWriter w; CHECK(w.open(tmp("su.wav"), 48000, 6)); std::vector<float> x(6 * 100); for (size_t i = 0; i < 100; ++i) x[6 * i] = 0.5f; w.write(x.data(), 100); CHECK(w.finish()); CHECK(w.channels() == 2);
+  ImportWriter e; CHECK(e.open(tmp("em.wav"), 44100, 2)); CHECK(!e.finish()); ImportWriter z; CHECK(!z.open(tmp("em.wav"), 0, 2));
+}
+
+// ---- Buffer ----
+
+TEST(ring, "Buffer: a million samples cross threads in order") {
+  SpscRing r(1000); const int n = 1000000; bool good = true;
+  std::thread w([&] { float b[97]; int at = 0; while (at < n) { int k = std::min(97, n - at); for (int i = 0; i < k; ++i) b[i] = float(at + i);
+    int done = 0; while (done < k) { const int d = int(r.write(b + done, size_t(k - done))); done += d; if (!d) std::this_thread::yield(); } at += k; } });
+  float b[64]; int at = 0; while (at < n) { size_t k = r.read(b, 64); for (size_t i = 0; i < k; ++i) good &= b[i] == float(at++); if (!k) std::this_thread::yield(); }
+  w.join(); CHECK(good);
+}
+
+// ---- Effects, checked by measuring what they do to sound ----
+
+static double gainAt(Effect& fx, double hz) {
+  fx.reset(); auto x = sine(hz, 48000, 0.1f, 2); const double in = rms(x, 48000);
+  for (int i = 0; i + 256 <= 48000; i += 256) fx.process(&x[size_t(i) * 2], 256);
+  x.resize(size_t(48000 / 256 * 256) * 2);
+  return db(rms(x, 48000) / in);
+}
+TEST(eq, "EQ: each band changes the frequencies it should, by the right amount") {
+  auto fx = makeEffect("million.eq"); fx->prepare(48000);
+  NEAR(gainAt(*fx, 1000), 0, 0.2);                        // flat by default
+  CHECK(gainAt(*fx, 20) < -20);                           // low cut at 80 Hz
+  fx->set("midHz", 2500); fx->set("midGainDb", 9); NEAR(gainAt(*fx, 2500), 9, 0.2); NEAR(gainAt(*fx, 300), 0, 0.5);
+  fx->set("midGainDb", 0); fx->set("highGainDb", -12); NEAR(gainAt(*fx, 18000), -12, 0.6); NEAR(gainAt(*fx, 800), 0, 0.3);
+  fx->set("highGainDb", 0); fx->set("lowCutHz", 20); fx->set("lowGainDb", 6); NEAR(gainAt(*fx, 50), 6, 0.6);
+  CHECK(!fx->set("nonsense", 1));
+}
+TEST(comp, "Compressor: 4 to 1 above the threshold, untouched below it") {
+  auto fx = makeEffect("million.compressor"); fx->prepare(48000);
+  fx->set("thresholdDb", -20); fx->set("ratio", 4); fx->set("makeupDb", 0); fx->set("attackMs", 1); fx->set("releaseMs", 500);
+  auto level = [&](float dbIn) { fx->reset(); std::vector<float> x(96000, std::pow(10.f, dbIn / 20)); fx->process(x.data(), 48000); return db(std::fabs(x.back())); };
+  NEAR(level(-40), -40, 0.05); NEAR(level(-8), -17, 0.1); NEAR(level(0), -15, 0.1);
+}
+TEST(delay, "Delay: echoes arrive on time and get quieter") {
+  auto fx = makeEffect("million.delay"); fx->prepare(48000);
+  fx->set("timeMs", 250); fx->set("feedback", 0.5f); fx->set("mix", 0.4f);
+  std::vector<float> x(96000); x[0] = x[1] = 1; fx->process(x.data(), 48000);
+  NEAR(x[0], 1, 1e-6); NEAR(x[12000 * 2], 0.4, 1e-3); CHECK(std::fabs(x[11999 * 2]) < 1e-6);
+  CHECK(x[24000 * 2] > 0.05f); CHECK(x[24000 * 2] < 0.2f);
+}
+TEST(reverb, "Reverb: fades by 60 dB in the time it is set to, and never runs away") {
+  for (float sec : {0.8f, 2.5f}) {
+    auto fx = makeEffect("million.reverb"); fx->prepare(48000);
+    fx->set("decaySec", sec); fx->set("damping", 0); fx->set("mix", 1);
+    std::vector<float> x(48000 * 8 * 2); for (int i = 0; i < 2000; ++i) x[size_t(i)] = float((i * 7919) % 200 - 100) / 200;
+    fx->process(x.data(), 48000 * 8);
+    auto energy = [&](double t) { double s = 0; const size_t a = size_t(t * 48000) * 2; for (size_t i = a; i < a + 9600; ++i) s += double(x[i]) * x[i]; return 10 * std::log10(s + 1e-30); };
+    const double t1 = 0.2, t2 = 0.2 + sec * 0.5;
+    NEAR((energy(t1) - energy(t2)) * 2, 60, 9);
+  }
+  auto fx = makeEffect("million.reverb"); fx->prepare(48000); fx->set("decaySec", 99); fx->set("mix", 1);
+  std::vector<float> x(48000 * 2, 0.5f); float peak = 0;
+  for (int k = 0; k < 30; ++k) { auto y = x; fx->process(y.data(), 48000); for (float v : y) peak = std::max(peak, std::fabs(v)); }
+  CHECK(std::isfinite(peak)); CHECK(peak < 20);
+}
+TEST(wild, "Effects: extreme settings and loud noise stay finite") {
+  for (const char* t : {"million.eq", "million.compressor", "million.delay", "million.reverb"})
+    for (int hi = 0; hi < 2; ++hi) {
+      auto fx = makeEffect(t); fx->prepare(48000);
+      for (auto& p : effectParams(t)) { fx->set(p.name, hi ? 1e9f : -1e9f); fx->set(p.name, NAN); }
+      std::vector<float> x(96000 * 2); uint32_t s = 5; for (auto& v : x) { s = s * 1664525u + 1013904223u; v = float(s) / 2147483648.f - 1; }
+      for (int i = 0; i < 96000; i += 480) fx->process(&x[size_t(i) * 2], 480);
+      bool ok = true; for (float v : x) ok &= std::isfinite(v); CHECK(ok);
+    }
+  CHECK(!makeEffect("other.effect"));
+}
+
+// ---- Arrangement and mixing ----
+
+TEST(place, "Arrangement: clips land on the exact sample, with trims and fades") {
+  std::vector<float> ramp(48000); for (size_t i = 0; i < ramp.size(); ++i) ramp[i] = float(i) / 48000;
+  saveWav(tmp("ramp.wav"), ramp, 1);
+  SongSpec s; s.tracks.resize(1);
+  s.tracks[0].clips.push_back({tmp("ramp.wav"), 1000, 5000, 2000, 1, 0, 0});
+  s.tracks[0].clips.push_back({tmp("ramp.wav"), 10000, 0, 1000, 0.5f, 100, 100});
+  CHECK(Engine::exportWav(s, tmp("p.wav"), 32).ok);
+  auto y = loadWav(tmp("p.wav")); CHECK(y.size() == 11000 * 2);
+  CHECK(y[999 * 2] == 0); NEAR(y[1000 * 2], 5000 / 48000.0, 1e-6); NEAR(y[2999 * 2 + 1], 6999 / 48000.0, 1e-6); CHECK(y[3000 * 2] == 0);
+  CHECK(y[10000 * 2] == 0); NEAR(y[10050 * 2], 50 / 48000.0 * 0.5 * 0.5, 1e-6); NEAR(y[10500 * 2], 500 / 48000.0 * 0.5, 1e-6);
+}
+TEST(mix, "Mixer: volume, pan, mute and solo") {
+  saveWav(tmp("one.wav"), std::vector<float>(48000, 0.25f), 1);
+  auto level = [&](std::function<void(SongSpec&)> f, int ch) {
+    SongSpec s; s.tracks.resize(2); for (auto& t : s.tracks) t.clips.push_back({tmp("one.wav"), 0, 0, 48000, 1, 0, 0});
+    f(s); CHECK(Engine::exportWav(s, tmp("m.wav"), 32).ok); return loadWav(tmp("m.wav"))[size_t(40000 + ch)]; };
+  NEAR(level([](SongSpec&) {}, 0), 0.5, 1e-6);
+  NEAR(level([](SongSpec& s) { s.tracks[0].gain = 0.5f; s.masterGain = 0.5f; }, 0), 0.1875, 1e-6);
+  NEAR(level([](SongSpec& s) { s.tracks[0].mute = true; }, 0), 0.25, 1e-6);
+  NEAR(level([](SongSpec& s) { s.tracks[0].solo = true; s.tracks[0].gain = 0.4f; }, 0), 0.1, 1e-6);
+  NEAR(level([](SongSpec& s) { s.tracks[0].pan = 1; s.tracks[1].pan = 1; }, 0), 0, 1e-6);
+  NEAR(level([](SongSpec& s) { s.tracks[0].pan = 1; s.tracks[1].pan = 1; }, 1), 0.5, 1e-6);
+}
+static SongSpec eightTracks(int seconds, bool fx) {
+  SongSpec s; s.tracks.resize(8);
+  for (int t = 0; t < 8; ++t) {
+    const std::string p = tmp("t" + std::to_string(t) + "_" + std::to_string(seconds) + ".wav");
+    if (access(p.c_str(), R_OK)) saveWav(p, sine(110 * (t + 1), seconds * 48000, 0.08f), 1, 16);
+    auto& tr = s.tracks[size_t(t)]; tr.gain = 0.9f; tr.pan = float(t - 4) / 5;
+    tr.clips.push_back({p, t * 1000, 0, seconds * 48000 - t * 1000, 1, 480, 480});
+    if (fx) { tr.effects.push_back({"million.eq", true, {{"midGainDb", 4.f}}}); tr.effects.push_back({"million.compressor", true, {}}); }
+  }
+  s.tracks[0].effects.push_back({"million.reverb", true, {}});
+  return s;
+}
+TEST(same, "Export matches playback: 8 tracks with effects are identical sample for sample") {
+  auto song = eightTracks(6, true);
+  auto r = Engine::exportWav(song, tmp("e.wav"), 32); CHECK(r.ok); CHECK(r.clippedSamples == 0);
+  auto dev = std::make_unique<SimDevice>(SimDevice::Options{}); auto* d = dev.get();
+  Engine e(std::move(dev)); CHECK(e.setSong(song).ok); CHECK(e.play(0).ok);
+  waitUntil([&] { return e.status().state == State::Ended; });
+  auto st = e.status(); CHECK(st.missedFrames == 0); e.stop();
+  auto file = loadWav(tmp("e.wav")); auto& heard = d->captured;
+  size_t first = 0; while (first < heard.size() && heard[first] == 0) ++first;
+  size_t f0 = 0; while (f0 < file.size() && file[f0] == 0) ++f0;
+  first &= ~size_t(1); f0 &= ~size_t(1);
+  double worst = 0; size_t n = 0; for (; first + n < heard.size() && f0 + n < file.size(); ++n) worst = std::max(worst, double(std::fabs(heard[first + n] - file[f0 + n])));
+  CHECK(n > 6 * 48000 * 2 - 4000); CHECK(worst < 1e-6);
+}
+TEST(repeat, "Export is repeatable: the same song gives the same bytes") {
+  auto song = eightTracks(6, true); Engine::exportWav(song, tmp("a1.wav"), 16); Engine::exportWav(song, tmp("a2.wav"), 16);
+  CHECK(std::system(("cmp -s " + tmp("a1.wav") + " " + tmp("a2.wav")).c_str()) == 0);
+}
+TEST(exportFail, "Export: problems are reported and leave no broken file") {
+  SongSpec empty; CHECK(!Engine::exportWav(empty, tmp("x.wav"), 16).ok);
+  CHECK(!Engine::exportWav(oneClip(tmp("gone.wav"), 100), tmp("x.wav"), 16).ok);
+  auto r = Engine::exportWav(eightTracks(6, false), tmp("x.wav"), 16, [](float) { return false; });
+  CHECK(!r.ok); CHECK(access(tmp("x.wav").c_str(), F_OK) != 0); CHECK(access(tmp("x.wav.part").c_str(), F_OK) != 0);
+}
+
+// ---- Live behaviour on the pretend phone ----
+
+TEST(dropout, "Dropout: after storage stalls, tracks come back in time with each other") {
+  auto x = clickTrack(20); saveWav(tmp("clk.wav"), x, 1);
+  SongSpec song = oneClip(tmp("clk.wav"), int64_t(x.size())); song.tracks.push_back(song.tracks[0]);
+  auto controls = std::make_shared<MixControls>(song);
+  Session s(song, controls, 0, 4800); std::string err; CHECK(s.open(err)); s.fill();
+  std::vector<float> out, buf(480 * 2);
+  for (int i = 0; i < 1000; ++i) { if (i < 100 || i > 160) s.fill(); s.process(nullptr, buf.data(), 480); out.insert(out.end(), buf.begin(), buf.end()); }
+  CHECK(s.missedFrames() > 0);
+  auto at = clicks(out, 2, 0.5f); CHECK(at.size() > 10);
+  for (auto a : at) CHECK((a - 12000) % 24000 == 0);  // every click still on its beat
+  for (auto a : at) NEAR(out[size_t(a) * 2], 1.8, 1e-3);    // and both tracks together
+}
+TEST(take, "Recording: a take sung to the beat lands on the beat") {
+  auto beat = clickTrack(8); saveWav(tmp("beat.wav"), beat, 1);
+  for (int delay : {700, 4321, 14400}) {   // 15 ms, 90 ms and 300 ms phones
+    SimDevice::Options o; o.loopDelay = delay; o.noise = 0.01f;
+    Engine e(std::make_unique<SimDevice>(o)); CHECK(e.setSong(oneClip(tmp("beat.wav"), int64_t(beat.size()))).ok);
+    CHECK(e.record(tmp("take.wav"), 48000).ok);
+    waitUntil([&] { return e.status().position > 48000 * 6; });
+    auto t = e.stop(); CHECK(t.ok); CHECK(t.lostFrames == 0); CHECK(t.startFrame == 48000);
+    NEAR(t.reportedDelayMs, delay / 48.0, 1e-6);
+    auto rec = loadWav(t.path); CHECK(int64_t(rec.size()) == t.frames);
+    // Place the take the way the app does: skip the delay at its start.
+    const int64_t skip = std::llround(t.reportedDelayMs * 48);
+    auto at = clicks(rec, 1, 0.3f); CHECK(at.size() >= 9);
+    for (auto a : at) CHECK((t.startFrame + a - skip - 12000) % 24000 == 0);
+  }
+}
+TEST(drift, "Recording: a ten-minute take does not drift, and nothing is lost") {
+  auto beat = clickTrack(600); saveWav(tmp("long.wav"), beat, 1, 16);
+  SimDevice::Options o; o.loopDelay = 2400; o.speed = 60; o.reserveSeconds = 640;
+  Engine e(std::make_unique<SimDevice>(o)); CHECK(e.setSong(oneClip(tmp("long.wav"), int64_t(beat.size()))).ok);
+  CHECK(e.record(tmp("longtake.wav"), 0).ok);
+  waitUntil([&] { return e.status().position > 48000 * 598; }, 60000);
+  auto t = e.stop(); CHECK(t.ok); CHECK(t.lostFrames == 0); CHECK(t.frames > 48000LL * 598);
+  auto at = clicks(loadWav(t.path), 1, 0.3f); CHECK(at.size() > 1190);
+  if (!at.empty()) { CHECK((at.front() - 2400 - 12000) % 24000 == 0); CHECK((at.back() - 2400 - 12000) % 24000 == 0); }
+}
+TEST(stall, "Recording: if storage stalls, the rest of the take stays in time") {
+  auto x = clickTrack(30); Recorder r; CHECK(r.open(tmp("st.wav"), 24));
+  for (int i = 0; i < 3000; ++i) { r.push(&x[size_t(i) * 480], 480); if (i < 500 || i > 1500) r.drain(); }
+  CHECK(r.finish()); CHECK(r.lostFrames() > 0); CHECK(r.frames() == 3000 * 480);
+  for (auto a : clicks(loadWav(tmp("st.wav")), 1, 0.5f)) CHECK((a - 12000) % 24000 == 0);
+}
+TEST(probe, "Delay test: finds the true delay through noise and a wall echo") {
+  for (int delay : {480, 5000, 20000}) {
+    SimDevice::Options o; o.loopDelay = delay; o.echoDelay = delay + 1500; o.loopGain = 0.1f; o.noise = 0.02f; o.reportLatency = false;
+    Engine e(std::make_unique<SimDevice>(o)); auto r = e.measureDelay();
+    CHECK(r.ok); NEAR(r.ms, delay / 48.0, 0.15); CHECK(r.spreadMs < 0.3); CHECK(r.found == 5);
+  }
+  SimDevice::Options deaf; deaf.noise = 0.02f; Engine e(std::make_unique<SimDevice>(deaf)); auto r = e.measureDelay(); CHECK(!r.ok); CHECK(!r.message.empty());
+}
+TEST(unplug, "Headset unplugged: the take so far is kept") {
+  SimDevice::Options o; o.loopDelay = 960; o.loseAfterCallbacks = 3000;
+  Engine e(std::make_unique<SimDevice>(o)); auto beat = clickTrack(8); saveWav(tmp("b2.wav"), beat, 1); e.setSong(oneClip(tmp("b2.wav"), int64_t(beat.size())));
+  CHECK(e.record(tmp("cut.wav"), 0).ok); waitUntil([&] { return e.status().state == State::DeviceLost; });
+  CHECK(e.status().state == State::DeviceLost); auto t = e.stop(); CHECK(t.ok); CHECK(t.frames > 48000); CHECK(int64_t(loadWav(t.path).size()) == t.frames);
+  CHECK(e.status().state == State::Stopped);
+}
+TEST(busy, "Microphone unavailable: recording fails cleanly and leaves no file") {
+  auto dev = std::make_unique<SimDevice>(SimDevice::Options{}); dev->refuse = true; Engine e(std::move(dev));
+  auto r = e.record(tmp("no.wav"), 0); CHECK(!r.ok); CHECK(r.error == "Microphone is in use"); CHECK(access(tmp("no.wav").c_str(), F_OK) != 0);
+}
+TEST(first, "Recording works in an empty project, before any beat is imported") {
+  SimDevice::Options o; o.noise = 0.1f; Engine e(std::make_unique<SimDevice>(o)); CHECK(e.setSong({}).ok);
+  CHECK(e.record(tmp("solo.wav"), 0).ok); waitUntil([&] { return e.status().position > 48000; }); auto t = e.stop(); CHECK(t.ok); CHECK(t.frames >= 48000);
+}
+TEST(seek, "Live use: seeking and moving controls while playing stays safe") {
+  auto song = eightTracks(6, true); SimDevice::Options o; o.speed = 5; Engine e(std::make_unique<SimDevice>(o)); CHECK(e.setSong(song).ok);
+  CHECK(!e.setTrackGain(99, 1)); CHECK(!e.setEffectEnabled(0, 7, true));
+  for (int i = 0; i < 60; ++i) {
+    CHECK(e.play((i * 7919) % (48000 * 5)).ok);
+    e.setTrackGain(i % 8, float(i % 10) / 10); e.setTrackPan(i % 8, float(i % 3) - 1); e.setTrackSolo(i % 8, i % 2); e.setTrackMute(i % 8, i % 3 == 0); e.setEffectEnabled(i % 8, i % 2, i % 4 < 2); e.status();
+    CHECK(!e.setSong(song).ok);  // refused while playing
+    std::this_thread::sleep_for(std::chrono::milliseconds(3));
+  }
+  auto st = e.status(); CHECK(st.missedFrames == 0); e.stop(); CHECK(e.status().state == State::Stopped);
+}
+TEST(limits, "Performance level: the track limit is enforced") {
+  Engine e(std::make_unique<SimDevice>(SimDevice::Options{}), {4, 4, 1500, 16}); CHECK(!e.setSong(eightTracks(6, false)).ok);
+  CHECK(e.setPerformance({8, 2, 500, 24}).ok); CHECK(e.setSong(eightTracks(6, false)).ok);
+}
+TEST(speed, "Speed: how much faster than real time 8 tracks with 17 effects render") {
+  auto song = eightTracks(60, true); auto a = std::chrono::steady_clock::now(); CHECK(Engine::exportWav(song, tmp("s.wav"), 16).ok);
+  const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count(); std::cout << "    " << int(60 / s) << " times real time on this computer\n";
+}
+
+int main(int argc, char** argv) {
+  int bad = 0;
+  for (auto& t : tests()) {
+    if (argc > 1 && !std::strstr(t.name, argv[1])) continue;
+    const int before = failures(); std::cout << "  " << t.name << std::endl; t.body(); if (failures() != before) ++bad;
+  }
+  std::cout << "\n" << tests().size() - size_t(bad) << " of " << tests().size() << " tests passed\n";
+  return bad ? 1 : 0;
+}
