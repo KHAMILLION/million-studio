@@ -2,7 +2,7 @@
 
 Last updated: 23 December 2026, version 0.1.0.
 
-**Nothing has been tested on a real device yet.** The code is at https://github.com/KHAMILLION/million-studio, but no APK has been built. The code has passed automatic tests on a computer, with a simulated phone.
+**Nothing has been tested on a real device yet.** The first installable app, [test-3](https://github.com/KHAMILLION/million-studio/releases/tag/test-3), was built on 23 December 2026. It has passed its own test on a virtual Android 11 phone. A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
 
 ## 1. Tested on a real device
 
@@ -29,21 +29,34 @@ Nothing yet.
 | WAV import, and changing the sample rate | Engine tests |
 | Project format, with MIDI, effects, automation and settings | Format tests |
 
-## 3. Implemented, but incomplete or never run
+## 3. Implemented, and also run on a virtual phone
+
+Two runs in a row passed all 11 checks.
+
+| Feature | Result |
+| --- | --- |
+| Oboe sound input and output | 8 tracks with 32 effects, no missed audio |
+| Sound while the screen is frozen for 2 seconds | No missed audio |
+| Recording while playing | No lost audio |
+| Saving, reopening, and putting a take back after a crash | Works |
+| M4A import, and sound from video | The same music: 99% match or better |
+| M4A export | The same music. Read back, it starts 42.7 ms late, see below |
+| Building the app on GitHub | Works, with a direct download |
+| Licence audit of the real app | 448 npm packages, 108 Android libraries and all 35 binaries and sounds. No problems |
+
+## 4. Incomplete
 
 | Feature | What is missing |
 | --- | --- |
-| Oboe sound input and output | Compiles. Never run |
-| M4A import, and sound from video | Uses Android's decoders. Type-checked. Never run |
-| M4A export | Uses Android's encoder. Type-checked. Never run |
-| The test screen and buttons | Type-checked and bundled. Never run |
+| Everything above on a real phone | Not tested |
+| M4A export | Adds about 43 ms of silence at the start, which the AAC format normally causes. WAV has none. To be improved in the finishing stage |
+| Pressing the buttons by hand | Only the automatic test has run |
 | Stopping for a phone call | Never run |
 | Performance levels | The numbers are guesses until phones are measured |
-| Building the APK on GitHub | The workflow is written and its syntax checked. Never run |
-| Licence audit of Android libraries and the finished APK | The tool is tested on made-up examples. It needs a real build |
+| Signing key | Test builds use the public test key. A private key is needed before the beta |
 | MIDI and automation | Saved and preserved, but not heard |
 
-## 4. Planned, not started
+## 5. Planned, not started
 
 **Pitch correction, required for the first release.** Applied to a recorded take by key, scale, amount and speed. The original recording is kept. It comes straight after proper recording and before the timeline.
 

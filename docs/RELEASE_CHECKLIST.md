@@ -16,6 +16,7 @@ A release is any build given to someone other than the people developing it.
 
 - [ ] Google's current rules were read again, and [ANDROID_INSTALL_RULES.md](ANDROID_INSTALL_RULES.md) has today's date
 - [ ] The app does not ask for internet access
+- [ ] From the beta onwards, the app is signed with the owner's private key, which is backed up in two places and never put in the repository
 
 ## Truth
 
