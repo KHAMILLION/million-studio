@@ -36,6 +36,13 @@ internal object Native {
   external fun importClose(writer: Long): String
   external fun inspectWav(path: String): String
 
+  external fun importFile(source: String, destination: String): String
+  external fun alignAudio(a: String, b: String): String
+  external fun wavOpen(path: String): Long
+  external fun wavChannels(wav: Long): Int
+  external fun wavRead(wav: Long, frame: Long, buffer: java.nio.ByteBuffer, frames: Int): Int
+  external fun wavClose(wav: Long)
+
   /** Builds the engine's song from the app's JSON, uses it, and frees it. */
   fun <T> withSong(json: String, use: (Long) -> T): T {
     val root = JSONObject(json)

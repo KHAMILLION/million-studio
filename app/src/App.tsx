@@ -13,7 +13,7 @@ import { engine, LEVELS, suggestedLevel, type Level, type Status } from './engin
 import { createProject, dbToGain, toEngineSong, type AudioClip, type Project } from './format';
 import { NOTICES } from './generated/notices';
 import { reportText, runSelfTest, type Report } from './selftest';
-import { assetUri, exportFile, listProjects, loadSettings, newAudioFile, openProject, saveProject, saveSettings, type PhoneSettings } from './storage';
+import { assetUri, beginTake, deleteFile, endTake, exportFile, listProjects, loadSettings, newAudioFile, openProject, saveProject, saveSettings, type PhoneSettings } from './storage';
 
 // A plain test screen, on purpose. The real interface comes after the engine
 // has passed on a real phone. Every control here does what it says.
@@ -63,13 +63,15 @@ export default function App() {
     setStatus(null);
     const file = recording.current;
     recording.current = null;
-    if (!file || take.frames <= 0) { if (reason) setNote(reason); return; }
+    if (!file) { if (reason) setNote(reason); return; }
+    if (take.frames <= 0) { endTake(latest.current); setNote(reason || 'Nothing was recorded.'); return; }
     const own = await loadSettings(), wired = engine.deviceInfo().headphones !== 'none';
     // The measured delay is the most reliable, but it was taken through the
     // speaker. With earphones the system's own estimate comes first.
     const reported = take.delayMs >= 0 ? take.delayMs : undefined;
     const delay = (wired ? reported ?? own.speakerDelayMs : own.speakerDelayMs ?? reported) ?? 0;
     await keep(addTake(latest.current, { ...file, kind: 'recording', name: `Take ${latest.current.assets.filter((a) => a.kind === 'recording').length + 1}`, channels: 1, frames: take.frames, sampleRate: 48000 }, take.startFrame, delay));
+    endTake(latest.current);
     setNote([reason, take.ok ? `Take saved, moved ${delay.toFixed(0)} ms earlier to match the beat.` : take.error,
       take.lostFrames ? `${take.lostFrames} frames were lost.` : ''].filter(Boolean).join(' '));
   }, [keep]);
@@ -127,14 +129,17 @@ export default function App() {
     else if (now.headphones === 'none') setNote('Without earphones, the beat will also be recorded by the microphone.');
     await load(project);
     const target = newAudioFile(project);
-    await engine.record(target.uri, 0);
+    await beginTake(project, { id: target.id, file: target.file, startFrame: 0 });
+    try { await engine.record(target.uri, 0); } catch (e) { endTake(project); throw e; }
     recording.current = { id: target.id, file: target.file };
     setStatus(engine.status());
   });
 
-  const exportSong = () => run('Exporting', async () => {
-    const out = exportFile(project);
-    const r = await engine.exportWav(toEngineSong(project, assetUri(project)).song, out.uri, 16);
+  const exportSong = (type: 'wav' | 'm4a') => run('Exporting', async () => {
+    const wav = exportFile(project);
+    const r = await engine.exportWav(toEngineSong(project, assetUri(project)).song, wav.uri, 16);
+    let out = wav;
+    if (type === 'm4a') { out = exportFile(project, 'm4a'); await engine.encodeM4a(wav.uri, out.uri); deleteFile(wav.uri); }
     setExported(out);
     setNote(`Exported ${time(r.frames)}.${r.clippedSamples ? ' The song is too loud in places. Turn tracks down and export again.' : ''}`);
   });
@@ -211,10 +216,13 @@ export default function App() {
             )}
 
             <Section title="Finish">
-              <Button label="Export as WAV" disabled={!idle || !hasSound} onPress={exportSong} />
+              <Row>
+                <Button label="Export WAV" disabled={!idle || !hasSound} onPress={() => exportSong('wav')} />
+                <Button label="Export M4A" disabled={!idle || !hasSound} onPress={() => exportSong('m4a')} />
+              </Row>
               {exported && <Row>
                 <Button label="Save to Music folder" disabled={!idle} onPress={() => run('Saving', async () => setNote(`Saved to ${await engine.saveToMusic(exported.uri, exported.name)}`))} />
-                <Button label="Share" disabled={!idle} onPress={() => run('Sharing', () => Sharing.shareAsync(exported.uri, { mimeType: 'audio/x-wav' }))} />
+                <Button label="Share" disabled={!idle} onPress={() => run('Sharing', () => Sharing.shareAsync(exported.uri, { mimeType: exported.name.endsWith('.m4a') ? 'audio/mp4' : 'audio/x-wav' }))} />
               </Row>}
             </Section>
 

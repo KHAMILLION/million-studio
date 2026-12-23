@@ -11,7 +11,7 @@
 
 Exits with 1 if anything is refused, unknown or incomplete.
 """
-import argparse, fnmatch, glob, hashlib, json, os, re, subprocess, sys, zipfile
+import argparse, csv, fnmatch, glob, hashlib, io, json, os, re, subprocess, sys, zipfile
 import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,6 +45,11 @@ def judge(expr, name):
         kinds = [judge(x.strip("() "), name)[0] for x in inner.split(" AND ")]
         if all(k == "allowed" for k in kinds): return "allowed", inner
     return "refused", expr
+
+
+def notice_text(folder):
+    """Apache 2.0 asks for NOTICE files to be passed on."""
+    return "\n".join(open(os.path.join(folder, f), encoding="utf-8", errors="replace").read().strip() for f in sorted(os.listdir(folder)) if re.match(r"notice(\.|$)", f, re.I) and os.path.isfile(os.path.join(folder, f)))
 
 
 def licence_text(folder):
@@ -83,7 +88,7 @@ def npm():
         if isinstance(lic, dict): lic = lic.get("type", "UNKNOWN")
         kind, used = judge(lic, p["name"])
         ships = p["name"] in shipped or p["name"] in linked
-        rows[(p["name"], p["version"])] = dict(name=p["name"], version=p["version"], stated=lic, used=used, kind=kind, ships=ships, text=licence_text(folder), url=f"https://www.npmjs.com/package/{p['name']}")
+        rows[(p["name"], p["version"])] = dict(name=p["name"], version=p["version"], stated=lic, used=used, kind=kind, ships=ships, text=licence_text(folder), notice=notice_text(folder), url=f"https://www.npmjs.com/package/{p['name']}")
         if kind == "refused": problems.append(f"npm {p['name']} {p['version']}: licence '{lic}' is not allowed")
         if kind == "content" and ships: problems.append(f"npm {p['name']}: a content licence on shipped code")
     if not rows: problems.append("No npm packages found. Run npm ci in app/")
@@ -104,8 +109,18 @@ def gradle(path):
         key = "parent:" + ":".join((up.findtext(t) or "").strip() for t in ("groupId", "artifactId", "version"))
         return licences(poms.get(key), depth + 1)
 
+    def notices_inside(file):
+        found = []
+        def look(z):
+            for name in z.namelist():
+                if re.search(r"(^|/)notice(\.(txt|md))?$", name, re.I): found.append(z.read(name).decode("utf-8", "replace").strip())
+                if name == "classes.jar": look(zipfile.ZipFile(io.BytesIO(z.read(name))))
+        try: look(zipfile.ZipFile(file))
+        except (zipfile.BadZipFile, OSError): pass
+        return "\n".join(dict.fromkeys(found))
+
     for coord, file in sorted(poms.items()):
-        if coord.startswith("parent:"): continue
+        if coord.startswith(("parent:", "file:")): continue
         found = []
         for raw in licences(file):
             low = raw.lower().split(" http")[0].strip()
@@ -115,7 +130,7 @@ def gradle(path):
         if kind == "refused":
             better = next((judge(f, coord) for f in found if judge(f, coord)[0] == "allowed"), None)
             if better: kind, used = better
-        rows.append(dict(name=coord, used=used, kind=kind))
+        rows.append(dict(name=coord, used=used, kind=kind, notice=notices_inside(poms.get("file:" + coord, ""))))
         if kind == "refused": problems.append(f"Android library {coord}: licence '{expr}' is not allowed or not stated")
     return rows
 
@@ -131,9 +146,9 @@ def apk(path):
                 if not who: problems.append(f"APK binary {n} is not in licences/native.json")
             elif re.search(r"\.(ttf|otf|woff2?|ttc)$", n, re.I):
                 rows.append((n, z.getinfo(n).file_size, "UNKNOWN FONT")); problems.append(f"APK contains a font that nobody has checked: {n}")
-            elif re.search(r"\.(mp3|wav|ogg|m4a|flac|sf2|sfz|mid)$", n, re.I):
-                known = "test_beat" in base or "testbeat" in base
-                rows.append((n, z.getinfo(n).file_size, "Own test beat (CC0-1.0)" if known else "UNKNOWN SOUND"))
+            elif re.search(r"\.(mp3|wav|ogg|m4a|mp4|flac|sf2|sfz|mid)$", n, re.I):
+                known = re.search(r"test_?(beat|video)", base)
+                rows.append((n, z.getinfo(n).file_size, "Own test sound (CC0-1.0)" if known else "UNKNOWN SOUND"))
                 if not known: problems.append(f"APK contains a sound that nobody has checked: {n}")
     return rows
 
@@ -141,14 +156,14 @@ def apk(path):
 def own_files():
     """Every source file of ours must carry the MPL notice, and every media file a known origin."""
     tracked = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True).stdout.split("\n")
-    known = {a["path"] for a in NATIVE["ownAssets"]}
+    known = [a["path"] for a in NATIVE["ownAssets"]]
     count = 0
     for f in filter(None, tracked):
         if f.startswith("third_party/") or not os.path.exists(at(f)): continue
         if re.search(r"\.(h|cpp|kt|ts|tsx|js|py|gradle|sh)$|CMakeLists\.txt$", f) and "generated/" not in f:
             count += 1
             if "mozilla.org/MPL/2.0" not in open(at(f), encoding="utf-8").read(900): problems.append(f"{f}: the MPL notice is missing")
-        elif re.search(r"\.(png|jpe?g|gif|webp|svg|mp3|wav|ogg|m4a|ttf|otf|woff2?|sf2|so|a|jar|aar|bin)$", f, re.I) and f not in known:
+        elif re.search(r"\.(png|jpe?g|gif|webp|svg|mp3|mp4|wav|ogg|m4a|ttf|otf|woff2?|sf2|so|a|jar|aar|bin)$", f, re.I) and not any(fnmatch.fnmatch(f, k) for k in known):
             problems.append(f"{f}: media or binary file with no recorded origin")
     return count
 
@@ -160,23 +175,31 @@ def vendored():
         if kind == "refused": problems.append(f"{v['name']}: licence not allowed")
     for v in NATIVE["insideReactNativeBinaries"]:
         if judge(v["licence"], v["name"])[0] == "refused": problems.append(f"{v['name']}: licence not allowed")
+        if not v.get("version") or not os.path.exists(at(v.get("licenceFile", "missing"))): problems.append(f"{v['name']}: exact version or licence text is missing")
+    # The hand-kept list is only right for the version it was made for.
+    rn = load("app", "node_modules", "react-native", "package.json")["version"]
+    listed = NATIVE["insideReactNativeBinaries"][0]["version"]
+    if rn != listed: problems.append(f"React Native is {rn}, but licences/native.json was checked for {listed}. Check its native parts again")
 
 
 def notices(rows, android):
     out = ["Million Studio contains software written by other people. Their notices follow.", "",
            "Million Studio itself is available under the Mozilla Public License 2.0.",
            "The source code of this version is at the address shown on its download page.", ""]
-    for v in NATIVE["vendored"]: out += ["=" * 60, f"{v['name']} {v['version']} ({v['licence']})", v["url"], ""]
-    for v in NATIVE["insideReactNativeBinaries"]: out += [f"{v['name']} {v.get('version', '')} ({v['licence']}), {v['url']}"]
-    if android:
-        out += ["", "Android libraries:"] + [f"{r['name']} ({r['used']})" for r in android]
     texts = {}
+    def add(name, body): texts.setdefault(hashlib.sha1(body.encode()).hexdigest(), (body, []))[1].append(name)
+    for v in NATIVE["vendored"] + NATIVE["insideReactNativeBinaries"]:
+        if v.get("ships", True):
+            add(f"{v['name']}, version {v['version']} ({v['licence']}), {v['url']}" + (f". {v['note']}" if v.get("note") else ""), open(at(v["licenceFile"]), encoding="utf-8").read().strip())
     for r in rows:
         if r["ships"]:
-            body = r["text"] or f"Licensed under {r['used']}. The package includes no separate licence file."
-            texts.setdefault(hashlib.sha1(body.encode()).hexdigest(), (body, []))[1].append(f"{r['name']} {r['version']} ({r['used']})")
+            add(f"{r['name']} {r['version']} ({r['used']})", r["text"] or f"Licensed under {r['used']}. The package includes no separate licence file.")
+            if r["notice"]: add(f"NOTICE of {r['name']}", r["notice"])
+    for r in android:
+        if r["notice"]: add(f"NOTICE of {r['name']}", r["notice"])
+    if android:
+        out += ["Android libraries. Their full licence texts are among those below.", ""] + [f"{r['name']} ({r['used']})" for r in android]
     for body, names in texts.values(): out += ["", "=" * 60, *names, "", body]
-    out += ["", "=" * 60, "Apache License 2.0, as used by the Apache-2.0 components above", "", open(at("third_party", "oboe", "LICENSE"), encoding="utf-8").read().strip()]
     return "\n".join(out) + "\n"
 
 
@@ -200,23 +223,32 @@ def main():
              "| Part | Items | Status |", "| --- | --- | --- |",
              f"| npm packages, direct and indirect | {len(rows)} | checked |", f"| of those, inside the app | {len(ships)} | checked |",
              f"| Our source files carrying the MPL notice | {count} | checked |", f"| Vendored native code | {len(NATIVE['vendored'])} | checked |",
-             f"| Components inside React Native's binaries | {len(NATIVE['insideReactNativeBinaries'])} | listed by hand |",
+             f"| Components inside React Native's binaries | {len(NATIVE['insideReactNativeBinaries'])} | versions and texts recorded by hand |",
              f"| Android libraries, direct and indirect | {len(android) or ''} | {done(android)} |", f"| Binaries, fonts and sounds in the APK | {len(files) or ''} | {done(files)} |",
-             "| Fonts bundled | 0 | checked |", "| Sound libraries bundled | 0 | checked |", ""]
+             f"| Fonts bundled | {len(NATIVE['fonts']['bundled'])} | checked |", f"| Sound libraries bundled | {len(NATIVE['soundLibraries']['bundled'])} | checked |",
+             f"| Own icons, samples and test files | {len(NATIVE['ownAssets'])} | origin recorded |", "",
+             f"Versions are fixed by `app/package-lock.json`, SHA-256 `{hashlib.sha256(open(at('app', 'package-lock.json'), 'rb').read()).hexdigest()}`. Every npm package with its exact version is in `licences/npm-packages.csv`.", ""]
     if problems: lines += ["## Problems", ""] + [f"- {p}" for p in problems] + [""]
     if notes: lines += ["## Notes", ""] + [f"- {n}" for n in notes] + [""]
     lines += ["## npm licences", "", "| Licence | Packages |", "| --- | --- |"] + [f"| {k} | {v} |" for k, v in sorted(tally.items(), key=lambda x: -x[1])]
     lines += ["", "## npm packages inside the app", "", "| Package | Version | Licence |", "| --- | --- | --- |"] + [f"| {r['name']} | {r['version']} | {r['used']} |" for r in ships]
     lines += ["", "## MPL-2.0 packages", ""] + ([f"- [{r['name']}]({r['url']}) {r['version']}: {'inside the app' if r['ships'] else 'build tool only, not inside the app'}" for r in mpl] or ["None."])
+    lines += ["", "## Native code", "", "| Component | Exact version | Licence | Where |", "| --- | --- | --- | --- |"]
+    lines += [f"| [{v['name']}]({v['url']}) | {v['version']}, commit `{v['commit'][:12]}` | {v['licence']} | {v['path']} |" for v in NATIVE["vendored"]]
+    lines += [f"| [{v['name']}]({v['url']}) | {v['version']} | {v['licence']} | ready-made Android binaries |" for v in NATIVE["insideReactNativeBinaries"]]
+    lines += ["", "## Icons, samples and test files", "", "| File | Kind | Licence | Origin |", "| --- | --- | --- | --- |"] + [f"| {v['path']} | {v['kind']} | {v['licence']} | {v['origin']} |" for v in NATIVE["ownAssets"]]
     if android: lines += ["", "## Android libraries", "", "| Library | Licence |", "| --- | --- |"] + [f"| {r['name']} | {r['used']} |" for r in android]
     if files: lines += ["", "## Files in the APK", "", "| File | Bytes | Belongs to |", "| --- | --- | --- |"] + [f"| {n} | {s} | {w} |" for n, s, w in files]
     report = "\n".join(lines) + "\n"
     if o.write:
         open(o.out, "w", encoding="utf-8").write(report)
+        with open(at("licences", "npm-packages.csv"), "w", encoding="utf-8", newline="") as f:
+            w = csv.writer(f, lineterminator="\n"); w.writerow(["package", "version", "licence stated", "licence used", "inside the app"])
+            for r in rows: w.writerow([r["name"], r["version"], r["stated"], r["used"], "yes" if r["ships"] else "no"])
         text = notices(rows, android)
         open(at("licences", "THIRD_PARTY_NOTICES.txt"), "w", encoding="utf-8").write(text)
         open(at("app", "src", "generated", "notices.ts"), "w", encoding="utf-8").write("// Made by tools/licence_audit.py. Do not edit.\nexport const NOTICES = " + json.dumps(text) + ";\n")
-    print("\n".join(lines[:22]))
+    print("\n".join(lines[:20]))
     for p in problems: print("PROBLEM:", p)
     return 1 if problems else 0
 

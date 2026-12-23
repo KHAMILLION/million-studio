@@ -2,13 +2,15 @@
 
 One rule shapes everything: **the audio thread never waits.** It takes no locks, allocates no memory, and touches no files. If it is late by a few milliseconds, the listener hears a click.
 
+A second rule follows from it: **JavaScript is never part of the sound.** React Native draws the screen and sends commands such as play, stop, record and set volume. Playing, mixing, effects, recording and writing the take to storage all happen in C++. If the screen freezes or slows down, the sound and the recording carry on. `tools/check_rules.py` refuses audio libraries in JavaScript, and the self test freezes the screen on purpose to prove the point.
+
 ## Layers
 
 | Layer | Language | Knows about |
 | --- | --- | --- |
 | Screen (`app/src/App.tsx`) | TypeScript | Editing steps and the engine wrapper |
 | Project (`format.ts`, `edit.ts`) | TypeScript | Nothing else. No Android, no engine |
-| Android module (`app/modules/million-engine`) | Kotlin, C++ | Decoding, files, permissions, passing calls on |
+| Android module (`app/modules/million-engine`) | Kotlin, C++ | Android's media tools, files, passing calls on |
 | Million Core (`native/million-core`) | C++17 | Nothing else. No Android, no React |
 | Device (`native/device-android`) | C++17 | Oboe and Million Core's device interface |
 
@@ -37,6 +39,29 @@ A singer hears the beat late, and the microphone signal arrives later still. The
 ### One mixer
 
 Playback and export both use `Session`. A test proves they produce the same samples, so an exported song is the song that was heard.
+
+## Media files are a separate pipeline
+
+Oboe plays and records raw sound. It knows nothing about MP3 or M4A. Reading and writing those files is its own pipeline, which never runs while audio must be on time.
+
+| Step | Done by | Same on every phone? | How it is tested |
+| --- | --- | --- | --- |
+| Read WAV | Our code | Yes | Computer |
+| Read MP3 | Our code with dr_mp3 | Yes | Computer, with five kinds of real MP3 |
+| Read M4A, video sound, Ogg, FLAC | Android's decoder | No | Self test on each phone |
+| Convert to 48 kHz | Our code | Yes | Computer |
+| Mix the song to WAV | Million Core | Yes | Computer, identical to playback |
+| Write M4A | Android's encoder, from the finished WAV | No | Self test on each phone |
+
+Where Android does the work, we do not assume it is right. The self test decodes a known beat, encodes a song and reads it back, then compares the sound itself with the original. A file of the right length with the wrong sound would fail.
+
+M4A has no free decoder or encoder that fits our licence rules, so Android's own is used. If a phone's encoder fails, WAV export still works.
+
+MP3 files that do not state their padding start up to a few hundredths of a second late. This moves the whole beat, so vocals recorded over it are still in time.
+
+## After a crash
+
+Before a take starts, the project is saved and a small note is written beside it. The recording's header is refreshed every second. If the app dies, opening the project finds the note, reads the audio that reached storage, and puts the take back.
 
 ## Adding iPhone later
 

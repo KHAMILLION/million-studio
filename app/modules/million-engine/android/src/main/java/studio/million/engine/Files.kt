@@ -43,7 +43,7 @@ internal object Files {
       val resolver = context.contentResolver
       val values = ContentValues().apply {
         put(MediaStore.Audio.Media.DISPLAY_NAME, name)
-        put(MediaStore.Audio.Media.MIME_TYPE, "audio/x-wav")
+        put(MediaStore.Audio.Media.MIME_TYPE, if (name.endsWith(".m4a")) "audio/mp4" else "audio/x-wav")
         put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/Million Studio")
         put(MediaStore.Audio.Media.IS_PENDING, 1)
       }

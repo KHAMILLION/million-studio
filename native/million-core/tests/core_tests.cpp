@@ -8,6 +8,7 @@
 
 #include "million/engine.h"
 #include "million/import_writer.h"
+#include "million/media_file.h"
 
 using namespace million;
 
@@ -107,6 +108,41 @@ TEST(alias, "Import: sound too high for 48 kHz is removed, not folded into a wro
 TEST(surround, "Import: surround files use the front pair, silence and nonsense are refused") {
   ImportWriter w; CHECK(w.open(tmp("su.wav"), 48000, 6)); std::vector<float> x(6 * 100); for (size_t i = 0; i < 100; ++i) x[6 * i] = 0.5f; w.write(x.data(), 100); CHECK(w.finish()); CHECK(w.channels() == 2);
   ImportWriter e; CHECK(e.open(tmp("em.wav"), 44100, 2)); CHECK(!e.finish()); ImportWriter z; CHECK(!z.open(tmp("em.wav"), 0, 2));
+}
+
+static std::string sweepFile() {
+  std::vector<float> x(96000); for (int i = 0; i < 96000; ++i) { const double t = i / 48000.0; x[size_t(i)] = float(0.488 * std::sin(2 * M_PI * (200 * t + 700 * t * t)) * std::sin(M_PI * t / 2)); }
+  saveWav(tmp("sweep.wav"), x, 1); return tmp("sweep.wav");
+}
+TEST(mp3, "MP3: real files decode to the right sound, length and timing") {
+  const std::string want = sweepFile(), dir = std::string(MEDIA_DIR) + "/";
+  for (std::string f : {"cbr-44100-stereo.mp3", "vbr-48000-mono.mp3", "mpeg2-22050-mono.mp3", "cover-picture.mp3", "no-header-info.mp3"}) {
+    auto r = importFile(dir + f, tmp("m.wav")); CHECK(r.handled); CHECK(r.ok); CHECK(r.decoder == "mp3");
+    auto a = alignAudio(want, tmp("m.wav")); CHECK(a.ok);
+    std::cout << "    " << f << ": match " << a.match << ", " << a.lagFrames << " frames late, " << r.frames << " frames\n";
+    CHECK(a.match > 0.995);
+    // Files that state their padding are placed exactly. Older ones start a
+    // little late, which moves the whole beat and breaks nothing.
+    if (f != "no-header-info.mp3") { CHECK(std::abs(a.lagFrames) <= 60); CHECK(std::abs(r.frames - 96000) <= 150); } else { CHECK(a.lagFrames >= 0); CHECK(a.lagFrames < 3000); }
+  }
+}
+TEST(mp3bad, "MP3: cut-off and fake files are handled") {
+  auto r = importFile(std::string(MEDIA_DIR) + "/cut-off.mp3", tmp("m.wav")); CHECK(r.ok); CHECK(r.frames > 40000); CHECK(r.frames < 60000);
+  auto write = [](const std::string& body) { FILE* f = std::fopen(tmp("x.bin").c_str(), "wb"); std::fwrite(body.data(), 1, body.size(), f); std::fclose(f); return tmp("x.bin"); };
+  std::string noise("\xFF\xFB"); uint32_t s = 3; for (int i = 0; i < 50000; ++i) { s = s * 1664525u + 1013904223u; noise += char(s >> 24); }
+  for (auto& body : {std::string("ID3"), std::string("ID3\x03\0\0\x7f\x7f\x7f\x7f", 10), noise}) { auto q = importFile(write(body), tmp("m2.wav")); CHECK(!q.ok || q.frames < 48000 * 60); }
+  for (auto& body : {std::string(), std::string("\0\0\0\x18" "ftypM4A ", 12), std::string("OggS00000000"), std::string("just some text")}) CHECK(!importFile(write(body), tmp("m2.wav")).handled);
+}
+TEST(wavImport, "WAV: files of another rate are imported by our own code") {
+  std::vector<float> x(44100 * 2); for (size_t i = 0; i < x.size(); ++i) { const double t = double(i) / 44100; x[i] = float(0.488 * std::sin(2 * M_PI * (200 * t + 700 * t * t)) * std::sin(M_PI * t / 2)); }
+  WavWriter w; w.open(tmp("w44.wav"), 44100, 1, 24); w.write(x.data(), int64_t(x.size())); w.close();
+  auto r = importFile(tmp("w44.wav"), tmp("w48.wav")); CHECK(r.ok); CHECK(r.decoder == "wav"); CHECK(r.frames == 96000);
+  auto a = alignAudio(sweepFile(), tmp("w48.wav")); CHECK(a.match > 0.9999); CHECK(a.lagFrames == 0);
+}
+TEST(align, "Comparison: finds a shift, and is not fooled by different music") {
+  auto x = loadWav(sweepFile()); std::vector<float> y(x.size() + 1234); std::copy(x.begin(), x.end(), y.begin() + 1234); for (auto& v : y) v *= 0.3f;
+  saveWav(tmp("late.wav"), y, 1); auto a = alignAudio(sweepFile(), tmp("late.wav")); CHECK(a.lagFrames == 1234); CHECK(a.match > 0.999);
+  saveWav(tmp("other.wav"), sine(3000, 96000, 0.4f), 1); CHECK(alignAudio(sweepFile(), tmp("other.wav")).match < 0.5);
 }
 
 // ---- Buffer ----

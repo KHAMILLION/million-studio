@@ -10,6 +10,7 @@ The MPL works file by file. Changes to an MPL file must be shared under the MPL.
 | The licence text is included | `LICENSE` | Kept in the repository |
 | People who get the app are told where its source is | Each release links to the exact version. The app shows its notices under "Open-source licences" | `.github/workflows/build.yml` |
 | The source of every released app stays available | Releases are made only from public commits | `.github/workflows/build.yml` |
+| The duties are checked again at each release | `docs/RELEASE_CHECKLIST.md` | Release checklist |
 | Nobody loses the rights the MPL gives | We add no extra terms to our code | Review |
 
 ## 2. MPL code written by others

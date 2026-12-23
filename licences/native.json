@@ -1,29 +1,194 @@
 {
-  "about": "Code that is not an npm package: what we vendor, and what sits inside ready-made Android binaries. Checked by hand against each project's own licence file on 2026-12-23.",
+  "about": "Code and assets that are not npm packages. Versions are exact. Licence texts were taken from each project at the stated version on 2026-12-23. Re-check whenever React Native, Expo or a vendored copy changes.",
   "vendored": [
-    { "name": "Oboe", "version": "1.11.2", "commit": "a36d098e379bf09ed1d36611da76706a1e6dc43c", "licence": "Apache-2.0", "url": "https://github.com/google/oboe", "path": "third_party/oboe", "licenceFile": "third_party/oboe/LICENSE", "modified": false, "ships": true }
+    {
+      "name": "Oboe",
+      "version": "1.11.2",
+      "commit": "a36d098e379bf09ed1d36611da76706a1e6dc43c",
+      "licence": "Apache-2.0",
+      "url": "https://github.com/google/oboe",
+      "path": "third_party/oboe",
+      "licenceFile": "third_party/oboe/LICENSE",
+      "modified": false,
+      "ships": true,
+      "parts": [
+        "include",
+        "src",
+        "CMakeLists.txt",
+        "LICENSE",
+        "AUTHORS"
+      ],
+      "tag": "1.11.2"
+    },
+    {
+      "name": "dr_mp3 (dr_libs)",
+      "version": "0.7.5",
+      "commit": "dfbebc36e7a17a0f9511798c1bd77d96f0e74413",
+      "licence": "MIT-0",
+      "url": "https://github.com/mackron/dr_libs",
+      "path": "third_party/dr_libs",
+      "licenceFile": "third_party/dr_libs/LICENSE",
+      "modified": false,
+      "ships": true,
+      "note": "Offered as public domain or MIT-0. We use it under MIT-0. Contains minimp3, CC0-1.0.",
+      "parts": [
+        "dr_mp3.h",
+        "LICENSE"
+      ]
+    }
   ],
   "insideReactNativeBinaries": [
-    { "name": "Hermes", "licence": "MIT", "url": "https://github.com/facebook/hermes", "note": "JavaScript engine. Includes parts of LLVM under Apache-2.0 WITH LLVM-exception" },
-    { "name": "Yoga", "licence": "MIT", "url": "https://github.com/facebook/yoga" },
-    { "name": "Folly", "version": "2024.11.18.00", "licence": "Apache-2.0", "url": "https://github.com/facebook/folly" },
-    { "name": "fbjni", "version": "0.7.0", "licence": "Apache-2.0", "url": "https://github.com/facebookincubator/fbjni" },
-    { "name": "Boost", "version": "1.83.0", "licence": "BSL-1.0", "url": "https://github.com/boostorg/boost" },
-    { "name": "double-conversion", "version": "1.1.6", "licence": "BSD-3-Clause", "url": "https://github.com/google/double-conversion" },
-    { "name": "fast_float", "version": "8.0.0", "licence": "MIT", "url": "https://github.com/fastfloat/fast_float", "note": "Offered under MIT, Apache-2.0 or BSL-1.0" },
-    { "name": "fmt", "version": "12.1.0", "licence": "MIT", "url": "https://github.com/fmtlib/fmt" },
-    { "name": "glog", "version": "0.3.5", "licence": "BSD-3-Clause", "url": "https://github.com/google/glog" },
-    { "name": "LLVM libc++", "licence": "Apache-2.0 WITH LLVM-exception", "url": "https://github.com/llvm/llvm-project", "note": "C++ runtime from the Android NDK" }
+    {
+      "name": "React Native, native part",
+      "version": "0.88.2",
+      "licence": "MIT",
+      "url": "https://github.com/facebook/react-native",
+      "licenceFile": "licences/texts/react-native-native.txt"
+    },
+    {
+      "name": "Hermes",
+      "licence": "MIT",
+      "url": "https://github.com/facebook/hermes",
+      "note": "JavaScript engine. Includes parts of LLVM under Apache-2.0 WITH LLVM-exception",
+      "version": "260318099.0.5",
+      "licenceFile": "licences/texts/hermes.txt"
+    },
+    {
+      "name": "Yoga",
+      "licence": "MIT",
+      "url": "https://github.com/facebook/yoga",
+      "version": "as shipped in React Native 0.88.2",
+      "licenceFile": "licences/texts/yoga.txt"
+    },
+    {
+      "name": "Folly",
+      "version": "2024.11.18.00",
+      "licence": "Apache-2.0",
+      "url": "https://github.com/facebook/folly",
+      "licenceFile": "licences/texts/folly.txt"
+    },
+    {
+      "name": "fbjni",
+      "version": "0.7.0",
+      "licence": "Apache-2.0",
+      "url": "https://github.com/facebookincubator/fbjni",
+      "licenceFile": "licences/texts/fbjni.txt"
+    },
+    {
+      "name": "Boost",
+      "version": "1.83.0",
+      "licence": "BSL-1.0",
+      "url": "https://github.com/boostorg/boost",
+      "licenceFile": "licences/texts/boost.txt"
+    },
+    {
+      "name": "double-conversion",
+      "version": "1.1.6",
+      "licence": "BSD-3-Clause",
+      "url": "https://github.com/google/double-conversion",
+      "licenceFile": "licences/texts/double-conversion.txt"
+    },
+    {
+      "name": "fast_float",
+      "version": "8.0.0",
+      "licence": "MIT",
+      "url": "https://github.com/fastfloat/fast_float",
+      "note": "Offered under MIT, Apache-2.0 or BSL-1.0",
+      "licenceFile": "licences/texts/fast_float.txt"
+    },
+    {
+      "name": "fmt",
+      "version": "12.1.0",
+      "licence": "MIT",
+      "url": "https://github.com/fmtlib/fmt",
+      "licenceFile": "licences/texts/fmt.txt"
+    },
+    {
+      "name": "glog",
+      "version": "0.3.5",
+      "licence": "BSD-3-Clause",
+      "url": "https://github.com/google/glog",
+      "licenceFile": "licences/texts/glog.txt"
+    },
+    {
+      "name": "LLVM libc++",
+      "licence": "Apache-2.0 WITH LLVM-exception",
+      "url": "https://github.com/llvm/llvm-project",
+      "note": "C++ runtime from the Android NDK",
+      "version": "Android NDK 27.1.12297006",
+      "licenceFile": "licences/texts/llvm.txt"
+    },
+    {
+      "name": "Fresco",
+      "version": "3.7.0",
+      "licence": "MIT",
+      "url": "https://github.com/facebook/fresco",
+      "licenceFile": "licences/texts/fresco.txt"
+    },
+    {
+      "name": "libjpeg-turbo",
+      "version": "as shipped in Fresco 3.7.0",
+      "licence": "IJG",
+      "url": "https://github.com/libjpeg-turbo/libjpeg-turbo",
+      "licenceFile": "licences/texts/libjpeg-turbo.txt",
+      "note": "This software is based in part on the work of the Independent JPEG Group"
+    },
+    {
+      "name": "OkHttp",
+      "version": "4.9.2",
+      "licence": "Apache-2.0",
+      "url": "https://github.com/square/okhttp",
+      "licenceFile": "licences/texts/okhttp.txt"
+    }
   ],
   "ownAssets": [
-    { "path": "app/assets/test-beat.mp3", "licence": "CC0-1.0", "origin": "Generated by tools/make-assets.py from arithmetic only" },
-    { "path": "app/assets/icon.png", "licence": "MPL-2.0", "origin": "Generated by tools/make-assets.py" },
-    { "path": "app/assets/icon-foreground.png", "licence": "MPL-2.0", "origin": "Generated by tools/make-assets.py" }
+    {
+      "path": "app/assets/test-beat.mp3",
+      "kind": "sample",
+      "licence": "CC0-1.0",
+      "origin": "Generated by tools/make-assets.py from arithmetic only"
+    },
+    {
+      "path": "app/assets/test-beat.m4a",
+      "kind": "sample",
+      "licence": "CC0-1.0",
+      "origin": "Generated by tools/make-assets.py from arithmetic only"
+    },
+    {
+      "path": "app/assets/test-video.mp4",
+      "kind": "sample",
+      "licence": "CC0-1.0",
+      "origin": "Generated by tools/make-assets.py from arithmetic only"
+    },
+    {
+      "path": "native/million-core/tests/media/*.mp3",
+      "kind": "test file, not in the app",
+      "licence": "CC0-1.0",
+      "origin": "Generated by tools/make-assets.py from arithmetic only"
+    },
+    {
+      "path": "app/assets/icon.png",
+      "kind": "icon",
+      "licence": "MPL-2.0",
+      "origin": "Generated by tools/make-assets.py"
+    },
+    {
+      "path": "app/assets/icon-foreground.png",
+      "kind": "icon",
+      "licence": "MPL-2.0",
+      "origin": "Generated by tools/make-assets.py"
+    }
   ],
-  "fonts": { "bundled": [], "note": "The app uses the phone's own font. No font files are included." },
-  "soundLibraries": { "bundled": [], "note": "None in this version." },
+  "fonts": {
+    "bundled": [],
+    "note": "The app uses the phone's own font. No font files are included."
+  },
+  "soundLibraries": {
+    "bundled": [],
+    "note": "None in this version."
+  },
   "apkBinaries": {
-    "libmillionengine.so": "Million Studio (MPL-2.0) with Oboe (Apache-2.0)",
+    "libmillionengine.so": "Million Studio (MPL-2.0) with Oboe (Apache-2.0) and dr_mp3 (MIT-0)",
     "libc++_shared.so": "LLVM libc++ (Apache-2.0 WITH LLVM-exception)",
     "libreactnative.so": "React Native (MIT) and the components listed above",
     "libhermes*.so": "Hermes (MIT)",

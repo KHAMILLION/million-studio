@@ -10,15 +10,41 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 
 /**
- * Turns any audio or video file this phone can play into a project WAV file.
- * The decoders are Android's own, so the app ships none.
+ * Turns an audio or video file into a project WAV file. This has nothing to
+ * do with Oboe, which only plays and records.
+ *
+ * MP3 and WAV are read by our own code (media_file.cpp), which gives the same
+ * result on every phone. M4A, video sound, Ogg and FLAC use Android's
+ * decoders. Those differ between phones, so the app's self test checks them.
  */
 internal object AudioImporter {
   fun import(context: Context, uri: String, destination: String): String {
+    val own = withLocalCopy(context, uri) { JSONObject(Native.importFile(it, destination)) }
+    if (own != null && own.getBoolean("handled")) return own.toString()
+    return JSONObject(decodeWithAndroid(context, uri, destination)).put("decoder", "android").toString()
+  }
+
+  /** Our own reader needs a real file. Video goes straight to Android. */
+  private fun <T> withLocalCopy(context: Context, uri: String, use: (String) -> T): T? {
+    if (uri.startsWith("file:") || uri.startsWith("/")) return use(Files.path(uri))
+    val source = Uri.parse(uri)
+    if (context.contentResolver.getType(source)?.startsWith("video/") == true) return null
+    val copy = File.createTempFile("import", null, context.cacheDir)
+    try {
+      val input = context.contentResolver.openInputStream(source) ?: throw IOException("The file could not be opened")
+      input.use { from -> copy.outputStream().use { from.copyTo(it) } }
+      return use(copy.path)
+    } finally {
+      copy.delete()
+    }
+  }
+
+  private fun decodeWithAndroid(context: Context, uri: String, destination: String): String {
     val extractor = MediaExtractor()
     var codec: MediaCodec? = null
     var writer = 0L

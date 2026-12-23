@@ -20,6 +20,10 @@ allprojects { p ->
           c.getArtifacts(MavenPomArtifact).each { a -> if (a.hasProperty('file')) found[c.id.toString()] = a.file.absolutePath }
         }
         queue.each { found.putIfAbsent(it.toString(), '') }
+        def files = [:]
+        p.configurations.getByName('releaseRuntimeClasspath').incoming.artifactView { lenient(true) }.artifacts.each {
+          if (it.id.componentIdentifier instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier) files["file:${it.id.componentIdentifier}".toString()] = it.file.absolutePath
+        }
         // Many POMs name their licence only in a parent, so those are fetched too.
         def pending = found.values().findAll { it }
         while (pending) {
@@ -43,7 +47,7 @@ allprojects { p ->
         }
         def out = new File(p.findProperty('auditOutput') ?: "${p.buildDir}/artifacts.json")
         out.parentFile.mkdirs()
-        out.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(found))
+        out.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(found + files))
         println "Listed ${queue.size()} Android libraries in ${out}"
       }
     }

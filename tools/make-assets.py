@@ -2,11 +2,14 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
-"""Creates the app's own test beat and icons from nothing but arithmetic,
-so there is no doubt about who owns them. Needs ffmpeg for the MP3 step."""
+"""Creates the app's own test sounds and icons from nothing but arithmetic,
+so there is no doubt about who owns them. ffmpeg is used here only, to make
+MP3, M4A and MP4 test files. It is not part of the app."""
 import math, os, random, struct, subprocess, sys, tempfile, wave, zlib
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "assets")
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "..", "app", "assets")
+MEDIA = os.path.join(HERE, "..", "native", "million-core", "tests", "media")
 RATE = 44100
 
 
@@ -36,8 +39,45 @@ def beat():
         with wave.open(p, "wb") as w:
             w.setnchannels(2); w.setsampwidth(2); w.setframerate(RATE)
             w.writeframes(b"".join(struct.pack("<hh", *(int(v / peak * 26000),) * 2) for v in x))
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", p, "-map_metadata", "-1", "-codec:a", "libmp3lame", "-b:a", "128k",
-                        os.path.join(OUT, "test-beat.mp3")], check=True)
+        ffmpeg("-i", p, "-codec:a", "libmp3lame", "-b:a", "128k", os.path.join(OUT, "test-beat.mp3"))
+        ffmpeg("-i", p, "-codec:a", "aac", "-b:a", "128k", os.path.join(OUT, "test-beat.m4a"))
+        ffmpeg("-f", "lavfi", "-i", "color=c=0x101415:s=64x64:r=5:d=8", "-i", p, "-codec:v", "mpeg4", "-codec:a", "aac", "-b:a", "96k", "-shortest",
+               os.path.join(OUT, "test-video.mp4"))
+
+
+def ffmpeg(*args):
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *args[:-1], "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", args[-1]], check=True)
+
+
+def decoder_samples():
+    """A two-second sweep in the kinds of MP3 people really have. The engine
+    tests make the same sweep themselves and compare."""
+    def sweep(rate, channels):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "s.wav")
+        with wave.open(p, "wb") as w:
+            w.setnchannels(channels); w.setsampwidth(2); w.setframerate(rate)
+            for i in range(rate * 2):
+                t = i / rate
+                v = int(16000 * math.sin(2 * math.pi * (200 * t + 700 * t * t)) * math.sin(math.pi * t / 2))
+                w.writeframesraw(struct.pack("<h", v) * channels)
+        return p
+    os.makedirs(MEDIA, exist_ok=True)
+    out = lambda n: os.path.join(MEDIA, n)
+    mp3 = ("-codec:a", "libmp3lame")
+    ffmpeg("-i", sweep(44100, 2), *mp3, "-b:a", "128k", out("cbr-44100-stereo.mp3"))
+    ffmpeg("-i", sweep(48000, 1), *mp3, "-q:a", "4", out("vbr-48000-mono.mp3"))
+    ffmpeg("-i", sweep(22050, 1), *mp3, "-b:a", "48k", out("mpeg2-22050-mono.mp3"))
+    ffmpeg("-i", sweep(44100, 1), *mp3, "-b:a", "64k", "-write_xing", "0", "-id3v2_version", "0", out("no-header-info.mp3"))
+    # A large tag in front, like the cover pictures in downloaded songs.
+    body = open(out("cbr-44100-stereo.mp3"), "rb").read()
+    if body[:3] == b"ID3":
+        body = body[10 + sum((b & 127) << (7 * (3 - i)) for i, b in enumerate(body[6:10])):]
+    frame = b"APIC" + struct.pack(">I", 20000) + b"\0\0" + bytes(20000)
+    size = len(frame)
+    tag = b"ID3\x03\0\0" + bytes((size >> (7 * (3 - i))) & 127 for i in range(4)) + frame
+    open(out("cover-picture.mp3"), "wb").write(tag + body)
+    open(out("cut-off.mp3"), "wb").write(body[: len(body) // 2 + 13])
 
 
 def png(path, size, pixel):
@@ -85,3 +125,4 @@ if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     icons()
     beat()
+    decoder_samples()

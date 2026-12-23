@@ -63,6 +63,12 @@ class MillionEngineModule : Module() {
     AsyncFunction("exportWav") Coroutine { json: String, uri: String, bits: Int ->
       withContext(Dispatchers.IO) { Native.withSong(json) { Native.exportWav(it, Files.path(uri), bits) } }
     }
+    AsyncFunction("encodeM4a") Coroutine { wav: String, uri: String, bitrate: Int ->
+      withContext(Dispatchers.IO) { M4aExporter.encode(Files.path(wav), Files.path(uri), bitrate) }
+    }
+    AsyncFunction("alignAudio") Coroutine { a: String, b: String ->
+      withContext(Dispatchers.IO) { Native.alignAudio(Files.path(a), Files.path(b)) }
+    }
     AsyncFunction("importAudio") Coroutine { source: String, destination: String ->
       withContext(Dispatchers.IO) { AudioImporter.import(context, source, Files.path(destination)) }
     }

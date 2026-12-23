@@ -2,64 +2,75 @@
 
 Last updated: 23 December 2026, version 0.1.0.
 
-**The engine has not yet run on a real phone.** Until it has, nothing here says it is good enough for music.
+**Nothing has been tested on a real device yet.** No APK has been built. The code has passed automatic tests on a computer, with a simulated phone.
 
-What the words mean:
+## 1. Tested on a real device
 
-- **Implemented:** the code exists.
-- **Tested on a computer:** automatic tests pass, with a simulated phone where one is needed.
-- **Tested on a phone:** someone ran it on real hardware and the result is recorded below.
+Nothing yet.
 
-## Proof of concept
-
-| Feature | Implemented | Tested on a computer | Tested on a phone |
-| --- | --- | --- | --- |
-| Import WAV, MP3, M4A and video sound | Yes | Rate conversion only. Android's decoders need a phone | No |
-| Play many tracks in sync | Yes | Yes, 8 tracks | No |
-| Record while playing | Yes | Yes, with known delays of 15, 90 and 300 ms | No |
-| Place the take on the beat | Yes | Yes, exact to the sample when the delay is known | No |
-| Measure this phone's delay | Yes | Yes, with noise and echo | No |
-| Save, reopen and play the project | Yes | Format yes, phone storage no | No |
-| Export as WAV | Yes | Yes, identical to playback | No |
-| EQ, compressor, delay, reverb | Yes | Yes, by measuring the sound | No |
-| Volume, pan, mute, solo | Yes. The screen shows only volume | Yes | No |
-| Keep the take if a headset is unplugged | Yes | Yes | No |
-| Keep the take if the app crashes | Yes | Yes | No |
-| Stop for a phone call | Yes | No | No |
-| Performance levels | Yes | Limits only | No |
-| Oboe input and output | Yes | Compiles. Not run | No |
-| The app screen | Yes | Type-checked and bundled. Not run | No |
-| Android build on GitHub | Written | Workflow file checked. Not run | No |
-
-## Saved in projects, but not heard yet
-
-The project format already stores these, and opening and saving never loses them. The engine ignores them, and the app says so.
-
-- MIDI notes and instruments
-- Automation
-- Effects on the whole song
-
-## Planned
-
-In order: the studio timeline with trim, split, move and undo · choosing between takes · countdown and metronome · recording with the screen off · looping · M4A export · time-stretch, pitch correction and noise reduction · MIDI and instruments · iPhone · desktop and web.
-
-Nothing in this list has been started.
-
-## Pass marks for a real phone
-
-Set before testing, so the result cannot be argued afterwards. All audio is 48 kHz.
-
-| Test | Pass mark | In the app's own test |
-| --- | --- | --- |
-| Play 8 tracks for 10 minutes | No missed audio, at most one system dropout while starting | Yes, long test |
-| Record over a beat | No lost audio | Yes, for 6 seconds. Longer by hand |
-| Takes line up | Within 10 ms of the beat, and within 5 ms of each other | By ear and with the delay test |
-| Effects | 8 tracks with 4 effects each use under 70% of the time available | Yes |
-| Frozen screen | No missed audio while the screen is blocked for 2 seconds | Yes |
-| Call, unplugged headset, full storage | No crash, and the take is kept | By hand |
-
-## Real phone results
-
-| Date | Phone | Android | Level | Result | Delay |
+| Date | Phone | Android | Level | What was tested | Result |
 | --- | --- | --- | --- | --- | --- |
-| | | | | None yet | |
+| | | | | | |
+
+## 2. Implemented, and tested on a computer only
+
+| Feature | Evidence |
+| --- | --- |
+| Playing 8 tracks in sync | Engine tests |
+| Recording while playing, with the take placed on the beat | Exact to the sample for known delays of 15, 90 and 300 ms, and over ten minutes |
+| Measuring a phone's delay | Correct through noise and an echo |
+| Keeping time after storage stalls | Engine tests, for playing and recording |
+| Keeping a take when a headset is unplugged | Engine test |
+| Putting a take back after a crash | Storage test |
+| EQ, compressor, delay, reverb | Measured with test signals |
+| Volume, pan, mute, solo | Engine tests. The test screen shows only volume |
+| WAV export | Identical to playback, sample for sample |
+| MP3 import, with our own decoder | Five real kinds of MP3 match the original sound. Broken files are handled |
+| WAV import, and changing the sample rate | Engine tests |
+| Project format, with MIDI, effects, automation and settings | Format tests |
+
+## 3. Implemented, but incomplete or never run
+
+| Feature | What is missing |
+| --- | --- |
+| Oboe sound input and output | Compiles. Never run |
+| M4A import, and sound from video | Uses Android's decoders. Type-checked. Never run |
+| M4A export | Uses Android's encoder. Type-checked. Never run |
+| The test screen and buttons | Type-checked and bundled. Never run |
+| Stopping for a phone call | Never run |
+| Performance levels | The numbers are guesses until phones are measured |
+| Building the APK on GitHub | The workflow is written and its syntax checked. Never run |
+| Licence audit of Android libraries and the finished APK | The tool is tested on made-up examples. It needs a real build |
+| MIDI and automation | Saved and preserved, but not heard |
+
+## 4. Planned, not started
+
+The studio timeline with trim, split, move and undo · choosing between takes · countdown and metronome · recording with the screen off · looping · time-stretch, pitch correction and noise reduction · MIDI playback and instruments · iPhone · desktop and web.
+
+**None of this starts before the first proof below has passed.**
+
+MP3 export is not planned. The free MP3 encoders we know of use the LGPL, which our licence rules refuse. M4A does the same job. The owner can change that rule.
+
+## The first proof
+
+On the owner's own Android phone, by hand:
+
+- [ ] Import an instrumental
+- [ ] Record vocals over it
+- [ ] Hear both together, in time
+- [ ] Save, close the app, reopen the project and play it
+- [ ] Export a WAV and play it in another app
+
+And with the app's own test:
+
+| Test | Pass mark |
+| --- | --- |
+| Play 8 tracks for 10 minutes | No missed audio, at most one system dropout while starting |
+| Record over a beat | No lost audio |
+| Takes line up | Within 10 ms of the beat, and within 5 ms of each other |
+| 8 tracks with 4 effects each | Under 70% of the time available |
+| Screen frozen for 2 seconds | No missed audio, because JavaScript plays no part in the sound |
+| M4A in and out, and sound from video | The same music comes back: a match above 95% |
+| Call, unplugged headset, full storage | No crash, and the take is kept. Tested by hand |
+
+These marks were set before testing, so the result cannot be argued afterwards.

@@ -6,6 +6,7 @@
 // so neither side needs to know the other's memory layout.
 #include <jni.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -15,6 +16,7 @@
 
 #include "million/engine.h"
 #include "million/import_writer.h"
+#include "million/media_file.h"
 #include "oboe_device.h"
 
 using namespace million;
@@ -76,6 +78,7 @@ const char* name(State s) {
   return "stopped";
 }
 SongSpec* song(jlong p) { return reinterpret_cast<SongSpec*>(p); }
+WavReader* reader(jlong p) { return reinterpret_cast<WavReader*>(p); }
 ImportWriter* writer(jlong p) { return reinterpret_cast<ImportWriter*>(p); }
 }  // namespace
 
@@ -148,7 +151,36 @@ FN(jstring, exportWav)(JNIEnv* env, jobject, jlong p, jstring path, jint bits) {
       .add("clippedSamples", r.clippedSamples).add("peak", double(r.peak)).done(env);
 }
 
-// ---- Import ----
+// ---- Files read by our own code ----
+FN(jstring, importFile)(JNIEnv* env, jobject, jstring source, jstring destination) {
+  const FileImport r = importFile(text(env, source), text(env, destination));
+  return Json().add("handled", r.handled).add("ok", r.ok).add("error", r.error).add("decoder", r.decoder)
+      .add("frames", r.frames).add("channels", r.channels).done(env);
+}
+FN(jstring, alignAudio)(JNIEnv* env, jobject, jstring a, jstring b) {
+  const Alignment r = alignAudio(text(env, a), text(env, b));
+  return Json().add("ok", r.ok).add("error", r.error).add("match", r.match).add("lagFrames", r.lagFrames)
+      .add("framesA", r.framesA).add("framesB", r.framesB).done(env);
+}
+FN(jlong, wavOpen)(JNIEnv* env, jobject, jstring path) {
+  auto r = std::make_unique<WavReader>(); std::string error;
+  return r->open(text(env, path), error) ? reinterpret_cast<jlong>(r.release()) : 0;
+}
+FN(jint, wavChannels)(JNIEnv*, jobject, jlong p) { return reader(p)->channels(); }
+FN(jint, wavRead)(JNIEnv* env, jobject, jlong p, jlong frame, jobject buffer, jint frames) {
+  // Fills the buffer with 16-bit samples for a platform encoder.
+  auto* out = static_cast<int16_t*>(env->GetDirectBufferAddress(buffer));
+  const int ch = reader(p)->channels();
+  if (!out || frames < 0 || env->GetDirectBufferCapacity(buffer) < jlong(frames) * ch * 2) return -1;
+  thread_local std::vector<float> f;
+  f.resize(size_t(frames) * size_t(ch));
+  const int64_t got = reader(p)->read(frame, f.data(), frames);
+  for (int64_t i = 0; i < got * ch; ++i) out[i] = int16_t(std::lround(std::clamp(f[size_t(i)], -1.0f, 1.0f) * 32767.0f));
+  return jint(got);
+}
+FN(void, wavClose)(JNIEnv*, jobject, jlong p) { delete reader(p); }
+
+// ---- Import of audio decoded by the platform ----
 FN(jlong, importOpen)(JNIEnv* env, jobject, jstring path, jint rate, jint channels) {
   auto w = std::make_unique<ImportWriter>();
   return w->open(text(env, path), rate, channels) ? reinterpret_cast<jlong>(w.release()) : 0;

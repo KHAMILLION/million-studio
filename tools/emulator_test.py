@@ -8,7 +8,9 @@ result. An emulator has no real microphone, speaker or audio timing, so only
 import json, os, subprocess, sys, time
 
 PACKAGE = "studio.million.poc"
-MUST_PASS = {"Import an MP3 beat", "Record while playing", "Save, close and reopen the project", "Export the song as WAV"}
+MUST_PASS = {"Import an MP3 beat", "Import an M4A beat", "Take the sound out of a video", "Record while playing",
+             "Save, close and reopen the project", "Rescue a take after a crash", "Export the song as WAV",
+             "Export the song as M4A and read it back"}
 
 
 def adb(*args, check=True):

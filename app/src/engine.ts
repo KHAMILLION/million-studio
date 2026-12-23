@@ -11,7 +11,9 @@ const native = requireNativeModule('MillionEngine');
 
 export interface Reply { ok: boolean; error: string }
 export interface Take extends Reply { path: string; frames: number; startFrame: number; delayMs: number; lostFrames: number }
-export interface Imported extends Reply { frames: number; channels: number }
+export interface Imported extends Reply { frames: number; channels: number; decoder: 'mp3' | 'wav' | 'android' }
+export interface Encoded extends Reply { frames: number; bytes: number; encoder: string }
+export interface Alignment extends Reply { match: number; lagFrames: number; framesA: number; framesB: number }
 export interface Exported extends Reply { frames: number; clippedSamples: number; peak: number }
 export interface DelayResult extends Reply { ms: number; spreadMs: number; found: number }
 export interface WavInfo extends Reply { frames: number; channels: number; sampleRate: number; bits: number }
@@ -62,6 +64,8 @@ export const engine = {
   importAudio: (source: string, destination: string) => read<Imported>(native.importAudio(source, destination)),
   inspectWav: (uri: string) => read<WavInfo>(native.inspectWav(uri)),
   exportWav: (s: EngineSong, uri: string, bits: 16 | 24) => read<Exported>(native.exportWav(JSON.stringify(s), uri, bits)),
+  encodeM4a: (wav: string, uri: string, bitrate = 192000) => read<Encoded>(native.encodeM4a(wav, uri, bitrate)),
+  alignAudio: (a: string, b: string) => read<Alignment>(native.alignAudio(a, b)),
   exportProgress: (): number => native.exportProgress(),
   exportCancel: (): void => native.exportCancel(),
   writeTextSafely: (uri: string, text: string): Promise<void> => native.writeTextSafely(uri, text),

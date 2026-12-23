@@ -2,10 +2,10 @@
 
 An open-source, offline music studio for Android phones. An iPhone version is planned.
 
-**This is an engine test build, not the finished app.** It imports a beat, records a vocal while the beat plays, saves and reopens the project, and exports a WAV. See [docs/STATUS.md](docs/STATUS.md) for what is implemented, what is tested, and what is only planned.
+**This is an engine test build, not the finished app.** It is meant to import a beat, record a vocal while the beat plays, save and reopen the project, and export a WAV. None of this has been confirmed on a real phone yet. See [docs/STATUS.md](docs/STATUS.md) for what is implemented, what is tested, and what is only planned.
 
 - No account, no subscription, no adverts. The app does not even ask Android for internet access.
-- Built only with free, open-source parts. See [licences/REPORT.md](licences/REPORT.md).
+- Built with free, open-source parts. Based on the audited versions, we know of no licence fee for building or releasing it. Versions and terms can change, so the audit is repeated before every release. See [licences/REPORT.md](licences/REPORT.md).
 - Needs Android 8.1 or newer.
 
 ## Install it on your phone
@@ -15,7 +15,7 @@ An open-source, offline music studio for Android phones. An iPhone version is pl
 3. Open it. Android asks once whether your browser may install apps. Allow it.
 4. Open **Million Studio Test** and allow the microphone when asked.
 
-Google's rules for apps installed this way are changing during 2027. See [docs/ANDROID_INSTALL_RULES.md](docs/ANDROID_INSTALL_RULES.md).
+Google's rules for apps installed this way are changing during 2027. No date is confirmed for Nigeria. See [docs/ANDROID_INSTALL_RULES.md](docs/ANDROID_INSTALL_RULES.md).
 
 ## Test it
 
@@ -30,9 +30,9 @@ Google's rules for apps installed this way are changing during 2027. See [docs/A
 | `native/million-core` | The audio engine in C++. Runs on any system, and has its own tests |
 | `native/device-android` | Sound input and output on Android, through Oboe |
 | `app` | The React Native app and its Android module |
-| `docs` | Architecture, project format, status |
+| `docs` | [Requirements](docs/REQUIREMENTS.md), architecture, project format, status, release checklist |
 | `licences` | Rules, audit report and notices |
-| `third_party/oboe` | Google's Oboe library, unchanged |
+| `third_party` | Oboe and dr_mp3, unchanged |
 | `tools` | Audit, checks and asset generation |
 
 ## Build it yourself

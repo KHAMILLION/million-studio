@@ -7,7 +7,7 @@ import { Asset as BundledFile } from 'expo-asset';
 import { addImport, addTake, setVocalEffect, songLength, vocalIndex } from './edit';
 import { engine, LEVELS, suggestedLevel, type Level, type Status } from './engine';
 import { createProject, toEngineSong, type Project } from './format';
-import { assetUri, deleteProject, exportFile, newAudioFile, openProject, saveProject } from './storage';
+import { assetUri, beginTake, deleteFile, deleteProject, exportFile, newAudioFile, openProject, saveProject } from './storage';
 
 // The feasibility test. It drives the same code as the buttons on the screen:
 // import, play, record, save, reopen, export. Pass marks were fixed before
@@ -54,14 +54,28 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   await engine.setLevel(level);
 
-  await check('Import an MP3 beat', async () => {
-    const [file] = await BundledFile.loadAsync(require('../assets/test-beat.mp3'));
+  const bring = async (module: number) => {
+    const [file] = await BundledFile.loadAsync(module);
     const target = newAudioFile(project);
-    const r = await engine.importAudio(file.localUri ?? file.uri, target.uri);
+    return { target, r: await engine.importAudio(file.localUri ?? file.uri, target.uri) };
+  };
+  let beatUri = '';
+
+  // Each file holds the same eight seconds of music, so decoding is judged by
+  // content: the sound must match, not just the length.
+  await check('Import an MP3 beat', async () => {
+    const { target, r } = await bring(require('../assets/test-beat.mp3'));
+    beatUri = target.uri;
     project = addImport(project, { id: target.id, file: target.file, kind: 'import', name: 'Test beat', channels: r.channels, frames: r.frames, sampleRate: 48000 });
     const s = r.frames / 48000;
-    return { pass: Math.abs(s - 8) < 0.15, detail: `${s.toFixed(2)} seconds, ${r.channels} channels (expected 8 seconds)` };
+    return { pass: Math.abs(s - 8) < 0.05 && r.decoder === 'mp3', detail: `${s.toFixed(3)} seconds, ${r.channels} channels, our own ${r.decoder} decoder` };
   });
+  for (const [name, module] of [['Import an M4A beat', require('../assets/test-beat.m4a')], ['Take the sound out of a video', require('../assets/test-video.mp4')]] as const)
+    await check(name, async () => {
+      const { target, r } = await bring(module);
+      const a = await engine.alignAudio(beatUri, target.uri);
+      return { pass: a.match > 0.95 && Math.abs(a.framesA - a.framesB) < 7200, detail: `Same music as the MP3: ${percent(a.match)}, starts ${(a.lagFrames / 48).toFixed(1)} ms later, decoder: ${r.decoder}` };
+    });
 
   await check('Play 8 tracks at once', async () => {
     const beat = project.tracks[0];
@@ -102,6 +116,19 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     return { pass: same && !warnings.length && s.outputPeak > 0.01, detail: `${again.tracks.length} tracks, ${again.assets.length} audio files, plays after reopening` };
   });
 
+  await check('Rescue a take after a crash', async () => {
+    const lost = newAudioFile(project);
+    await load(project);
+    await beginTake(project, { id: lost.id, file: lost.file, startFrame: 0 });
+    await engine.record(lost.uri, 0);
+    await wait(2500);
+    await engine.stop(); // the app never hears about the take, as after a crash
+    const { project: again, warnings } = await openProject(project.id);
+    const back = again.assets.find((a) => a.file === lost.file);
+    const { warnings: second } = await openProject(project.id);
+    return { pass: !!back && back.frames > 48000 && warnings.length === 1 && second.length === 0, detail: back ? `${(back.frames / 48000).toFixed(1)} seconds put back into the project` : 'The take was not found again' };
+  });
+
   await check('Play with all four effects on the vocal', async () => {
     const at = vocalIndex(project);
     if (at < 0) throw new Error('There is no recording to test with');
@@ -122,6 +149,17 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
       pass: file.frames >= songLength(project) && file.channels === 2 && file.bits === 16 && r.peak > 0.01,
       detail: `${(file.frames / 48000).toFixed(1)} seconds exported in ${seconds.toFixed(1)} seconds`,
     };
+  });
+
+  await check('Export the song as M4A and read it back', async () => {
+    const song = toEngineSong(project, assetUri(project)).song, wav = exportFile(project), m4a = exportFile(project, 'm4a');
+    await engine.exportWav(song, wav.uri, 16);
+    const e = await engine.encodeM4a(wav.uri, m4a.uri);
+    const back = newAudioFile(project);
+    await engine.importAudio(m4a.uri, back.uri);
+    const a = await engine.alignAudio(wav.uri, back.uri);
+    deleteFile(m4a.uri);
+    return { pass: a.match > 0.95 && Math.abs(a.framesA - a.framesB) < 7200, detail: `Same music as the WAV: ${percent(a.match)}, starts ${(a.lagFrames / 48).toFixed(1)} ms later, ${Math.round(e.bytes / 1024)} KB, encoder: ${e.encoder}` };
   });
 
   deleteProject(project.id);
