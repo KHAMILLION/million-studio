@@ -2,7 +2,7 @@
 
 Last updated: 23 December 2026, version 0.1.0.
 
-**Nothing has been tested on a real device yet.** No APK has been built. The code has passed automatic tests on a computer, with a simulated phone.
+**Nothing has been tested on a real device yet.** The code is at https://github.com/KHAMILLION/million-studio, but no APK has been built. The code has passed automatic tests on a computer, with a simulated phone.
 
 ## 1. Tested on a real device
 
