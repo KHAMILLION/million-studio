@@ -141,6 +141,24 @@
       "licenceFile": "licences/texts/okhttp.txt"
     }
   ],
+  "insideAndroidLibraries": [
+    {
+      "name": "zstd-kmp",
+      "version": "0.4.0",
+      "licence": "Apache-2.0",
+      "url": "https://github.com/square/zstd-kmp",
+      "licenceFile": "licences/texts/zstd-kmp.txt",
+      "note": "Brought in by Expo"
+    },
+    {
+      "name": "Zstandard",
+      "version": "1.5.8, commit 1dbc2e09084e",
+      "licence": "BSD-3-Clause",
+      "url": "https://github.com/facebook/zstd",
+      "licenceFile": "licences/texts/zstd.txt",
+      "note": "Offered under BSD or GPL-2.0. We use it under BSD. Built into zstd-kmp"
+    }
+  ],
   "ownAssets": [
     {
       "path": "app/assets/test-beat.mp3",
@@ -204,6 +222,7 @@
     "libnative-imagetranscoder.so": "Fresco (MIT), with libjpeg-turbo (IJG, BSD-3-Clause)",
     "libnative-filters.so": "Fresco (MIT)",
     "libandroidx.graphics.path.so": "AndroidX (Apache-2.0)",
-    "libdatastore_shared_counter.so": "AndroidX (Apache-2.0)"
+    "libdatastore_shared_counter.so": "AndroidX (Apache-2.0)",
+    "libzstd-kmp.so": "zstd-kmp (Apache-2.0) with Zstandard (BSD-3-Clause)"
   }
 }

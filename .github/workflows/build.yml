@@ -75,6 +75,11 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - run: npm ci --no-audit --no-fund && npm run prebuild && npm run bundle
         working-directory: app
+      - name: Licence audit of every Android library, and the app's licence page
+        run: |
+          (cd app/android && ./gradlew -I ../../tools/list-artifacts.init.gradle :app:listArtifacts -PauditOutput="$GITHUB_WORKSPACE/build/artifacts.json" --no-daemon --no-configuration-cache)
+          python3 tools/licence_audit.py --gradle build/artifacts.json --write
+          grep -c "Android libraries. Their full licence texts" app/src/generated/notices.ts
       - name: Build
         working-directory: app/android
         run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
@@ -92,10 +97,12 @@ jobs:
           TOOL=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
           "$TOOL" dump permissions out/*.apk | tee out/permissions.txt
           ! grep -E 'INTERNET|READ_CONTACTS|LOCATION|CAMERA' out/permissions.txt
-      - name: Full licence audit, with Android libraries and the finished app
+      - name: Licence audit of the finished app
         run: |
-          (cd app/android && ./gradlew -I ../../tools/list-artifacts.init.gradle :app:listArtifacts -PauditOutput="$GITHUB_WORKSPACE/build/artifacts.json" --no-daemon --no-configuration-cache)
           python3 tools/licence_audit.py --gradle build/artifacts.json --apk out/*.apk --write
+      - name: Show the full audit report
+        if: always()
+        run: cat licences/REPORT.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: licence-report, path: "licences/*", retention-days: 30 }

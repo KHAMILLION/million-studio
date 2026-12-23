@@ -10,7 +10,7 @@ Made by `tools/licence_audit.py`. Do not edit by hand.
 | of those, inside the app | 31 | checked |
 | Our source files carrying the MPL notice | 45 | checked |
 | Vendored native code | 2 | checked |
-| Components inside React Native's binaries | 14 | versions and texts recorded by hand |
+| Components inside ready-made Android binaries | 16 | versions and texts recorded by hand |
 | Android libraries, direct and indirect |  | NOT CHECKED in this run |
 | Binaries, fonts and sounds in the APK |  | NOT CHECKED in this run |
 | Fonts bundled | 0 | checked |
@@ -97,6 +97,8 @@ Versions are fixed by `app/package-lock.json`, SHA-256 `51e418c37b7bfab2f4baa3e2
 | [Fresco](https://github.com/facebook/fresco) | 3.7.0 | MIT | ready-made Android binaries |
 | [libjpeg-turbo](https://github.com/libjpeg-turbo/libjpeg-turbo) | as shipped in Fresco 3.7.0 | IJG | ready-made Android binaries |
 | [OkHttp](https://github.com/square/okhttp) | 4.9.2 | Apache-2.0 | ready-made Android binaries |
+| [zstd-kmp](https://github.com/square/zstd-kmp) | 0.4.0 | Apache-2.0 | ready-made Android binaries |
+| [Zstandard](https://github.com/facebook/zstd) | 1.5.8, commit 1dbc2e09084e | BSD-3-Clause | ready-made Android binaries |
 
 ## Icons, samples and test files
 

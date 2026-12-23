@@ -9,6 +9,9 @@
   licence_audit.py --apk app.apk        also every binary and font in the APK
   licence_audit.py --write              refresh the report and the notices
 
+The build runs it twice: with --gradle before the app is made, so that the
+licence page inside the app names every Android library, and with --apk after.
+
 Exits with 1 if anything is refused, unknown or incomplete.
 """
 import argparse, csv, fnmatch, glob, hashlib, io, json, os, re, subprocess, sys, zipfile
@@ -18,6 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 at = lambda *p: os.path.join(ROOT, *p)
 load = lambda *p: json.load(open(at(*p), encoding="utf-8"))
 POLICY, NATIVE = load("licences", "policy.json"), load("licences", "native.json")
+PREBUILT = NATIVE["insideReactNativeBinaries"] + NATIVE["insideAndroidLibraries"]
 problems, notes = [], []
 
 NAMES = {  # how Android libraries write their licence names
@@ -137,6 +141,8 @@ def gradle(path):
 
 def apk(path):
     rows = []
+    # Android shortens file names inside an app, so our own sounds are recognised by content.
+    own = {hashlib.sha256(open(at(a["path"]), "rb").read()).hexdigest(): a for a in NATIVE["ownAssets"] if "*" not in a["path"]}
     with zipfile.ZipFile(path) as z:
         for n in sorted(z.namelist()):
             base = n.rsplit("/", 1)[-1]
@@ -147,8 +153,8 @@ def apk(path):
             elif re.search(r"\.(ttf|otf|woff2?|ttc)$", n, re.I):
                 rows.append((n, z.getinfo(n).file_size, "UNKNOWN FONT")); problems.append(f"APK contains a font that nobody has checked: {n}")
             elif re.search(r"\.(mp3|wav|ogg|m4a|mp4|flac|sf2|sfz|mid)$", n, re.I):
-                known = re.search(r"test_?(beat|video)", base)
-                rows.append((n, z.getinfo(n).file_size, "Own test sound (CC0-1.0)" if known else "UNKNOWN SOUND"))
+                known = own.get(hashlib.sha256(z.read(n)).hexdigest())
+                rows.append((n, z.getinfo(n).file_size, f"{known['path']} ({known['licence']})" if known else "UNKNOWN SOUND"))
                 if not known: problems.append(f"APK contains a sound that nobody has checked: {n}")
     return rows
 
@@ -173,7 +179,7 @@ def vendored():
         if not os.path.exists(at(v["licenceFile"])): problems.append(f"{v['name']}: licence file is missing")
         kind, _ = judge(v["licence"], v["name"])
         if kind == "refused": problems.append(f"{v['name']}: licence not allowed")
-    for v in NATIVE["insideReactNativeBinaries"]:
+    for v in PREBUILT:
         if judge(v["licence"], v["name"])[0] == "refused": problems.append(f"{v['name']}: licence not allowed")
         if not v.get("version") or not os.path.exists(at(v.get("licenceFile", "missing"))): problems.append(f"{v['name']}: exact version or licence text is missing")
     # The hand-kept list is only right for the version it was made for.
@@ -188,7 +194,7 @@ def notices(rows, android):
            "The source code of this version is at the address shown on its download page.", ""]
     texts = {}
     def add(name, body): texts.setdefault(hashlib.sha1(body.encode()).hexdigest(), (body, []))[1].append(name)
-    for v in NATIVE["vendored"] + NATIVE["insideReactNativeBinaries"]:
+    for v in NATIVE["vendored"] + PREBUILT:
         if v.get("ships", True):
             add(f"{v['name']}, version {v['version']} ({v['licence']}), {v['url']}" + (f". {v['note']}" if v.get("note") else ""), open(at(v["licenceFile"]), encoding="utf-8").read().strip())
     for r in rows:
@@ -223,7 +229,7 @@ def main():
              "| Part | Items | Status |", "| --- | --- | --- |",
              f"| npm packages, direct and indirect | {len(rows)} | checked |", f"| of those, inside the app | {len(ships)} | checked |",
              f"| Our source files carrying the MPL notice | {count} | checked |", f"| Vendored native code | {len(NATIVE['vendored'])} | checked |",
-             f"| Components inside React Native's binaries | {len(NATIVE['insideReactNativeBinaries'])} | versions and texts recorded by hand |",
+             f"| Components inside ready-made Android binaries | {len(PREBUILT)} | versions and texts recorded by hand |",
              f"| Android libraries, direct and indirect | {len(android) or ''} | {done(android)} |", f"| Binaries, fonts and sounds in the APK | {len(files) or ''} | {done(files)} |",
              f"| Fonts bundled | {len(NATIVE['fonts']['bundled'])} | checked |", f"| Sound libraries bundled | {len(NATIVE['soundLibraries']['bundled'])} | checked |",
              f"| Own icons, samples and test files | {len(NATIVE['ownAssets'])} | origin recorded |", "",
@@ -235,7 +241,7 @@ def main():
     lines += ["", "## MPL-2.0 packages", ""] + ([f"- [{r['name']}]({r['url']}) {r['version']}: {'inside the app' if r['ships'] else 'build tool only, not inside the app'}" for r in mpl] or ["None."])
     lines += ["", "## Native code", "", "| Component | Exact version | Licence | Where |", "| --- | --- | --- | --- |"]
     lines += [f"| [{v['name']}]({v['url']}) | {v['version']}, commit `{v['commit'][:12]}` | {v['licence']} | {v['path']} |" for v in NATIVE["vendored"]]
-    lines += [f"| [{v['name']}]({v['url']}) | {v['version']} | {v['licence']} | ready-made Android binaries |" for v in NATIVE["insideReactNativeBinaries"]]
+    lines += [f"| [{v['name']}]({v['url']}) | {v['version']} | {v['licence']} | ready-made Android binaries |" for v in PREBUILT]
     lines += ["", "## Icons, samples and test files", "", "| File | Kind | Licence | Origin |", "| --- | --- | --- | --- |"] + [f"| {v['path']} | {v['kind']} | {v['licence']} | {v['origin']} |" for v in NATIVE["ownAssets"]]
     if android: lines += ["", "## Android libraries", "", "| Library | Licence |", "| --- | --- |"] + [f"| {r['name']} | {r['used']} |" for r in android]
     if files: lines += ["", "## Files in the APK", "", "| File | Bytes | Belongs to |", "| --- | --- | --- |"] + [f"| {n} | {s} | {w} |" for n, s, w in files]
