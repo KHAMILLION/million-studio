@@ -70,7 +70,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     const s = r.frames / 48000;
     return { pass: Math.abs(s - 8) < 0.05 && r.decoder === 'mp3', detail: `${s.toFixed(3)} seconds, ${r.channels} channels, our own ${r.decoder} decoder` };
   });
-  for (const [name, module] of [['Import an M4A beat', require('../assets/test-beat.m4a')], ['Take the sound out of a video', require('../assets/test-video.mp4')]] as const)
+  for (const [name, module] of [['Import an M4A beat', require('../assets/test-beat-aac.m4a')], ['Take the sound out of a video', require('../assets/test-video.mp4')]] as const)
     await check(name, async () => {
       const { target, r } = await bring(module);
       const a = await engine.alignAudio(beatUri, target.uri);

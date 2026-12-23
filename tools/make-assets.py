@@ -40,7 +40,7 @@ def beat():
             w.setnchannels(2); w.setsampwidth(2); w.setframerate(RATE)
             w.writeframes(b"".join(struct.pack("<hh", *(int(v / peak * 26000),) * 2) for v in x))
         ffmpeg("-i", p, "-codec:a", "libmp3lame", "-b:a", "128k", os.path.join(OUT, "test-beat.mp3"))
-        ffmpeg("-i", p, "-codec:a", "aac", "-b:a", "128k", os.path.join(OUT, "test-beat.m4a"))
+        ffmpeg("-i", p, "-codec:a", "aac", "-b:a", "128k", os.path.join(OUT, "test-beat-aac.m4a"))
         ffmpeg("-f", "lavfi", "-i", "color=c=0x101415:s=64x64:r=5:d=8", "-i", p, "-codec:v", "mpeg4", "-codec:a", "aac", "-b:a", "96k", "-shortest",
                os.path.join(OUT, "test-video.mp4"))
 

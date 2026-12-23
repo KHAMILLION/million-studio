@@ -43,6 +43,13 @@ for f in glob.glob(".github/workflows/*.yml"):
 blocked = json.loads(read("app/app.json"))["expo"]["android"]["blockedPermissions"]
 if "android.permission.INTERNET" not in blocked: problems.append("app.json: internet access must stay blocked")
 
+# Android ignores the file ending and punctuation, so asset names must differ without them.
+seen = {}
+for f in sorted(glob.glob("app/assets/*")):
+    key = re.sub(r"[^a-z0-9]", "", os.path.splitext(os.path.basename(f))[0].lower())
+    if key in seen: problems.append(f"{f}: has the same Android name as {seen[key]}")
+    seen[key] = f
+
 for p in problems: print("PROBLEM:", p)
 print("Project rules: " + ("broken" if problems else "all kept"))
 sys.exit(1 if problems else 0)
