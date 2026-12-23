@@ -45,7 +45,9 @@ Nothing yet.
 
 ## 4. Planned, not started
 
-The studio timeline with trim, split, move and undo · choosing between takes · countdown and metronome · recording with the screen off · looping · time-stretch, pitch correction and noise reduction · MIDI playback and instruments · iPhone · desktop and web.
+**Pitch correction, required for the first release.** Applied to a recorded take by key, scale, amount and speed. The original recording is kept. It comes straight after proper recording and before the timeline.
+
+Also planned: the studio timeline with trim, split, move and undo · choosing between takes · countdown and metronome · recording with the screen off · looping · time-stretch and noise reduction · MIDI playback and instruments · iPhone · desktop and web.
 
 **None of this starts before the first proof below has passed.**
 

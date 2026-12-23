@@ -15,4 +15,6 @@ Set by the project owner on 23 December 2026. A change that breaks one of these 
 
 Also standing: the first release works offline and has no accounts; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 
+Pitch correction on vocals is part of the first release. It must be real sound processing, tested by measuring the pitch before and after.
+
 A working recorder matters more than a large codebase or an impressive screen.
