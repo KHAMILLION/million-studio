@@ -56,6 +56,41 @@
       "leftOut": [
         "depcomp"
       ]
+    },
+    {
+      "name": "Signalsmith Stretch",
+      "version": "commit 88061fd",
+      "commit": "88061fd4eda56a2353c5d65c74aa3f4ccf76f9da",
+      "licence": "MIT",
+      "url": "https://github.com/Signalsmith-Audio/signalsmith-stretch",
+      "path": "third_party/signalsmith-stretch",
+      "licenceFile": "third_party/signalsmith-stretch/LICENSE.txt",
+      "modified": false,
+      "ships": true,
+      "note": "Changes the length of a sound without its pitch",
+      "parts": [
+        "signalsmith-stretch.h",
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "name": "Signalsmith Linear",
+      "version": "commit 7bb1c8f",
+      "commit": "7bb1c8f36794d6980080ce817c91f8da8fe56a66",
+      "licence": "MIT",
+      "url": "https://github.com/Signalsmith-Audio/linear",
+      "path": "third_party/signalsmith-linear",
+      "licenceFile": "third_party/signalsmith-linear/LICENSE.txt",
+      "modified": false,
+      "ships": true,
+      "note": "Used by Signalsmith Stretch",
+      "parts": [
+        "LICENSE.txt",
+        "approx.h",
+        "fft.h",
+        "linear.h",
+        "stft.h"
+      ]
     }
   ],
   "insideReactNativeBinaries": [

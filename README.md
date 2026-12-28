@@ -33,7 +33,7 @@ Google's rules for apps installed this way are changing during 2027. No date is 
 | `app` | The React Native app and its Android module |
 | `docs` | [Requirements](docs/REQUIREMENTS.md), architecture, project format, status, release checklist |
 | `licences` | Rules, audit report and notices |
-| `third_party` | Oboe, dr_mp3 and LAME, unchanged |
+| `third_party` | Oboe, dr_mp3, LAME and Signalsmith Stretch, unchanged |
 | `tools` | Audit, checks and asset generation |
 
 ## Build it yourself

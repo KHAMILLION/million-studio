@@ -8,8 +8,8 @@ Made by `tools/licence_audit.py`. Do not edit by hand.
 | --- | --- | --- |
 | npm packages, direct and indirect | 461 | checked |
 | of those, inside the app | 33 | checked |
-| Our source files carrying the MPL notice | 73 | checked |
-| Vendored native code | 3 | checked |
+| Our source files carrying the MPL notice | 86 | checked |
+| Vendored native code | 5 | checked |
 | Components inside ready-made Android binaries | 16 | versions and texts recorded by hand |
 | Android libraries, direct and indirect |  | NOT CHECKED in this run |
 | Binaries, fonts and sounds in the APK |  | NOT CHECKED in this run |
@@ -17,7 +17,7 @@ Made by `tools/licence_audit.py`. Do not edit by hand.
 | Sound libraries bundled | 0 | checked |
 | Own icons, samples and test files | 8 | origin recorded |
 
-Versions are fixed by `app/package-lock.json`, SHA-256 `f69d569a4932abe094d8bdba72cb511deb74b7e5e35d8adf0ab6b7e65a324aee`. Every npm package with its exact version is in `licences/npm-packages.csv`.
+Versions are fixed by `app/package-lock.json`, SHA-256 `a2453320042206e6ef0315c3e03494e67c78a7e2e85f418c824d82b02890f5e4`. Every npm package with its exact version is in `licences/npm-packages.csv`.
 
 ## Exceptions to the licence policy
 
@@ -96,6 +96,8 @@ Versions are fixed by `app/package-lock.json`, SHA-256 `f69d569a4932abe094d8bdba
 | [Oboe](https://github.com/google/oboe) | 1.11.2, commit `a36d098e379b` | Apache-2.0 | third_party/oboe |
 | [dr_mp3 (dr_libs)](https://github.com/mackron/dr_libs) | 0.7.5, commit `dfbebc36e7a1` | MIT-0 | third_party/dr_libs |
 | [LAME](https://github.com/lameproject/lame) | 3.100.1, commit `1f5cc9487284` | LGPL-2.0-or-later | third_party/lame |
+| [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) | commit 88061fd, commit `88061fd4eda5` | MIT | third_party/signalsmith-stretch |
+| [Signalsmith Linear](https://github.com/Signalsmith-Audio/linear) | commit 7bb1c8f, commit `7bb1c8f36794` | MIT | third_party/signalsmith-linear |
 | [React Native, native part](https://github.com/facebook/react-native) | 0.88.2 | MIT | ready-made Android binaries |
 | [Hermes](https://github.com/facebook/hermes) | 260318099.0.5 | MIT | ready-made Android binaries |
 | [Yoga](https://github.com/facebook/yoga) | as shipped in React Native 0.88.2 | MIT | ready-made Android binaries |

@@ -13,13 +13,13 @@ import { NOTICES } from '../generated/notices';
 import { SECTIONS } from '../guide';
 import { useNav } from '../nav';
 import { reportText, runSelfTest, type Report } from '../selftest';
-import { assetUri, deleteFile, exportFile, type ExportType } from '../storage';
+import { assetUri, coverUri, deleteFile, exportFile, type ExportType } from '../storage';
 import { studio, useStudio } from '../studio';
 import { Icon } from '../ui/icons';
 import { Button, Card, Heading, Line, Radio, Round, Row, Tap, Txt, u } from '../ui/parts';
 import { C } from '../ui/theme';
 import { Working } from '../ui/Working';
-import { TabBar } from './Home';
+import { useBelow } from './Bottom';
 import { useMicMenu } from './Panels';
 import { askDelay } from './Studio';
 
@@ -78,7 +78,7 @@ export function Export() {
         let out = wav;
         if (format !== 'wav') {
           out = exportFile(p, format, part);
-          try { next(); if (format === 'mp3') await engine.encodeMp3(wav.uri, out.uri, 320, part ? `${p.title} (${part})` : p.title); else if (format === 'aiff') await engine.encodeAiff(wav.uri, out.uri, 24); else await engine.encodeM4a(wav.uri, out.uri, 256000); } finally { deleteFile(wav.uri); }
+          try { next(); if (format === 'mp3') await engine.encodeMp3(wav.uri, out.uri, 320, part ? `${p.title} (${part})` : p.title, coverUri(p)); else if (format === 'aiff') await engine.encodeAiff(wav.uri, out.uri, 24); else await engine.encodeM4a(wav.uri, out.uri, 256000); } finally { deleteFile(wav.uri); }
         }
         done.push({ ...out, type: format });
       }
@@ -113,10 +113,10 @@ export function Export() {
 // ---- Settings of this phone ----
 
 export function Settings() {
-  const nav = useNav(), v = useStudio(), st = studio(), level = st.level(), d = st.phone, mic = useMicMenu();
+  const nav = useNav(), v = useStudio(), st = studio(), level = st.level(), d = st.phone, mic = useMicMenu(), below = useBelow();
   return (
     <View style={u.grow}>
-      <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 24 }}>
+      <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: below }}>
         <Txt style={s.title}>Settings</Txt>
         <View style={s.in}><Heading>Audio performance</Heading></View>
         <Card>{(Object.keys(LEVELS) as Level[]).map((l, i) => <View key={l}>{i > 0 && <Line />}<Radio title={{ basic: 'High stability', standard: 'Balanced', fast: 'Low latency' }[l]} note={`${LEVELS[l].about}${l === suggestedLevel(d) ? '. Recommended' : ''}`} on={l === level} onPress={() => st.changeSettings({ level: l })} /></View>)}</Card>
@@ -124,10 +124,9 @@ export function Settings() {
         <View style={[s.in, s.gap]}><Heading>Recording</Heading></View>
         <Card><Row title="Microphone" note={mic.missing ? 'Not plugged in. Another one is used' : undefined} value={mic.name} onPress={mic.show} /><Line /><Row title="Delay fix" note={v.settings.speakerDelayMs === undefined ? 'Lines your voice up with the beat' : 'Measured. Tap to measure again'} value={v.settings.speakerDelayMs === undefined ? undefined : `${v.settings.speakerDelayMs.toFixed(0)} ms`} onPress={askDelay} /></Card>
         <View style={[s.in, s.gap]}><Heading>About</Heading></View>
-        <Card><Row title="Test the engine" note="Shows whether everything works on this phone" onPress={() => nav.go({ name: 'phoneTest' })} /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /><Line /><Row title="Million Studio" note="Test version 0.3.0. Works without internet, adverts or an account." /></Card>
+        <Card><Row title="Test the engine" note="Shows whether everything works on this phone" onPress={() => nav.go({ name: 'phoneTest' })} /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /><Line /><Row title="Million Studio" note="Test version 0.4.0. Works without internet, adverts or an account." /></Card>
       </ScrollView>
       {mic.menu}
-      <TabBar on="settings" />
     </View>
   );
 }
@@ -157,6 +156,6 @@ export function Licences() {
 
 const s = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, height: 56 }, in: { paddingHorizontal: 6 }, gap: { marginTop: 24 }, title: { fontSize: 30, fontWeight: '800', letterSpacing: -0.6, paddingHorizontal: 6, marginBottom: 18 }, pick: { minHeight: 60, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  tick: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: C.faint, alignItems: 'center', justifyContent: 'center' }, formats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, format: { flexBasis: '48%', flexGrow: 1, height: 58, borderRadius: 16, borderWidth: 2, borderColor: C.cardLine, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
+  tick: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: C.faint, alignItems: 'center', justifyContent: 'center' }, formats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, format: { flexBasis: '48%', flexGrow: 1, height: 58, borderRadius: 16, borderWidth: 2, borderColor: C.card, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
   pair: { flexDirection: 'row', marginBottom: 10 }, number: { fontSize: 18, fontWeight: '600', marginTop: 2 }, hint: { color: C.soft, fontSize: 13, lineHeight: 19, paddingHorizontal: 6, marginTop: 10 },
 });

@@ -4,11 +4,14 @@
 
 import * as DocumentPicker from 'expo-document-picker';
 import { useSyncExternalStore } from 'react';
-import { Alert, AppState, PermissionsAndroid } from 'react-native';
+import { AppState, PermissionsAndroid } from 'react-native';
 
+import { tell } from './ask';
 import * as E from './edit';
 import { engine, suggestedLevel, type DeviceInfo, type Level } from './engine';
 import { createProject, dbToGain, toEngineSong, type Project, type Track } from './format';
+import { player } from './player';
+import { glideCurve, landing } from './scroll';
 import * as S from './storage';
 
 // Everything the studio does, apart from how it looks. The screens show what
@@ -18,6 +21,10 @@ import * as S from './storage';
 export type Tab = 'tracks' | 'lyrics' | 'settings';
 export type Panel = '' | 'voice' | 'effects' | 'pitch' | 'takes';
 export type Mode = 'stopped' | 'playing' | 'recording';
+/** What can be turned on one clip. While one is open, its sliders stand where the record button was. */
+export type ToolKind = 'gain' | 'transpose' | 'stretch' | 'shift' | 'fade' | 'denoise';
+export interface Tool { kind: ToolKind; regionId: string; value: number; second: number; working: number } // `second`: fade out. `working`: 0 to 1, or -1 when nothing is being made
+export interface Action { label: string; run: () => unknown }
 
 export interface View {
   project: Project;
@@ -25,6 +32,9 @@ export interface View {
   counting: number; // beats left in the count-in, 0 when none
   busy: string;
   message: string;
+  action: Action | null; // a button beside the message, most often Undo
+  tool: Tool | null;
+  version: string; // an earlier version is open and still unchanged
   tab: Tab;
   panel: Panel;
   mixer: boolean;
@@ -39,7 +49,7 @@ export interface View {
   settings: S.PhoneSettings;
 }
 /** What moves while sound runs. Kept apart, so only the timeline follows it. */
-export interface Clock { position: number; output: number; input: number; mode: Mode; at: number }
+export interface Clock { position: number; output: number; input: number; mode: Mode; at: number; glide: { to: number; ms: number } | null; hand: boolean }
 
 const LIVE = 80; // ms between two looks at the engine
 const LONG_ENOUGH = 200; // MB that must be free before recording
@@ -47,10 +57,10 @@ const LONG_ENOUGH = 200; // MB that must be free before recording
 export class Studio {
   readonly phone: DeviceInfo = engine.deviceInfo();
   view: View = {
-    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', message: '', tab: 'tracks', panel: '', mixer: false, trackId: '', regionId: '', snap: true, zoom: 48,
+    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', message: '', action: null, tool: null, version: '', tab: 'tracks', panel: '', mixer: false, trackId: '', regionId: '', snap: true, zoom: 48,
     click: false, canUndo: false, canRedo: false, lastTake: '', settings: {},
   };
-  clock: Clock = { position: 0, output: 0, input: 0, mode: 'stopped', at: 0 };
+  clock: Clock = { position: 0, output: 0, input: 0, mode: 'stopped', at: 0, glide: null, hand: false };
   /** Loudness of the running take, one value per look, for drawing it live. */
   livePeaks: { frame: number; peak: number }[] = [];
 
@@ -61,7 +71,9 @@ export class Studio {
   private timer: ReturnType<typeof setInterval> | null = null;
   private take: { id: string; file: string; trackId: string; from: number } | null = null;
   private open = false;
-  private changed = '';
+  private changes: string[] = []; // what was done since the last kept version
+  private newest: Project | null = null; // the real song, while an earlier version is open and unchanged
+  private toolBase: Project | null = null;
   private messageTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
@@ -79,18 +91,19 @@ export class Studio {
     if (this.open && ('tab' in change || 'panel' in change || 'trackId' in change || 'zoom' in change)) this.noteSession();
   }
   private tick(change: Partial<Clock>): void { this.clock = { ...this.clock, ...change, at: Date.now() }; this.ticks.forEach((f) => f(this.clock)); }
-  say = (message: string): void => {
+  say = (message: string, action: Action | null = null): void => {
     if (this.messageTimer) clearTimeout(this.messageTimer);
-    this.set({ message });
-    this.messageTimer = setTimeout(() => this.set({ message: '' }), Math.max(3500, message.length * 65));
+    this.set({ message, action });
+    this.messageTimer = setTimeout(this.hush, Math.max(action ? 6000 : 3500, message.length * 65));
   };
+  hush = (): void => { if (this.messageTimer) clearTimeout(this.messageTimer); this.messageTimer = null; if (this.view.message) this.set({ message: '', action: null }); };
   /** Runs one piece of work at a time and turns any problem into words. */
   run = async (busy: string, work: () => Promise<unknown>): Promise<boolean> => {
     if (this.working) return false;
     this.working = true;
     this.set({ busy });
     try { await work(); return true; }
-    catch (e) { const m = e instanceof Error ? e.message : String(e); this.set({ busy: '' }); Alert.alert('That did not work', m); return false; }
+    catch (e) { const m = e instanceof Error ? e.message : String(e); this.set({ busy: '' }); void tell('That did not work', m); return false; }
     finally { this.working = false; this.set({ busy: '' }); }
   };
   private working = false;
@@ -101,9 +114,9 @@ export class Studio {
   level = (): Level => this.view.settings.level ?? suggestedLevel(this.phone);
 
   private enter(project: Project, at: Partial<View> = {}, position = 0): void {
-    this.past = []; this.future = []; this.livePeaks = []; this.changed = '';
+    this.past = []; this.future = []; this.livePeaks = []; this.changes = []; this.newest = null; this.toolBase = null; this.settle();
     const track = project.tracks.find((t) => t.id === at.trackId) ?? project.tracks.find((t) => t.role === 'voice') ?? project.tracks[0];
-    this.set({ tab: 'tracks', panel: '', mixer: false, regionId: '', lastTake: '', canUndo: false, canRedo: false, ...at, project, trackId: track?.id ?? '' });
+    this.set({ tab: 'tracks', panel: '', mixer: false, regionId: '', lastTake: '', canUndo: false, canRedo: false, tool: null, version: '', message: '', action: null, ...at, project, trackId: track?.id ?? '' });
     this.tick({ position, output: 0, input: 0, mode: 'stopped' });
   }
   openSong = (id: string) => this.run('Opening', async () => {
@@ -111,6 +124,23 @@ export class Studio {
     this.enter(project);
     if (warnings[0]) this.say(warnings[0]);
   });
+  /** Opens an earlier version to listen, export or work on. The song itself changes only with the first edit, and is kept then. */
+  openVersion = (id: string, name: string) => this.run('Opening', async () => {
+    const now = (await S.openProject(id)).project, about = (await S.listVersions(id)).find((v) => v.name === name);
+    const old = await S.readVersion(id, name), known = new Set(old.assets.map((a) => a.id));
+    this.enter({ ...old, id, title: now.title, cover: now.cover, assets: [...old.assets, ...now.assets.filter((a) => !known.has(a.id))] }, { version: name });
+    this.newest = now;
+    this.say(`This is ${about?.title ? `"${about.title}"` : 'an earlier version'}. If you change something, it becomes the current one, and the newest stays in the history.`);
+  });
+  /** The first change to an earlier version: from now on it is the song. */
+  private promote(): void {
+    if (!this.newest) return;
+    const kept = this.newest;
+    this.newest = null;
+    this.keeping = S.keepVersion(kept, 'The newest, before you worked on an older one').catch(() => {});
+    if (this.view.version) this.set({ version: '' });
+  }
+  private keeping: Promise<void> = Promise.resolve();
   newSong = async (title: string): Promise<void> => {
     const project = createProject(title);
     await S.saveProject(project); // it has a name, so it belongs in the list from now on
@@ -126,6 +156,7 @@ export class Studio {
   /** Goes back to where the user was when Android closed the app. */
   resume = async (s: S.Session): Promise<boolean> => {
     try {
+      if (s.version && (await S.listVersions(s.projectId)).some((v) => v.name === s.version) && await this.openVersion(s.projectId, s.version)) return true;
       const { project, warnings } = await S.openProject(s.projectId), tabs: Tab[] = ['tracks', 'lyrics', 'settings'], panels: Panel[] = ['', 'voice', 'effects', 'pitch', 'takes'];
       this.enter(project, { tab: tabs.find((t) => t === s.tab) ?? 'tracks', panel: panels.find((p) => p === s.panel && p !== 'takes') ?? '', trackId: s.trackId, zoom: Number.isFinite(s.zoom) ? Math.max(6, Math.min(400, s.zoom)) : 48 }, Math.max(0, s.position || 0));
       this.say(warnings[0] ?? 'You are back where you stopped.');
@@ -137,9 +168,12 @@ export class Studio {
   /** Leaves the studio. Everything is already saved; this also keeps a version. */
   leave = async (): Promise<void> => {
     await this.stop();
-    if (this.changed) { await this.save(); await S.keepVersion(this.view.project, this.changed); this.changed = ''; }
+    this.settle(); this.closeTool();
+    if (this.changes.length) { await this.save(); await S.keepVersion(this.view.project, summary(this.changes)); this.changes = []; }
     this.open = false;
     S.clearSession();
+    // Sounds made for changes that were taken back are not needed any more.
+    if (!this.newest) { try { const p = await S.tidySounds(this.view.project); if (p !== this.view.project) this.set({ project: p }); } catch { /* they only take space */ } }
   };
   replaceWithVersion = (id: string, name: string) => this.run('Opening', async () => {
     const now = (await S.openProject(id)).project;
@@ -154,9 +188,10 @@ export class Studio {
   private saving: Promise<void> | null = null;
   private waiting = false;
   save = (): Promise<void> => {
+    if (this.newest) return Promise.resolve(); // an earlier version that was only looked at
     if (this.saving) { this.waiting = true; return this.saving; }
     this.saving = (async () => {
-      try { do { this.waiting = false; await S.saveProject(this.view.project); } while (this.waiting); }
+      try { await this.keeping; do { this.waiting = false; await S.saveProject(this.view.project); } while (this.waiting); }
       catch (e) { this.say(`Your song could not be saved: ${e instanceof Error ? e.message : e}`); }
       finally { this.saving = null; }
     })();
@@ -173,7 +208,7 @@ export class Studio {
     if (!this.open) return;
     this.noted = Date.now();
     const v = this.view;
-    await S.saveSession({ projectId: v.project.id, position: Math.max(0, Math.round(this.take ? this.take.from : this.clock.position)), tab: v.tab, panel: v.panel, trackId: v.trackId, zoom: v.zoom }).catch(() => {});
+    await S.saveSession({ projectId: v.project.id, position: Math.max(0, Math.round(this.take ? this.take.from : this.clock.position)), tab: v.tab, panel: v.panel, trackId: v.trackId, zoom: v.zoom, ...(this.newest ? { version: v.version } : {}) }).catch(() => {});
   };
   private leaveScreen = async (): Promise<void> => {
     if (!this.open) return;
@@ -191,11 +226,12 @@ export class Studio {
     if (!next || next === before) return;
     if (this.view.mode === 'recording' && o.sound !== false) { this.say('Stop recording first.'); return; }
     if (o.undo !== false) { this.past = [...this.past.slice(-59), before]; this.future = []; }
-    this.changed = what;
+    if (what && !this.changes.includes(what)) this.changes.push(what);
     this.put(next, o.sound !== false);
   };
   private put(project: Project, sound: boolean): void {
     const { trackId, regionId } = this.view;
+    this.promote();
     this.set({
       project, canUndo: this.past.length > 0, canRedo: this.future.length > 0, regionId: regionId && E.findRegion(project, regionId) ? regionId : '',
       trackId: project.tracks.some((t) => t.id === trackId) ? trackId : project.tracks[0]?.id ?? '',
@@ -203,8 +239,8 @@ export class Studio {
     void this.save();
     if (sound && this.view.mode === 'playing') void this.reload();
   }
-  undo = (): void => { const p = this.view.mode === 'recording' ? undefined : this.past.pop(); if (!p) return; this.future.push(this.view.project); this.changed = 'Undo'; this.put(this.keepSounds(p), true); };
-  redo = (): void => { const p = this.view.mode === 'recording' ? undefined : this.future.pop(); if (!p) return; this.past.push(this.view.project); this.changed = 'Redo'; this.put(this.keepSounds(p), true); };
+  undo = (): void => { const p = this.view.mode === 'recording' ? undefined : this.past.pop(); if (!p) return; this.future.push(this.view.project); this.changes.push(''); this.hush(); this.put(this.keepSounds(p), true); };
+  redo = (): void => { const p = this.view.mode === 'recording' ? undefined : this.future.pop(); if (!p) return; this.past.push(this.view.project); this.changes.push(''); this.hush(); this.put(this.keepSounds(p), true); };
   /** Undo never forgets a recording: its file stays listed, even when unused. */
   private keepSounds(p: Project): Project {
     const known = new Set(p.assets.map((a) => a.id));
@@ -243,11 +279,13 @@ export class Studio {
     await this.run('Importing', async () => {
       const p = this.view.project, target = S.newAudioFile(p), name = picked.assets[0].name;
       const r = await engine.importAudio(picked.assets[0].uri, target.uri);
-      let next = E.addImport(p, { id: target.id, file: target.file, kind: 'import', name, channels: r.channels, frames: r.frames, sampleRate: 48000 }, role);
+      const asset = { id: target.id, file: target.file, kind: 'import' as const, name, channels: r.channels, frames: r.frames, sampleRate: 48000 };
+      let next = E.addImport(p, asset, role);
       const track = next.tracks[next.tracks.length - 1], first = !p.tracks.some((t) => t.clips.length);
       // The first sound of a song sets its tempo. Later ones only say theirs.
       this.set({ busy: 'Finding the tempo' });
       const found = await engine.tempo(target.uri).catch(() => null), bpm = E.tempoInName(name) ?? found?.bpm ?? 0;
+      if (bpm) next = { ...next, assets: next.assets.map((a) => (a.id === asset.id ? { ...a, bpm } : a)) };
       if (first && bpm) {
         next = E.setTempo(next, bpm);
         if (found && found.firstSound > 240 && found.firstSound < 48000 * 3) next = E.skipSilence(next, E.regions(next, track)[0].id, found.firstSound);
@@ -255,7 +293,7 @@ export class Studio {
       this.edit(next, 'Added a beat');
       this.set({ trackId: track.id });
       this.say(!bpm ? (first ? `No steady beat was found in "${name}", so the tempo stays at ${p.tempoMap[0].bpm} BPM.` : `"${name}" is in your song.`)
-        : first ? `Tempo set to ${next.tempoMap[0].bpm} BPM from "${name}".` : Math.abs(bpm - p.tempoMap[0].bpm) < 0.5 ? `"${name}" is in your song, at the same tempo.` : `"${name}" is ${bpm} BPM. Your song stays at ${p.tempoMap[0].bpm}.`);
+        : first ? `Tempo set to ${next.tempoMap[0].bpm} BPM from "${name}".` : Math.abs(bpm - p.tempoMap[0].bpm) < 0.5 ? `"${name}" is in your song, at the same tempo.` : `"${name}" is ${bpm} BPM and your song is ${p.tempoMap[0].bpm}.`, first || !bpm || Math.abs(bpm - p.tempoMap[0].bpm) < 0.5 ? null : { label: 'Match', run: () => this.matchTempo(E.regions(this.view.project, this.view.project.tracks.find((t) => t.id === track.id)!)[0]?.id ?? '') });
     });
   };
 
@@ -273,6 +311,7 @@ export class Studio {
   toggleClick = (): void => { this.set({ click: !this.view.click }); this.applyClick(); this.say(this.view.click ? 'Metronome on' : 'Metronome off'); };
 
   private async load(recordOn = ''): Promise<void> {
+    await player().close();
     await engine.setLevel(this.level());
     await engine.setSong(this.song(this.view.project, recordOn));
   }
@@ -297,6 +336,7 @@ export class Studio {
   play = () => this.run('', async () => {
     const length = E.songLength(this.view.project);
     if (!length) { this.say('There is nothing to play yet. Import a beat or record.'); return; }
+    this.settle();
     const loop = E.loopOf(this.view.project);
     let from = this.clock.position >= length - 2400 ? 0 : this.clock.position;
     if (loop.on && (from < loop.start || from >= loop.end)) from = loop.start;
@@ -324,6 +364,7 @@ export class Studio {
     if ((await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) !== PermissionsAndroid.RESULTS.GRANTED) throw new Error('Recording needs the microphone. Please allow it in Android settings.');
     const now = engine.deviceInfo();
     if (now.freeStorageMb < LONG_ENOUGH) throw new Error(`Less than ${LONG_ENOUGH} MB of storage is free. Please make room first.`);
+    this.settle(); this.closeTool(); this.promote(); await this.keeping;
     let p = this.view.project, track = this.track();
     if (!track || track.role === 'beat' || track.type !== 'audio') track = p.tracks.find((t) => t.role !== 'beat' && t.type === 'audio');
     if (!track) { if (this.full()) return; track = E.voiceTrack(p); p = E.addTrack(p, track); this.put(p, false); }
@@ -364,7 +405,7 @@ export class Studio {
       if (counting !== this.view.counting) this.set({ counting });
       if (!left || left < 0) this.livePeaks.push({ frame: s.position, peak: s.inputPeak });
     }
-    this.tick({ position: s.position, output: s.outputPeak, input: s.inputPeak });
+    this.tick({ ...(this.grabbed || this.clock.glide ? {} : { position: s.position }), output: s.outputPeak, input: s.inputPeak });
     if (Date.now() - this.noted > 3000) void this.writeSession();
     const why = s.state === 'deviceLost' ? 'The earphones or sound device were disconnected.' : s.interrupted ? 'Another app or a call took over the sound.' : s.recordingFailed ? 'Storage is full.' : '';
     if (why) void this.stop(why); else if (s.state === 'ended') void this.stop();
@@ -402,7 +443,133 @@ export class Studio {
     if (problem) this.say(problem);
   }
 
+  // ---- Moving through the song by hand ----
+  private grabbed = false;
+  private glideFrame = 0;
+  /** A finger lies on the song. True when it was still gliding, so this touch only stops it. */
+  grab = (): boolean => { const was = !!this.clock.glide; this.settle(); this.grabbed = this.view.mode !== 'recording'; return was; };
+  drag = (frame: number): void => { if (this.view.mode !== 'recording') this.tick({ position: Math.max(0, frame), hand: true }); };
+  /** The finger lifts with a speed in points per ms, and the song flows on. */
+  fling = (speed: number, moved: number, width: number): void => {
+    this.grabbed = false;
+    const v = this.view, p = v.project, at = this.clock.position, scale = v.zoom / 48000;
+    if (v.mode === 'recording') return;
+    const { to, ms } = landing({ at, speed: -speed / scale, scale, width, moved, snap: v.snap, end: E.songLength(p) + E.framesPerBar(p) * 4, bar: E.framesPerBar(p), grid: E.framesPerBeat(p) / E.gridSteps(p, scale) });
+    if (!ms) { this.seek(to); return; }
+    const begun = Date.now();
+    this.tick({ glide: { to, ms }, hand: false });
+    const step = () => {
+      const x = (Date.now() - begun) / ms;
+      if (x >= 1) { this.seek(to); return; }
+      this.tick({ position: at + (to - at) * glideCurve(x) });
+      this.glideFrame = requestAnimationFrame(step);
+    };
+    this.glideFrame = requestAnimationFrame(step);
+  };
+  /** Stops a glide where it is. */
+  settle = (): void => { this.grabbed = false; if (this.clock.hand) this.tick({ hand: false }); if (!this.clock.glide) return; cancelAnimationFrame(this.glideFrame); this.tick({ glide: null, position: Math.round(this.clock.position) }); };
+
+  // ---- Clip tools ----
+  private region = (id = this.view.regionId) => E.findRegion(this.view.project, id)?.region;
+  openTool = (kind: ToolKind): void => {
+    const r = this.region();
+    if (!r || this.view.mode === 'recording') return;
+    this.closeTool();
+    const now = E.treatmentOf(this.view.project, r.id), g = r.group;
+    this.toolBase = this.view.project;
+    this.toolUsed = false;
+    this.set({ panel: '', mixer: false, tab: 'tracks', tool: { kind, regionId: r.id, working: -1, second: g.fadeOutFrames, value: { gain: g.gainDb, transpose: now.semitones, stretch: now.speed, shift: 0, fade: g.fadeInFrames, denoise: now.denoise }[kind] } });
+  };
+  private toolUsed = false;
+  /** `live`: the finger is still on the slider. The clip is drawn, and heard once it lifts. */
+  turn = (value: number, second = this.view.tool?.second ?? 0, live = false): void => {
+    const t = this.view.tool, base = this.toolBase;
+    if (!t || !base) return;
+    this.set({ tool: { ...t, value, second } });
+    if (t.kind === 'transpose' || t.kind === 'stretch' || t.kind === 'denoise') { if (!live) this.change({ [t.kind === 'transpose' ? 'semitones' : t.kind === 'stretch' ? 'speed' : 'denoise']: value }); return; }
+    const next = t.kind === 'gain' ? E.setRegion(base, t.regionId, { gainDb: value }) : t.kind === 'fade' ? E.setRegion(base, t.regionId, { fadeInFrames: Math.round(value), fadeOutFrames: Math.round(second) }) : E.nudgeRegion(base, t.regionId, Math.round(value * 48));
+    if (live) this.set({ project: next }); else this.keepTool(next);
+  };
+  /** However often a slider moves, it is one step for Undo. */
+  private keepTool(next: Project): void {
+    const what = { gain: 'Changed the gain', transpose: 'Transposed a clip', stretch: 'Changed the speed of a clip', shift: 'Shifted a clip', fade: 'Changed the fades', denoise: 'Took noise away' }[this.view.tool!.kind];
+    if (!this.toolUsed) { this.past = [...this.past.slice(-59), this.toolBase!]; this.future = []; this.toolUsed = true; }
+    const before = this.view.project, base = this.toolBase!;
+    this.edit(next, what, { undo: false });
+    // What the slider made on the way here is not needed any more.
+    for (const a of before.assets) if (a.origin && !next.assets.some((x) => x.id === a.id) && !base.assets.some((x) => x.id === a.id)) S.deleteFile(S.assetUri(before)(a));
+  }
+  private change(want: Partial<E.Treatment>): void {
+    const t = this.view.tool!, base = this.toolBase!;
+    void this.make(base, t.regionId, { ...E.treatmentOf(base, t.regionId), ...want }).then((next) => { if (next && this.view.tool?.regionId === t.regionId && this.view.tool.kind === t.kind) this.keepTool(next); });
+  }
+  private making = 0;
+  /** Lets the engine make the sounds a change needs. Nothing comes back when a newer change took over, or it failed. */
+  private async make(p: Project, regionId: string, want: E.Treatment): Promise<Project | null> {
+    const mine = ++this.making, r = E.treatRegion(p, regionId, want, (id) => `audio/${id}.wav`), made: string[] = [];
+    engine.treatCancel();
+    if (!r) return null;
+    const show = (working: number) => { if (mine === this.making && this.view.tool) this.set({ tool: { ...this.view.tool, working } }); };
+    const all = r.renders.length, timer = setInterval(() => show((made.length + engine.treatProgress()) / Math.max(1, all)), 150);
+    try {
+      if (all) {
+        show(0);
+        if (engine.deviceInfo().freeStorageMb < LONG_ENOUGH) throw new Error(`Less than ${LONG_ENOUGH} MB of storage is free. Please make room first.`);
+      }
+      const uri = S.assetUri(p), sizes = new Map<string, number>();
+      for (const x of r.renders) {
+        const done = await engine.treat(uri(x.source), uri(x.asset), { ...x.asset.origin!, voice: x.voice });
+        if (mine !== this.making) return null;
+        made.push(x.asset.id); sizes.set(x.asset.id, done.frames);
+      }
+      return { ...r.project, assets: r.project.assets.map((a) => (sizes.has(a.id) ? { ...a, frames: sizes.get(a.id)! } : a)) };
+    } catch (e) {
+      if (mine === this.making) this.say(e instanceof Error ? e.message : String(e));
+      return null;
+    } finally { clearInterval(timer); show(-1); }
+  }
+  /** Keeps what was turned. */
+  closeTool = (): void => { if (!this.view.tool) return; if (this.view.tool.working >= 0) { this.making++; engine.treatCancel(); } this.toolBase = null; this.set({ tool: null }); };
+  /** Puts the clip back as it was when the tool opened. */
+  cancelTool = (): void => {
+    const base = this.toolBase, used = this.toolUsed;
+    this.closeTool();
+    if (used) { this.undo(); this.future = []; this.set({ canRedo: false }); } else if (base && base !== this.view.project) this.set({ project: base });
+  };
+  private once = (id: string, change: Partial<E.Treatment>, what: string, busy: string, said: string) => this.run(busy, async () => {
+    const p = this.view.project, next = await this.make(p, id, { ...E.treatmentOf(p, id), ...change });
+    if (next && this.view.project === p) { this.edit(next, what); this.say(said, { label: 'Undo', run: this.undo }); }
+  });
+  reverse = (): void => { const r = this.region(); if (r) void this.once(r.id, { reverse: !E.treatmentOf(this.view.project, r.id).reverse }, 'Reversed a clip', 'Reversing', 'Reversed'); };
+  /** Speeds a clip up or down, so that its beat fits the song. */
+  matchTempo = (id = this.view.regionId): void => {
+    const p = this.view.project, r = this.region(id), a = r && p.assets.find((x) => x.id === r.group.takes[0].asset);
+    if (!r || !a) return;
+    void (async () => {
+      const source = p.assets.find((x) => x.id === a.origin?.asset) ?? a, bpm = source.bpm ?? (await engine.tempo(S.assetUri(p)(source)).catch(() => null))?.bpm;
+      if (!bpm) { this.say('No steady beat was found in this clip.'); return; }
+      // Half or double time counts as the same beat.
+      let speed = p.tempoMap[0].bpm / bpm;
+      while (speed > 1.45) speed /= 2;
+      while (speed < 0.69) speed *= 2;
+      speed = Math.round(speed * 10000) / 10000;
+      if (this.view.tool?.kind === 'stretch' && this.view.tool.regionId === id) this.turn(speed); else await this.once(id, { speed }, 'Matched the tempo', 'Matching the tempo', `Now at ${p.tempoMap[0].bpm} BPM, with the same pitch`);
+    })();
+  };
+  /** As loud as it can be without distortion. */
+  normalize = (): Promise<unknown> => this.run('', async () => {
+    const p = this.view.project, r = this.region();
+    if (!r) return;
+    const uri = S.assetUri(p), tops = await Promise.all(r.clips.map((c) => engine.peakBetween(uri(p.assets.find((a) => a.id === c.asset)!), c.sourceStartFrame, c.lengthFrames))), top = Math.max(...tops);
+    if (!(top > 0.0005)) { this.say('This clip is silent.'); return; }
+    const gainDb = Math.round(Math.max(-60, Math.min(24, -1 - 20 * Math.log10(top))) * 10) / 10, by = gainDb - r.group.gainDb;
+    if (Math.abs(by) < 0.1) { this.say('This clip is already as loud as it can be.'); return; }
+    this.edit(E.setRegion(p, r.id, { gainDb }), 'Normalized a clip');
+    this.say(`${by > 0 ? 'Louder' : 'Quieter'} by ${Math.abs(by).toFixed(1)} dB. Its loudest point is now at -1 dB.`, { label: 'Undo', run: this.undo });
+  });
+
   seek = (frame: number): void => {
+    this.settle();
     const position = Math.max(0, Math.round(frame));
     if (this.view.mode === 'recording') return;
     this.tick({ position });
@@ -413,6 +580,7 @@ export class Studio {
 
   measureDelay = () => this.run('Listening', async () => {
     await this.stop();
+    await player().close();
     if ((await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) !== PermissionsAndroid.RESULTS.GRANTED) throw new Error('The delay test needs the microphone.');
     if (engine.deviceInfo().headphones !== 'none') throw new Error('Please unplug or disconnect earphones first. This test uses the speaker.');
     await engine.setLevel(this.level());
@@ -422,6 +590,12 @@ export class Studio {
     await this.changeSettings({ speakerDelayMs: r.ms });
     this.say(`Done. Your takes will be moved ${r.ms.toFixed(0)} ms earlier, so they land on the beat.`);
   });
+}
+
+/** "Recorded a take, changed the mix": what a version is remembered by. */
+export function summary(changes: string[]): string {
+  const list = [...new Set(changes.filter(Boolean))].slice(-3).reverse();
+  return list.length ? list.map((x, i) => (i ? x[0].toLowerCase() + x.slice(1) : x)).join(', ') : 'Small changes';
 }
 
 let one: Studio | null = null;

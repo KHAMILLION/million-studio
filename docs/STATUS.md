@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 28 December 2026, version 0.3.0.
+Last updated: 28 December 2026, version 0.4.0.
 
 A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
 
@@ -20,7 +20,7 @@ A virtual phone proves that the code runs. It does not prove real microphone, sp
 | Recording while playing | 24-bit, nothing lost, system delay estimate 94.2 ms |
 | Export | WAV, M4A and MP3 read back as the same music |
 
-The 1 dropout is within the pass mark, which allows one while starting. The ten-minute test has not been run. Everything new in 0.3.0 has not been on a real phone yet.
+The 1 dropout is within the pass mark, which allows one while starting. The ten-minute test has not been run. Everything new in 0.3.0 and 0.4.0 has not been on a real phone yet.
 
 ## 2. Implemented, and tested on a computer only
 
@@ -30,6 +30,13 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Looping a part of the song | No gap, no drift between tracks over many rounds. Recording ignores it |
 | Finding the tempo of an import | 35 of 37 made beats exact, 2 at half or double. Right on test music, and none claimed for speech |
 | Choosing the microphone | Engine test for the request. Needs a real phone to prove |
+| Transpose and time-stretch of a clip | Pitch exact, beats stay in place within 15 ms, a voice keeps its character. A song of three minutes takes a computer a few seconds; a phone will need longer |
+| Denoise | Hiss 8 to 21 dB quieter depending on the setting, the voice unchanged within 0.6 dB, no shift in time |
+| Reverse and Normalize | Exact to the sample |
+| Changing a clip again and again, also with takes, cuts and trims | 480 random steps never lose the place in the recording. It is always made from the first recording |
+| Gliding through the song and where it rests | Tests for every rule |
+| The song player, covers, versions that open, export and take a name | Storage tests, and the computer preview |
+| Cover inside an MP3 | Byte for byte, and the music still starts on time |
 | Metronome and count-in, made inside the engine | Ticks exact to the sample. Never in an export |
 | EQ, compressor, delay, reverb | Measured with test signals |
 | Volume, pan, mute, solo | Engine tests |
@@ -39,20 +46,22 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Loudness and peak measurement | Matches the reference values of ITU-R BS.1770 |
 | MP3 and WAV import | Five real kinds of MP3 match the original sound |
 | Takes in groups, picking takes by part, split, trim, copy, move, fades | Editing tests, and 10,000 random edits that always leave a song that can be saved |
-| Project format 0.3, with an upgrade from 0.2 and 0.1 | Format tests |
+| Project format 0.4, with an upgrade from 0.3, 0.2 and 0.1 | Format tests |
 | Export progress across all files and steps, and cancelling | Engine tests, and the computer preview |
 | Last session, deleted songs, earlier versions | Storage tests |
 | The screens and gestures | A computer preview with a pretend engine: hold and drag, snap, trim, mixer order, undo, and being killed during a recording and while writing |
 
 ## 3. Also run on a virtual phone
 
-See the newest release for the result of its own run. The self test covers import, playing, recording, count-in, saving, crash rescue, effects and export to WAV, M4A and MP3. A second test kills the app in the middle of a recording and checks that the session and the take come back.
+See the newest release for the result of its own run. The self test covers import, playing, recording, count-in, saving, crash rescue, clip changes, covers, effects and export to WAV, M4A and MP3. A second test kills the app in the middle of a recording and checks that the session and the take come back.
 
 ## 4. Incomplete
 
 | Feature | What is missing |
 | --- | --- |
-| Everything new in 0.3.0 on a real phone | Not tested |
+| Everything new in 0.3.0 and 0.4.0 on a real phone | Not tested |
+| The song player | Pauses when the app goes to the background. Playing on needs a notification with controls, which is planned |
+| Cover in M4A files | Not there. MP3 has it |
 | M4A export | Adds about 43 ms of silence at the start, which the AAC format normally causes. WAV, AIFF and MP3 have none |
 | Files picked while Android closes the app | The song comes back, but the file has to be picked again |
 | Recording with the screen off or the app in the background | The take is finished and kept, because Android silences the microphone |
@@ -66,7 +75,7 @@ See the newest release for the result of its own run. The self test covers impor
 
 **Pitch correction, required for the first release.** Applied to a recorded take by key, scale, amount and speed. The original recording is kept. It is the next piece of work. The Pitch panel says that it is not there yet.
 
-Also planned: FLAC and Opus export · rhymes in the writing guide · recording takes in a loop · time-stretch and noise reduction · hearing yourself while recording · drum pads and instruments · iPhone · desktop and web.
+Also planned: FLAC and Opus export · rhymes in the writing guide · recording takes in a loop · playing on in the background · hearing yourself while recording · drum pads and instruments · iPhone · desktop and web.
 
 ## The first proof
 

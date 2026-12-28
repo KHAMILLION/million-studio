@@ -83,8 +83,20 @@ export const engine = {
   inspectWav: (uri: string) => read<WavInfo>(native.inspectWav(uri)),
   exportWav: (s: EngineSong, uri: string, bits: 16 | 24) => read<Exported>(native.exportWav(JSON.stringify(s), uri, bits)),
   encodeM4a: (wav: string, uri: string, bitrate = 192000) => read<Encoded>(native.encodeM4a(wav, uri, bitrate)),
-  encodeMp3: (wav: string, uri: string, kbps: number, title: string) => read<Encoded>(native.encodeMp3(wav, uri, kbps, title)),
+  encodeMp3: (wav: string, uri: string, kbps: number, title: string, cover = '') => read<Encoded>(native.encodeMp3(wav, uri, kbps, title, cover)),
   encodeAiff: (wav: string, uri: string, bits: 16 | 24) => read<Reply>(native.encodeAiff(wav, uri, bits)),
+  /** The highest sample in a part of a file: 1 is full scale. */
+  peakBetween: (wav: string, from: number, length: number): Promise<number> => native.peakBetween(wav, from, length),
+  /** Makes a new sound from a part of another. A newer call stops the one before it. */
+  treat: (source: string, target: string, t: { from: number; length: number; semitones: number; speed: number; reverse: boolean; denoise: number; voice: boolean }) => read<Reply & { frames: number }>(native.treat(source, target, JSON.stringify(t))),
+  treatProgress: (): number => native.treatProgress(),
+  treatCancel: (): void => native.treatCancel(),
+  /** Any picture becomes a square JPEG. */
+  makeCover: (picture: string, uri: string, size = 1024): Promise<void> => native.makeCover(picture, uri, size),
+  /** Hides Android's own bars at the top and bottom. */
+  setFullScreen: (on: boolean): void => native.setFullScreen(on),
+  /** A small tick under the finger. */
+  feel: (kind: 'tick' | 'press' | 'lift' = 'tick'): void => native.feel(kind),
   loudness: (wav: string) => read<Loudness>(native.loudness(wav)),
   /** Two hex digits for each slice: how loud it gets, 00 to ff. */
   peaks: async (wav: string, framesPerPeak: number): Promise<string> => (await read<Reply & { peaks: string }>(native.peaks(wav, framesPerPeak))).peaks,

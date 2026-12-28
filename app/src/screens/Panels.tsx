@@ -12,7 +12,7 @@ import { studio, useStudio } from '../studio';
 import { Icon } from '../ui/icons';
 import { Button, Dots, Menu, Round, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
 import { useClosePanel } from '../ui/slide';
-import { C } from '../ui/theme';
+import { C, shade } from '../ui/theme';
 import { RATE } from '../ui/time';
 import { ClipWave } from '../ui/wave';
 import { BigLane } from './Timeline';
@@ -90,7 +90,7 @@ export function VoicePanel() {
       <PanelTop title={track?.name ?? 'Voice'} right={recording ? null : <MicChoice />} />
       <View style={s.words}>
         {last && !recording ? <><Txt style={s.saved}>{last.takes > 1 ? `Take ${last.takes} is saved` : 'Your take is saved'}</Txt><Txt style={s.savedNote}>{last.takes > 1 ? 'It is the one you hear now. The takes before it are kept and muted.' : 'Press play to listen. Record again to add another take of this part.'}</Txt></>
-          : words.length ? <ScrollView showsVerticalScrollIndicator={false} nestedScrollEnabled>{words.map((l) => <View key={l.id} style={{ marginBottom: 14 }}><Txt style={s.wordKind}>{l.name}</Txt><Txt style={s.word}>{l.text.trim()}</Txt></View>)}</ScrollView>
+          : words.length ? <ScrollView showsVerticalScrollIndicator={false} nestedScrollEnabled>{words.map((l) => <View key={l.id} style={{ marginBottom: 14 }}><View style={[s.wordKind, { backgroundColor: shade(l.kind).bg }]}><Txt style={{ fontSize: 12, fontWeight: '700', color: shade(l.kind).ink }}>{l.name}</Txt></View><Txt style={s.word}>{l.text.trim()}</Txt></View>)}</ScrollView>
           : <><Txt style={s.saved}>{recording ? 'Recording' : 'Ready to record'}</Txt><Txt style={s.savedNote}>{recording ? 'Press the button again when you are done.' : 'Move the song to where you want to start, then press the green button. Lyrics you write show here while you sing.'}</Txt></>}
       </View>
       <View><BigLane height={lane} />{recording && <LiveTake lane={lane} />}{v.counting > 0 && <View pointerEvents="none" style={s.count}><Txt style={s.countText}>{v.counting}</Txt></View>}</View>
@@ -130,7 +130,7 @@ export function TakesPanel() {
         ))}
         <Txt style={s.hint}>Tap a part to use it. The rest stays muted.</Txt>
       </ScrollView>
-      <Menu title={item?.name} onClose={() => setMenu('')} items={item ? [
+      <Menu pop title={item?.name} onClose={() => setMenu('')} items={item ? [
         { label: 'Use this take everywhere', icon: 'check', onPress: () => st.edit(pickTake(v.project, r.id, item.id), 'Picked a take') },
         { label: 'Keep only what is heard', icon: 'tune', note: 'Removes the takes that are not used', onPress: () => st.edit(keepChosen(v.project, r.id), 'Tidied the takes') },
         { label: 'Delete this take', icon: 'trash', danger: true, onPress: () => st.edit(deleteTake(v.project, r.id, item.id), 'Deleted a take') },
@@ -164,7 +164,7 @@ export function EffectsPanel() {
     return (
       <View style={u.grow}>
         <View style={[s.top, { marginTop: 8 }]}><Round icon="back" label="Back to effects" onPress={() => setEditing(-1)} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]} lines={1}>{on >= 0 ? PRESETS[on].name : 'My settings'}</Txt></View>
-        <View style={s.fxTabs}>{track.effects.map((e, i) => <Tap key={e.id} label={EFFECTS[e.type]?.name ?? e.type} on={i === editing} onPress={() => setEditing(i)} style={[s.fxTab, i === editing && { backgroundColor: C.brand, borderColor: C.brand }]}><Txt style={{ fontSize: 13, fontWeight: '600', color: i === editing ? C.ink : e.enabled ? C.white : C.faint }}>{EFFECTS[e.type]?.short ?? '?'}</Txt></Tap>)}</View>
+        <View style={s.fxTabs}>{track.effects.map((e, i) => <Tap key={e.id} label={EFFECTS[e.type]?.name ?? e.type} on={i === editing} onPress={() => setEditing(i)} style={[s.fxTab, i === editing && { backgroundColor: C.brand }]}><Txt style={{ fontSize: 13, fontWeight: '600', color: i === editing ? C.ink : e.enabled ? C.white : C.faint }}>{EFFECTS[e.type]?.short ?? '?'}</Txt></Tap>)}</View>
         <ScrollView contentContainerStyle={{ paddingBottom: 14 }}><View style={[u.card, s.fxCard]}>
           <View style={s.between}><Toggle label={about?.name ?? fx.type} value={fx.enabled} onChange={(enabled) => st.edit(changeEffect(v.project, track.id, editing, { enabled }), 'Changed effects')} /><Txt style={{ fontSize: 19, fontWeight: '700' }}>{about?.name ?? fx.type}</Txt><View style={{ width: 48 }} /></View>
           <View style={!fx.enabled && u.off}>{about?.knobs.map((k) => <KnobRow key={`${fx.id}${k.key}`} knob={k} value={fx.params[k.key]} onDone={(x) => st.edit(changeEffect(v.project, track.id, editing, { params: { ...fx.params, [k.key]: x }, enabled: true }), 'Changed effects')} />)}</View>
@@ -193,11 +193,11 @@ export function PitchPanel() {
 
 const s = StyleSheet.create({
   grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: 6, backgroundColor: 'rgba(255,255,255,0.3)' }, top: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 6, height: 48 }, pad: { paddingHorizontal: 20 }, between: { flexDirection: 'row', justifyContent: 'space-between' },
-  words: { flex: 1, overflow: 'hidden', paddingHorizontal: 20, paddingTop: 6 }, saved: { fontSize: 22, fontWeight: '700' }, savedNote: { color: C.soft, marginTop: 6, lineHeight: 21 }, wordKind: { fontSize: 13, fontWeight: '600', color: C.soft, marginBottom: 4 }, word: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
-  mic: { height: 38, borderRadius: 19, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: C.glass, borderWidth: 1, borderColor: C.glassLine },
+  words: { flex: 1, overflow: 'hidden', paddingHorizontal: 20, paddingTop: 6 }, saved: { fontSize: 22, fontWeight: '700' }, savedNote: { color: C.soft, marginTop: 6, lineHeight: 21 }, wordKind: { alignSelf: 'flex-start', borderRadius: 10, paddingHorizontal: 9, paddingVertical: 2, marginBottom: 6 }, word: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
+  mic: { height: 38, borderRadius: 19, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: C.glass },
   live: { position: 'absolute', right: 0, top: 0, bottom: 0, backgroundColor: C.brand, borderTopRightRadius: 14, borderBottomRightRadius: 14 }, under: { minHeight: 74, justifyContent: 'center' }, level: { flexDirection: 'row', gap: 3, marginTop: 9 }, levelBit: { flex: 1, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.18)' },
   count: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' }, countText: { fontSize: 84, fontWeight: '800', color: C.brand }, none: { color: C.soft, padding: 20, lineHeight: 22 },
   cuts: { flexDirection: 'row', gap: 4 }, cut: { width: 34, height: 30, borderRadius: 15, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' }, cells: { flexDirection: 'row', gap: 3 }, cell: { height: 56, borderRadius: 10, overflow: 'hidden' }, cellName: { fontSize: 12, fontWeight: '600', color: C.brand, textAlign: 'center', marginTop: 4 }, hint: { color: C.soft, fontSize: 14, textAlign: 'center', marginTop: 16 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingHorizontal: 16, paddingBottom: 12 }, tile: { height: 92, borderRadius: 16, backgroundColor: C.card, borderWidth: 1, borderColor: C.cardLine, alignItems: 'center', justifyContent: 'center' }, tileOn: { backgroundColor: C.brand, borderWidth: 3, borderColor: C.white }, tileName: { fontSize: 13, fontWeight: '600', color: C.soft, marginTop: 6 },
-  now: { marginHorizontal: 14, marginBottom: 10, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 22 }, fxTabs: { flexDirection: 'row', gap: 7, paddingHorizontal: 14, marginVertical: 10 }, fxTab: { flex: 1, height: 52, borderRadius: 16, backgroundColor: C.card, borderWidth: 1, borderColor: C.cardLine, alignItems: 'center', justifyContent: 'center' }, fxCard: { marginHorizontal: 14, padding: 18, paddingTop: 14 }, value: { borderRadius: 10, paddingHorizontal: 11, paddingVertical: 5, backgroundColor: C.black },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingHorizontal: 16, paddingBottom: 12 }, tile: { height: 92, borderRadius: 16, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }, tileOn: { backgroundColor: C.brand, borderWidth: 3, borderColor: C.white }, tileName: { fontSize: 13, fontWeight: '600', color: C.soft, marginTop: 6 },
+  now: { marginHorizontal: 14, marginBottom: 10, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 22 }, fxTabs: { flexDirection: 'row', gap: 7, paddingHorizontal: 14, marginVertical: 10 }, fxTab: { flex: 1, height: 52, borderRadius: 16, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }, fxCard: { marginHorizontal: 14, padding: 18, paddingTop: 14 }, value: { borderRadius: 10, paddingHorizontal: 11, paddingVertical: 5, backgroundColor: C.black },
 });

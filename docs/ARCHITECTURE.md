@@ -52,6 +52,8 @@ Oboe plays and records raw sound. It knows nothing about MP3 or M4A. Reading and
 | Read M4A, video sound, Ogg, FLAC | Android's decoder | No | Self test on each phone |
 | Convert to 48 kHz | Our code | Yes | Computer |
 | Mix the song to WAV | Million Core | Yes | Computer, identical to playback |
+| Change pitch or speed of a clip | Signalsmith Stretch (MIT) for time, our own resampler for pitch. Made once into a new file, so it costs nothing while playing | Yes | Computer, and self test |
+| Denoise and reverse | Our own code, in the same step | Yes | Computer, and self test |
 | Write MP3 | LAME, a separate LGPL library, from the finished WAV | Yes | Computer, and self test |
 | Write AIFF | Our code, from the finished WAV | Yes | Computer |
 | Measure loudness | Our code, after ITU-R BS.1770 | Yes | Computer, against the standard's reference values |

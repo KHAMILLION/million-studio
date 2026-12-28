@@ -18,6 +18,7 @@ struct Mp3Result {
 // Turns a finished 48 kHz WAV into an MP3 with a constant bitrate.
 // progress gets 0..1 and may return false to cancel.
 Mp3Result encodeMp3(const std::string& wav, const std::string& target, int kbps, const std::string& title,
+                    const std::string& cover = {},  // a JPEG file, shown by music players
                     const std::function<bool(float)>& progress = {});
 
 }  // namespace million

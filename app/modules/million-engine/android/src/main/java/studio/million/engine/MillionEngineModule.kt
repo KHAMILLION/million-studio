@@ -11,6 +11,10 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
+import android.view.HapticFeedbackConstants
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
@@ -48,6 +52,10 @@ class MillionEngineModule : Module() {
     Function("setTrackMute") { track: Int, on: Boolean -> Native.setTrackMute(track, on) }
     Function("exportProgress") { Native.exportProgress() }
     Function("exportBegin") { Native.exportBegin() }
+    Function("treatProgress") { Native.treatProgress() }
+    Function("treatCancel") { Native.treatCancel() }
+    Function("setFullScreen") { on: Boolean -> setFullScreen(on) }
+    Function("feel") { kind: String -> feel(kind) }
     Function("exportCancel") { Native.exportCancel() }
 
     // Anything that opens a device or touches storage runs off the UI thread.
@@ -75,14 +83,28 @@ class MillionEngineModule : Module() {
     AsyncFunction("encodeM4a") Coroutine { wav: String, uri: String, bitrate: Int ->
       withContext(Dispatchers.IO) { M4aExporter.encode(Files.path(wav), Files.path(uri), bitrate) }
     }
-    AsyncFunction("encodeMp3") Coroutine { wav: String, uri: String, kbps: Int, title: String ->
-      withContext(Dispatchers.IO) { Native.encodeMp3(Files.path(wav), Files.path(uri), kbps, title.toByteArray(Charsets.UTF_8)) }
+    AsyncFunction("encodeMp3") Coroutine { wav: String, uri: String, kbps: Int, title: String, cover: String ->
+      withContext(Dispatchers.IO) { Native.encodeMp3(Files.path(wav), Files.path(uri), kbps, title.toByteArray(Charsets.UTF_8), Files.path(cover)) }
     }
     AsyncFunction("encodeAiff") Coroutine { wav: String, uri: String, bits: Int ->
       withContext(Dispatchers.IO) { Native.encodeAiff(Files.path(wav), Files.path(uri), bits) }
     }
     AsyncFunction("peaks") Coroutine { uri: String, framesPerPeak: Int ->
       withContext(Dispatchers.IO) { Native.peaks(Files.path(uri), framesPerPeak) }
+    }
+    AsyncFunction("peakBetween") Coroutine { uri: String, from: Double, length: Double ->
+      withContext(Dispatchers.IO) { Native.peakBetween(Files.path(uri), from.toLong(), length.toLong()) }
+    }
+    // One text with the settings, because a function here takes at most eight values.
+    AsyncFunction("treat") Coroutine { source: String, target: String, settings: String ->
+      withContext(Dispatchers.IO) {
+        val s = JSONObject(settings)
+        Native.treat(Files.path(source), Files.path(target), s.getLong("from"), s.getLong("length"), s.getDouble("semitones"), s.getDouble("speed"),
+          s.getBoolean("reverse"), s.getDouble("denoise").toFloat(), s.getBoolean("voice"))
+      }
+    }
+    AsyncFunction("makeCover") Coroutine { source: String, uri: String, size: Int ->
+      withContext(Dispatchers.IO) { Pictures.makeCover(context, source, Files.path(uri), size) }
     }
     AsyncFunction("tempo") Coroutine { uri: String ->
       withContext(Dispatchers.IO) { Native.tempo(Files.path(uri)) }
@@ -106,6 +128,8 @@ class MillionEngineModule : Module() {
       withContext(Dispatchers.IO) { Files.saveToMusic(context, Files.path(uri), name) }
     }
 
+    // Coming back from another app, Android may show its bars again.
+    OnActivityEntersForeground { if (fullScreen) setFullScreen(true) }
     OnDestroy { Native.stop(); end() }
   }
 
@@ -131,6 +155,36 @@ class MillionEngineModule : Module() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) focus?.let { audio.abandonAudioFocusRequest(it) }
     focus = null
     keepScreenOn(false)
+  }
+
+  private var fullScreen = false
+  /** Hides Android's own bars. A swipe from the edge shows them for a moment. */
+  private fun setFullScreen(on: Boolean) {
+    fullScreen = on
+    val window = appContext.currentActivity?.window ?: return
+    window.decorView.post {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val bars = window.insetsController ?: return@post
+        bars.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (on) bars.hide(WindowInsets.Type.systemBars()) else bars.show(WindowInsets.Type.systemBars())
+      } else {
+        @Suppress("DEPRECATION")
+        val hidden = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = if (on) window.decorView.systemUiVisibility or hidden else window.decorView.systemUiVisibility and hidden.inv()
+      }
+    }
+  }
+
+  /** A small tick under the finger. Android's own, so it follows the user's settings and needs no permission. */
+  private fun feel(kind: String) {
+    val view = appContext.currentActivity?.window?.decorView ?: return
+    val type = when (kind) {
+      "lift" -> HapticFeedbackConstants.LONG_PRESS
+      "press" -> HapticFeedbackConstants.VIRTUAL_KEY
+      else -> HapticFeedbackConstants.CLOCK_TICK
+    }
+    view.post { view.performHapticFeedback(type) }
   }
 
   private fun keepScreenOn(on: Boolean) {

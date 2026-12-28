@@ -38,6 +38,14 @@ TEST(roundTrip, "MP3: the encoded song is the same music, in time, at the right 
     std::cout << "    " << ch << " channel, " << kbps << " kbps: match " << a.match << ", " << a.lagFrames << " samples late, length " << a.framesB << "\n";
   }
 }
+TEST(cover, "MP3: the cover picture is inside, byte for byte, and the music still starts on time") {
+  saveWav(tmp("c.wav"), tune(3, 2), 2, 24); std::string pic = "\xFF\xD8\xFF"; for (int i = 0; i < 70000; ++i) pic += char(i * 7 % 256);
+  { std::FILE* f = std::fopen(tmp("c.jpg").c_str(), "wb"); std::fwrite(pic.data(), 1, pic.size(), f); std::fclose(f); }
+  CHECK(encodeMp3(tmp("c.wav"), tmp("c.mp3"), 320, "Song", tmp("c.jpg")).ok); std::string all(200000, 0); { std::FILE* f = std::fopen(tmp("c.mp3").c_str(), "rb"); all.resize(std::fread(&all[0], 1, all.size(), f)); std::fclose(f); }
+  const size_t at = all.find("APIC"); CHECK(at != std::string::npos && at < 200); CHECK(all.compare(at + 10, 14, std::string("\0image/jpeg\0\3\0", 14)) == 0); CHECK(all.compare(at + 24, pic.size(), pic) == 0);
+  CHECK(importFile(tmp("c.mp3"), tmp("cb.wav")).ok); const Alignment a = alignAudio(tmp("c.wav"), tmp("cb.wav")); CHECK(a.ok && a.match > 0.99); NEAR(double(a.lagFrames), 0, 2);
+  CHECK(encodeMp3(tmp("c.wav"), tmp("c2.mp3"), 320, "Song", tmp("nothing.jpg")).ok);  // a missing picture never stops an export
+}
 TEST(bad, "MP3: problems are reported and leave no broken file") {
   CHECK(!encodeMp3(tmp("none.wav"), tmp("n.mp3"), 320, "").ok);
   saveWav(tmp("a.wav"), tune(1, 2), 2, 16);
@@ -49,9 +57,9 @@ TEST(bad, "MP3: problems are reported and leave no broken file") {
 TEST(progress, "MP3: progress rises to the end, and cancelling leaves nothing behind") {
   saveWav(tmp("p.wav"), tune(5, 2), 2, 16);
   float last = 0; int steps = 0;
-  CHECK(encodeMp3(tmp("p.wav"), tmp("p.mp3"), 320, "", [&](float f) { CHECK(f > last); last = f; ++steps; return true; }).ok);
+  CHECK(encodeMp3(tmp("p.wav"), tmp("p.mp3"), 320, "", "", [&](float f) { CHECK(f > last); last = f; ++steps; return true; }).ok);
   CHECK(last == 1.0f); CHECK(steps > 20);
-  const Mp3Result r = encodeMp3(tmp("p.wav"), tmp("stop.mp3"), 320, "", [](float f) { return f < 0.5f; });
+  const Mp3Result r = encodeMp3(tmp("p.wav"), tmp("stop.mp3"), 320, "", "", [](float f) { return f < 0.5f; });
   CHECK(!r.ok); CHECK(r.error == "Export cancelled");
   for (auto n : {"stop.mp3", "stop.mp3.part"}) { std::FILE* f = std::fopen(tmp(n).c_str(), "rb"); CHECK(!f); }
 }

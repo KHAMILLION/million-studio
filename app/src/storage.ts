@@ -4,7 +4,7 @@
 
 import { Directory, File, Paths } from 'expo-file-system';
 
-import { addTake, songLength } from './edit';
+import { addTake, songLength, unusedSounds } from './edit';
 import { engine, type InputKind, type Level } from './engine';
 import { newId, parseProject, serialiseProject, type Asset, type Project } from './format';
 
@@ -18,6 +18,21 @@ const folder = (id: string) => new Directory(root(), id);
 function ensure(d: Directory): Directory {
   if (!d.exists) d.create({ intermediates: true, idempotent: true });
   return d;
+}
+
+/** The address of a song's cover, or nothing when it has none. */
+export const coverUri = (p: Pick<Project, 'id' | 'cover'>): string => (p.cover ? new File(folder(p.id), ...p.cover.split('/')).uri : '');
+/** Makes a picture the cover of a song. Every version of the song shows it. */
+export async function setCover(p: Project, picture: string): Promise<Project> {
+  const cover = `cover/${newId('i')}.jpg`;
+  await engine.makeCover(picture, new File(ensure(new Directory(folder(p.id), 'cover')), cover.split('/')[1]).uri);
+  return changeCover(p, cover);
+}
+export async function changeCover(p: Project, cover?: string): Promise<Project> {
+  const next = { ...p, cover }, old = p.cover;
+  await saveProject(next);
+  if (old) { const f = new File(folder(p.id), ...old.split('/')); if (f.exists) f.delete(); }
+  return next;
 }
 
 export const assetUri = (p: Project) => (a: Asset) => new File(folder(p.id), ...a.file.split('/')).uri;
@@ -72,7 +87,7 @@ async function readProject(id: string): Promise<{ project: Project; warnings: st
   }
 }
 
-export interface SongInfo { id: string; title: string; modifiedAt: string; frames: number; tracks: number; deletedAt?: string }
+export interface SongInfo { id: string; title: string; modifiedAt: string; frames: number; tracks: number; bpm: number; cover: string; deletedAt?: string }
 /** Songs, newest first. Deleted ones are kept for 30 days in their own list. */
 export async function listProjects(deleted = false): Promise<SongInfo[]> {
   const found: SongInfo[] = [];
@@ -84,7 +99,7 @@ export async function listProjects(deleted = false): Promise<SongInfo[]> {
       if (deletedAt && Date.now() - Date.parse(deletedAt) > 30 * 86400e3) { d.delete(); continue; }
       if (!!deletedAt !== deleted) continue;
       const { project } = await readProject(id);
-      found.push({ id, title: project.title, modifiedAt: project.modifiedAt, frames: songLength(project), tracks: project.tracks.length, deletedAt });
+      found.push({ id, title: project.title, modifiedAt: project.modifiedAt, frames: songLength(project), tracks: project.tracks.length, bpm: project.tempoMap[0].bpm, cover: coverUri(project), deletedAt });
     } catch { /* an unreadable folder must not hide the others */ }
   }
   return found.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
@@ -125,13 +140,16 @@ export function exportFile(p: Project, type: ExportType = 'wav', part = ''): { u
 // ---- Earlier versions of a song. Sound files are never changed or deleted by
 // editing, so a version is only the small project file. ----
 
-export interface Version { name: string; at: string; note: string }
+export interface Version { name: string; at: string; note: string; title?: string; frames: number }
 const versions = (id: string) => new Directory(folder(id), 'versions');
 const VERSIONS_KEPT = 30;
 export async function keepVersion(p: Project, note: string): Promise<void> {
-  const d = ensure(versions(p.id)), at = new Date().toISOString();
-  await engine.writeTextSafely(new File(d, `${at.replace(/[:.]/g, '-')}.json`).uri, JSON.stringify({ at, note, project: JSON.parse(serialiseProject(p)) }));
-  for (const f of versionFiles(p.id).slice(VERSIONS_KEPT)) f.delete();
+  const d = ensure(versions(p.id));
+  let when = Date.now(), at = '', file: File;
+  do { at = new Date(when++).toISOString(); file = new File(d, `${at.replace(/[:.]/g, '-')}.json`); } while (file.exists);
+  await engine.writeTextSafely(file.uri, JSON.stringify({ at, note, project: JSON.parse(serialiseProject(p)) }));
+  // Versions the user gave a name are never thrown away.
+  for (const v of (await listVersions(p.id)).slice(VERSIONS_KEPT)) if (!v.title) deleteVersion(p.id, v.name);
 }
 const versionFiles = (id: string): File[] => {
   const d = versions(id);
@@ -139,8 +157,33 @@ const versionFiles = (id: string): File[] => {
 };
 export async function listVersions(id: string): Promise<Version[]> {
   const out: Version[] = [];
-  for (const f of versionFiles(id)) try { const v = JSON.parse(await f.text()); out.push({ name: f.uri.split('/').pop()!, at: v.at, note: v.note }); } catch { /* skip a damaged one */ }
+  for (const f of versionFiles(id)) try { const v = JSON.parse(await f.text()); out.push({ name: f.uri.split('/').pop()!, at: v.at, note: v.note, title: v.title, frames: songLength(v.project) }); } catch { /* skip a damaged one */ }
   return out;
+}
+export async function renameVersion(id: string, name: string, title: string): Promise<void> {
+  const f = new File(versions(id), name);
+  await engine.writeTextSafely(f.uri, JSON.stringify({ ...JSON.parse(await f.text()), title }));
+}
+export function deleteVersion(id: string, name: string): void {
+  for (const n of [name, `${name}.bak`]) { const f = new File(versions(id), n); if (f.exists) f.delete(); }
+}
+/** A second, independent song with the same recordings. Its versions stay with the first one. */
+export async function copyProject(id: string): Promise<string> {
+  const { project } = await readProject(id), copy: Project = { ...project, id: newId('p'), title: `${project.title} copy`, createdAt: new Date().toISOString() };
+  ensure(folder(copy.id));
+  for (const part of ['audio', 'cover']) { const d = new Directory(folder(id), part); if (d.exists) await d.copy(new Directory(folder(copy.id), part)); }
+  await saveProject(copy);
+  return copy.id;
+}
+/** Erases made sounds that neither the song nor any of its versions uses. */
+export async function tidySounds(p: Project): Promise<Project> {
+  if (!p.assets.some((a) => a.origin)) return p;
+  const others = await Promise.all((await listVersions(p.id)).map((v) => readVersion(p.id, v.name))), gone = unusedSounds(p, others);
+  if (!gone.length) return p;
+  const next = { ...p, assets: p.assets.filter((a) => !gone.includes(a)) };
+  await saveProject(next);
+  for (const a of gone) for (const f of [new File(folder(p.id), ...a.file.split('/')), new File(folder(p.id), 'cache', `${a.id}.peaks`)]) if (f.exists) f.delete();
+  return next;
 }
 export async function readVersion(id: string, name: string): Promise<Project> {
   return parseProject(JSON.stringify(JSON.parse(await new File(versions(id), name).text()).project)).project;
@@ -168,7 +211,7 @@ export function soundShape(p: Project, a: Asset): Promise<string> {
 // ---- The last session. Android may close an app at any moment, most of all
 // on phones with little memory. This small note says where the user was. ----
 
-export interface Session { projectId: string; position: number; tab: string; panel: string; trackId: string; zoom: number; at: string; tries?: number }
+export interface Session { projectId: string; position: number; tab: string; panel: string; trackId: string; zoom: number; at: string; tries?: number; version?: string }
 const sessionFile = () => new File(Paths.document, 'session.json');
 export const saveSession = (s: Omit<Session, 'at'> & { at?: string }): Promise<void> => engine.writeTextSafely(sessionFile().uri, JSON.stringify({ ...s, at: new Date().toISOString() }));
 export function clearSession(): void {

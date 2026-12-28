@@ -11,7 +11,8 @@ import xml.etree.ElementTree as ET
 PACKAGE = "studio.million.poc"
 MUST_PASS = {"Import an MP3 beat", "Import an M4A beat", "Take the sound out of a video", "Record while playing",
              "Save, close and reopen the project", "Rescue a take after a crash", "Export the song as WAV",
-             "Export the song as M4A and read it back", "Export the song as MP3 and read it back", "Count in, then record on the beat", "Find the tempo of a beat"}
+             "Export the song as M4A and read it back", "Export the song as MP3 and read it back", "Count in, then record on the beat", "Find the tempo of a beat",
+             "Change a clip: pitch, speed, reverse and noise", "Make a cover and put it inside an MP3"}
 
 
 def adb(*args, check=True):
@@ -62,6 +63,15 @@ def shot(name):
         f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
 
 
+def bounds(label):
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+    for node in ET.fromstring(adb("shell", "cat", "/sdcard/ui.xml")).iter("node"):
+        if label in (node.get("content-desc"), node.get("text")):
+            return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
+    print(f"      nothing named {label!r}")
+    return (0, 300, 1080, 1500)
+
+
 def tap(label, wait=2, last=False):
     """Presses a button by the name a screen reader would say."""
     adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
@@ -101,11 +111,23 @@ def killed_while_recording():
 
 def screenshots():
     """Pictures of the real screens, and a check that the buttons can be found."""
-    for name, label in (("3-effects", "Effects"), ("4-tracks", "Close panel"), ("5-mixer", "Mixer"), ("6-lyrics", "Lyrics"), ("7-settings", "Settings"), ("8-export", "Export"), ("8-exporting", "MP3, 320 kbps"), ("9-back", "Back"), ("10-song", "Leave the studio"), ("11-create", "Create")):
+    tap("Close panel")
+    # A tap in the middle of the first track picks the clip that was just recorded.
+    x0, y0, x1, y1 = bounds("Timeline with 1 tracks")
+    adb("shell", "input", "swipe", str(x0 + (x1 - x0) * 3 // 4), str(y1 - 60), str(x0 + (x1 - x0) // 3), str(y1 - 60), "900")
+    time.sleep(3)
+    adb("shell", "input", "tap", str((x0 + x1) // 2 - 40), str(y0 + 60))
+    time.sleep(1)
+    for name, label in (("3-clip-menu", "More for this clip"), ("3-clip-gain", "Gain"), ("3-tracks", "Done"), ("4-effects", "Effects"), ("4-tracks", "Close panel"), ("5-mixer", "Mixer"), ("6-lyrics-empty", "Lyrics"), ("6-lyrics", "Verse"), ("7-settings", "Settings"), ("8-export", "Export"), ("8-exporting", "MP3, 320 kbps"), ("9-back", "Back"), ("10-song", "Leave the studio"), ("10-song-playing", "Play"), ("10-player", "Open the player. Automatic test"), ("10-song-menu", "Options for this song"), ("11-create", "Create")):
         if name == "8-exporting":
             if tap(label) and tap("Export", 0.4, last=True): shot(name)
             time.sleep(4)
-        elif tap(label): shot(name)
+        elif name == "11-create":
+            for _ in range(2): adb("shell", "input", "keyevent", "BACK"); time.sleep(1.5)
+            if tap(label): shot(name)
+        elif tap(label):
+            shot(name)
+            if name == "6-lyrics": adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
 
 
 if __name__ == "__main__":

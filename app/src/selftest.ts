@@ -4,10 +4,11 @@
 
 import { Asset as BundledFile } from 'expo-asset';
 
-import { addImport, addTake, setVocalEffect, songLength, vocalIndex } from './edit';
+import { addImport, addTake, regions, setVocalEffect, treatRegion, UNTREATED, songLength, vocalIndex } from './edit';
 import { engine, LEVELS, suggestedLevel, type Level, type Status } from './engine';
 import { createProject, toEngineSong, type Project } from './format';
-import { assetUri, beginTake, deleteFile, deleteProject, exportFile, newAudioFile, openProject, saveProject } from './storage';
+import { player } from './player';
+import { assetUri, beginTake, coverUri, deleteFile, deleteProject, setCover, exportFile, newAudioFile, openProject, saveProject } from './storage';
 
 // The feasibility test. It drives the same code as the buttons on the screen:
 // import, play, record, save, reopen, export. Pass marks were fixed before
@@ -53,6 +54,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
   };
   const describe = (s: Status) => `${s.missedFrames} missed frames, ${s.xruns} system dropouts, load ${percent(s.load95)}, ${s.api}, burst ${s.burst}, buffer ${s.buffer}`;
 
+  await player().close();
   await engine.setLevel(level);
   engine.setLoop(0, 0);
   engine.setInputDevice(0);
@@ -190,6 +192,35 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     return { pass: a.match > 0.99 && Math.abs(a.lagFrames) < 50 && r.decoder === 'mp3' && l.lufs > -60, detail: `Same music as the WAV: ${percent(a.match)}, ${Math.round(e.bytes / 1024)} KB in ${seconds.toFixed(1)} seconds, encoder: ${e.encoder}, loudness ${l.lufs.toFixed(1)} LUFS` };
   });
 
+  await check('Change a clip: pitch, speed, reverse and noise', async () => {
+    const base = addImport(createProject('Changes'), { ...project.assets[0] }), id = regions(base, base.tracks[0])[0].id, uri = assetUri(project), made: string[] = [], begin = Date.now();
+    const make = async (change: Partial<typeof UNTREATED>) => {
+      const file = newAudioFile(project), r = treatRegion(base, id, { ...UNTREATED, ...change }, () => file.file)!, o = r.renders[0];
+      const done = await engine.treat(uri(o.source), file.uri, { ...o.asset.origin!, voice: false });
+      made.push(file.uri);
+      return { uri: file.uri, frames: done.frames, origin: o.asset.origin! };
+    };
+    const [slow, high, back, clean] = [await make({ speed: 0.8 }), await make({ semitones: 3 }), await make({ reverse: true }), await make({ denoise: 0.6 })], seconds = (Date.now() - begin) / 1000;
+    const tempo = (await engine.tempo(slow.uri)).bpm, again = newAudioFile(project);
+    made.push(again.uri);
+    await engine.treat(back.uri, again.uri, { from: 0, length: back.frames, ...UNTREATED, reverse: true, voice: false });
+    const same = await engine.alignAudio(beatUri, again.uri), near = await engine.alignAudio(beatUri, clean.uri), peak = await engine.peakBetween(high.uri, 0, high.frames), heard = made.length * 8;
+    made.forEach(deleteFile);
+    return { pass: Math.abs(tempo - TEST_BEAT_BPM * 0.8) < 0.3 && high.frames === project.assets[0].frames && peak > 0.05 && same.match > 0.999 && same.lagFrames === 0 && near.match > 0.8 && near.lagFrames === 0, detail: `At 0.8 speed the beat is ${tempo} BPM, reversed twice it is the same (${percent(same.match)}), ${heard - 8} seconds of sound made in ${seconds.toFixed(1)} seconds` };
+  });
+
+  await check('Make a cover and put it inside an MP3', async () => {
+    const [picture] = await BundledFile.loadAsync(require('../assets/icon-foreground.png')), at = picture.localUri ?? picture.uri;
+    // In a finished app, bundled pictures are Android resources and have only a name.
+    const withCover = await setCover(project, at.includes(':') ? at : `android.resource://studio.million.poc/drawable/${at}`);
+    project = withCover;
+    const wav = exportFile(project), plain = exportFile(project, 'mp3', 'plain'), full = exportFile(project, 'mp3', 'cover');
+    await engine.exportWav(toEngineSong(project, assetUri(project)).song, wav.uri, 16);
+    const a = await engine.encodeMp3(wav.uri, plain.uri, 320, project.title), b = await engine.encodeMp3(wav.uri, full.uri, 320, project.title, coverUri(project));
+    [wav, plain, full].forEach((f) => deleteFile(f.uri));
+    return { pass: b.bytes - a.bytes > 2000, detail: `The picture takes ${Math.round((b.bytes - a.bytes) / 1024)} KB in the file` };
+  });
+
   await check('Count in, then record on the beat', async () => {
     const empty = createProject('Count'), target = newAudioFile(project);
     await load(empty);
@@ -202,7 +233,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   deleteProject(project.id);
   return {
-    app: '0.3.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: '0.4.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }

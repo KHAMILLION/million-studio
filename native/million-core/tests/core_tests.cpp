@@ -11,6 +11,7 @@
 #include "million/import_writer.h"
 #include "million/media_file.h"
 #include "million/tempo.h"
+#include "million/treat.h"
 
 using namespace million;
 
@@ -469,6 +470,66 @@ TEST(tempo, "Tempo: beats of many styles are read correctly, and speech-like sou
   std::vector<float> talk(48000 * 12); double env = 0; for (size_t i = 0; i < talk.size();) { const size_t len = size_t(3000 + (rnd() + 1) * 9000), gap = size_t((rnd() + 1) * 7000); const double hz = 110 + 60 * rnd(); for (size_t k = 0; k < len && i < talk.size(); ++k, ++i) { env = std::sin(M_PI * double(k) / double(len)); talk[i] = float(0.4 * env * std::sin(2 * M_PI * hz * double(k) / 48000) + 0.05 * env * rnd()); } i += gap; }
   saveWav(tmp("talk.wav"), talk, 1); CHECK(findTempo(tmp("talk.wav")).bpm == 0);
   saveWav(tmp("none.wav"), std::vector<float>(48000 * 10), 1); CHECK(findTempo(tmp("none.wav")).bpm == 0); CHECK(!findTempo(tmp("missing.wav")).ok);
+}
+// How strong one pitch is in a sound, 1 for a full sine.
+static double strength(const std::vector<float>& x, double hz, size_t from, size_t n) {
+  double re = 0, im = 0, w = 0;
+  for (size_t i = 0; i < n; ++i) { const double g = 0.5 - 0.5 * std::cos(2 * M_PI * double(i) / double(n)), a = 2 * M_PI * hz * double(i) / 48000; re += g * x[from + i] * std::cos(a); im += g * x[from + i] * std::sin(a); w += g; }
+  return 2 * std::sqrt(re * re + im * im) / w;
+}
+TEST(reversed, "Clip change: reverse is exact, also for a part of a file, and leaves the original alone") {
+  auto x = sine(311, 30000, 0.7f, 2); for (size_t i = 0; i < x.size(); ++i) x[i] *= float(i) / float(x.size()); saveWav(tmp("rv.wav"), x, 2, 32);
+  Treatment t; t.reverse = true; auto r = treat(tmp("rv.wav"), tmp("rv2.wav"), 1000, 20000, t); CHECK(r.ok); CHECK(r.frames == 20000);
+  int ch = 0; auto y = loadWav(tmp("rv2.wav"), &ch); CHECK(ch == 2); double worst = 0; for (size_t i = 0; i < 20000; ++i) for (size_t c = 0; c < 2; ++c) worst = std::max(worst, std::fabs(double(y[2 * i + c]) - x[2 * (1000 + 19999 - i) + c])); CHECK(worst < 1e-6);
+  CHECK(loadWav(tmp("rv.wav")) == x);
+}
+TEST(transposed, "Clip change: transpose moves the pitch exactly and keeps the length and the timing") {
+  auto x = sine(440, 48000 * 3, 0.5f); saveWav(tmp("tr.wav"), x, 1, 24);
+  for (double st : {-12.0, -5.0, -0.5, 3.0, 7.0, 12.0}) {
+    Treatment t; t.semitones = st; auto r = treat(tmp("tr.wav"), tmp("tr2.wav"), 0, 48000 * 3, t); CHECK(r.ok); CHECK(r.frames == 48000 * 3);
+    auto y = loadWav(tmp("tr2.wav")); const double want = 440 * std::pow(2, st / 12); NEAR(strength(y, want, 24000, 96000), 0.5, 0.03);
+    if (std::fabs(st) > 1) CHECK(strength(y, 440, 24000, 96000) < 0.002);
+  }
+  // A voice keeps its character: its strongest region stays where it was.
+  std::vector<float> v(48000 * 3); double p1 = 0, p2 = 0, q1 = 0, q2 = 0; for (size_t i = 0; i < v.size(); ++i) { const double in = i % 320 == 0 ? 1 : 0;  // 150 Hz pulses, with one resonance at 1100 Hz
+    const double w = 2 * M_PI * 1100 / 48000, rr = 0.99, o = in + 2 * rr * std::cos(w) * p1 - rr * rr * p2; p2 = p1; p1 = o; q2 = q1; q1 = o; v[i] = float(0.05 * (o - q2)); }
+  saveWav(tmp("vo.wav"), v, 1, 24);
+  auto centre = [](const std::vector<float>& y, double f0) { double top = 0, sum = 0; for (double f = f0; f < 4000; f += f0) { const double e = std::pow(strength(y, f, 24000, 96000), 2); sum += e; top += e * f; } return top / sum; };
+  for (double st : {-6.0, 6.0}) { Treatment t; t.semitones = st; const double k = std::pow(2, st / 12), was = centre(v, 150); CHECK(treat(tmp("vo.wav"), tmp("v2.wav"), 0, 48000 * 3, t).ok); const double plain = centre(loadWav(tmp("v2.wav")), 150 * k) / was; t.voice = true; CHECK(treat(tmp("vo.wav"), tmp("v3.wav"), 0, 48000 * 3, t).ok); const double kept = centre(loadWav(tmp("v3.wav")), 150 * k) / was; NEAR(plain, k, 0.08); CHECK(std::fabs(std::log(kept)) < 0.35 * std::fabs(std::log(plain))); std::cout << "    " << st << " semitones: character moves x" << plain << ", with the voice setting x" << kept << "\n"; }
+  auto c = clickTrack(4); saveWav(tmp("tc.wav"), c, 1, 24); Treatment t; t.semitones = 4; CHECK(treat(tmp("tc.wav"), tmp("tc2.wav"), 0, 48000 * 4, t).ok);
+  auto y = loadWav(tmp("tc2.wav")); for (int k = 1; k < 7; ++k) { const size_t at = size_t(12000 + 24000 * k); size_t best = at - 6000; for (size_t i = at - 6000; i < at + 6000; ++i) if (std::fabs(y[i]) > std::fabs(y[best])) best = i; NEAR(double(best), double(at), 480); }
+}
+TEST(stretched, "Clip change: speed changes the length and not the pitch, and beats stay where they belong") {
+  auto x = sine(330, 48000 * 4, 0.5f, 2); saveWav(tmp("st.wav"), x, 2, 24); auto c = clickTrack(6); saveWav(tmp("sc.wav"), c, 1, 24);
+  for (double sp : {0.5, 0.8, 1.25, 2.0}) {
+    Treatment t; t.speed = sp; auto r = treat(tmp("st.wav"), tmp("st2.wav"), 0, 48000 * 4, t); CHECK(r.ok); NEAR(double(r.frames), 48000 * 4 / sp, 1);
+    auto y = loadWav(tmp("st2.wav")); std::vector<float> left(y.size() / 2); for (size_t i = 0; i < left.size(); ++i) left[i] = y[2 * i]; CHECK(strength(left, 330, 24000, 48000) > 0.4);
+    CHECK(treat(tmp("sc.wav"), tmp("sc2.wav"), 0, 48000 * 6, t).ok); auto z = loadWav(tmp("sc2.wav"));
+    for (int k = 1; k < 10; ++k) { const size_t at = size_t((12000 + 24000 * k) / sp), w = 4000; size_t best = at - w; for (size_t i = at - w; i < at + w && i < z.size(); ++i) if (std::fabs(z[i]) > std::fabs(z[best])) best = i; NEAR(double(best), double(at), 700); }
+  }
+  Treatment t; t.speed = 1.3; t.semitones = 2; auto a = treat(tmp("st.wav"), tmp("s1.wav"), 0, 48000 * 4, t), b = treat(tmp("st.wav"), tmp("s2.wav"), 0, 48000 * 4, t); CHECK(a.ok && b.ok); CHECK(loadWav(tmp("s1.wav")) == loadWav(tmp("s2.wav")));
+}
+TEST(cleaned, "Clip change: denoise takes hiss down by far and leaves the voice as loud as it was") {
+  uint32_t seed = 9; auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return double(seed) / 2147483648.0 - 1; };
+  std::vector<float> x(48000 * 8); for (size_t i = 0; i < x.size(); ++i) { const bool on = (i / 48000) % 2 == 1; const double p = 2 * M_PI * 220 * double(i) / 48000; x[i] = float((on ? 0.25 * std::sin(p) + 0.12 * std::sin(3 * p) + 0.06 * std::sin(7 * p) : 0) + 0.02 * rnd()); }
+  saveWav(tmp("dn.wav"), x, 1, 24); auto part = [](const std::vector<float>& v, double from, double to) { return std::vector<float>(v.begin() + long(from * 48000), v.begin() + long(to * 48000)); };
+  double last = 0;
+  for (float amount : {0.3f, 0.7f, 1.0f}) {
+    Treatment t; t.denoise = amount; auto r = treat(tmp("dn.wav"), tmp("dn2.wav"), 0, 48000 * 8, t); CHECK(r.ok); CHECK(r.frames == 48000 * 8); auto y = loadWav(tmp("dn2.wav"));
+    const double less = db(rms(part(x, 4.3, 4.9), 0) / rms(part(y, 4.3, 4.9), 0)); CHECK(less > 8); CHECK(less > last); last = less;
+    for (double hz : {220.0, 660.0, 1540.0}) NEAR(db(strength(y, hz, 48000 * 3 + 12000, 24000) / strength(x, hz, 48000 * 3 + 12000, 24000)), 0, 0.6);
+    double worst = 0; for (size_t i = 48000 * 3 + 12000; i < 48000 * 3 + 36000; ++i) worst = std::max(worst, std::fabs(double(x[i]) - y[i])); CHECK(worst < 0.03);  // still in time, to the sample
+    std::cout << "    amount " << amount << ": hiss " << less << " dB quieter\n";
+  }
+  Treatment none; CHECK(treat(tmp("dn.wav"), tmp("same.wav"), 0, 48000 * 8, none).ok); auto y = loadWav(tmp("same.wav")); double worst = 0; for (size_t i = 0; i < y.size(); ++i) worst = std::max(worst, std::fabs(double(x[i]) - y[i])); CHECK(worst < 1e-6);
+}
+TEST(peakPart, "The peak of a part of a file is exact") {
+  std::vector<float> x(48000 * 2, 0.0f); x[1000] = 0.9f; x[30000 * 2 + 1] = -0.4f; saveWav(tmp("pk.wav"), x, 2, 32);
+  NEAR(peakBetween(tmp("pk.wav"), 0, 48000), 0.9, 1e-6); NEAR(peakBetween(tmp("pk.wav"), 501, 40000), 0.4, 1e-6); NEAR(peakBetween(tmp("pk.wav"), 30001, 9999999), 0, 1e-6); CHECK(peakBetween(tmp("gone.wav"), 0, 9) < 0);
+}
+TEST(treatBad, "Clip change: problems are reported, cancelling leaves nothing behind") {
+  Treatment t; t.speed = 0; CHECK(!treat(tmp("st.wav"), tmp("no.wav"), 0, 48000, t).ok); t.speed = 1; CHECK(!treat(tmp("gone.wav"), tmp("no.wav"), 0, 48000, t).ok); CHECK(!treat(tmp("st.wav"), tmp("no.wav"), 0, 10, t).ok); t.semitones = 1;
+  CHECK(!treat(tmp("st.wav"), tmp("no.wav"), 0, 48000 * 4, t, [](float f) { return f < 0.5f; }).ok); for (auto n : {"no.wav", "no.wav.part"}) { FILE* f = std::fopen(tmp(n).c_str(), "rb"); CHECK(!f); }
 }
 TEST(speed, "Speed: how much faster than real time 8 tracks with 17 effects render") {
   auto song = eightTracks(60, true); auto a = std::chrono::steady_clock::now(); CHECK(Engine::exportWav(song, tmp("s.wav"), 16).ok);

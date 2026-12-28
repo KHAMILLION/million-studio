@@ -86,6 +86,21 @@ Loudness measureLoudness(const std::string& path) {
   return r;
 }
 
+float peakBetween(const std::string& path, int64_t from, int64_t length) {
+  WavReader in;
+  std::string error;
+  if (!in.open(path, error)) return -1;
+  std::vector<float> x(size_t(4096 * in.channels()));
+  float top = 0;
+  for (int64_t at = std::max<int64_t>(0, from), end = std::min(in.frames(), from + length); at < end;) {
+    const int64_t got = in.read(at, x.data(), std::min<int64_t>(4096, end - at));
+    if (got <= 0) return -1;
+    for (int64_t i = 0; i < got * in.channels(); ++i) top = std::max(top, std::fabs(x[size_t(i)]));
+    at += got;
+  }
+  return top;
+}
+
 bool wavToAiff(const std::string& wav, const std::string& target, int bits, std::string& error) {
   WavReader in;
   if (!in.open(wav, error)) return false;

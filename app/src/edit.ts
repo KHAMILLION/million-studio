@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import type { Asset, AudioClip, Effect, Part, Project, Take, TakeGroup, Track } from './format.ts';
+import type { Asset, AudioClip, Effect, Origin, Part, Project, Take, TakeGroup, Track } from './format.ts';
 import { beatsPerBar, newId, newTrack, SAMPLE_RATE, tempoOf } from './format.ts';
 
 // Editing steps, kept apart from the screen so they can be tested alone.
@@ -236,6 +236,68 @@ export const setRegion = (p: Project, id: string, change: Partial<Pick<TakeGroup
   return [{ ...n, fadeInFrames, fadeOutFrames: Math.min(n.fadeOutFrames, n.lengthFrames - fadeInFrames) }];
 });
 
+// ---- Changing the sound of a clip. The engine makes a new file from the first
+// recording; here it is only worked out what to make and where it goes. ----
+
+export interface Treatment { semitones: number; speed: number; reverse: boolean; denoise: number }
+export const UNTREATED: Treatment = { semitones: 0, speed: 1, reverse: false, denoise: 0 };
+const PADDING = SAMPLE_RATE; // sound kept on both sides, so the edges can still be pulled out afterwards
+const originOf = (a: Asset): Origin => a.origin ?? { asset: a.id, from: 0, length: a.frames, ...UNTREATED };
+/** The change a clip has now. With several takes: that of the first one heard. */
+export function treatmentOf(p: Project, id: string): Treatment {
+  const g = findRegion(p, id)?.region.group, first = g?.parts.find((q) => q.take)?.take, asset = p.assets.find((a) => a.id === (g?.takes.find((k) => k.id === first) ?? g?.takes[0])?.asset);
+  if (!asset) return UNTREATED;
+  const { semitones, speed, reverse, denoise } = originOf(asset);
+  return { semitones, speed, reverse, denoise };
+}
+export interface Render { asset: Asset; source: Asset; voice: boolean }
+/**
+ * The song with a clip changed to `want`, and the sounds that must be made
+ * before it can be heard. The clip keeps its start; its length follows the
+ * speed. Every take in it changes alike, so they stay lined up.
+ */
+export function treatRegion(p: Project, id: string, want: Treatment, fileFor: (id: string) => string): { project: Project; renders: Render[] } | null {
+  const found = findRegion(p, id);
+  if (!found) return null;
+  const { region: r, track } = found, now = treatmentOf(p, id), faster = want.speed / now.speed, flip = want.reverse !== now.reverse, S = r.start, E = r.end;
+  const move = (t: number) => S + ((flip ? S + E - t : t) - S) / faster;
+  const assets = [...p.assets], renders: Render[] = [], takes: Take[] = [], limit = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+  for (const k of r.group.takes) {
+    const a = p.assets.find((x) => x.id === k.asset)!, o = originOf(a), source = assets.find((x) => x.id === o.asset)!;
+    const next = { semitones: limit(o.semitones + want.semitones - now.semitones, -24, 24), speed: limit(o.speed * faster, 0.25, 4), reverse: o.reverse !== flip, denoise: want.denoise };
+    if (Math.abs(next.speed - 1) < 1e-4) next.speed = 1;
+    // Where a moment of the first recording lies in the song, before and after.
+    const was = (z: number) => k.atFrame + (o.reverse ? o.from + o.length - z : z - o.from) / o.speed, at = (t: number) => (o.reverse ? o.from + o.length - (t - k.atFrame) * o.speed : (t - k.atFrame) * o.speed + o.from);
+    const plain = !next.semitones && next.speed === 1 && !next.reverse && !next.denoise;
+    const seen = [at(Math.max(S, k.atFrame)), at(Math.min(E, k.atFrame + a.frames))].sort((x, y) => x - y);
+    const from = plain ? 0 : Math.round(limit(seen[0] - PADDING, 0, source.frames)), to = plain ? source.frames : Math.round(limit(seen[1] + PADDING, 0, source.frames));
+    if (!plain && to - from < 480) { takes.push(k); continue; }
+    const origin: Origin = { asset: source.id, from, length: to - from, ...next };
+    let made = plain ? source : assets.find((x) => x.origin && JSON.stringify({ ...x.origin }) === JSON.stringify(origin));
+    if (!made) {
+      const name = newId('a');
+      made = { id: name, file: fileFor(name), kind: source.kind, name: source.name, channels: source.channels, frames: Math.max(1, Math.round((to - from) / next.speed)), sampleRate: SAMPLE_RATE, ...(source.bpm ? { bpm: source.bpm } : {}), origin };
+      assets.push(made);
+      renders.push({ asset: made, source, voice: track.role === 'voice' });
+    }
+    takes.push({ ...k, asset: made.id, atFrame: Math.round(move(was(next.reverse ? to : from))) });
+  }
+  const g = r.group, long = Math.max(480, Math.round((E - S) / faster)), fades = [g.fadeInFrames, g.fadeOutFrames].map((f) => Math.round(f / faster));
+  if (flip) fades.reverse();
+  const parts = flip ? g.parts.map((q, i) => ({ startFrame: Math.round(move(g.parts[i + 1]?.startFrame ?? E)), take: q.take })).reverse() : g.parts.map((q) => ({ ...q, startFrame: Math.round(move(q.startFrame)) }));
+  return { project: edit({ ...p, assets }, id, (x) => [{ ...x, lengthFrames: long, fadeInFrames: fades[0], fadeOutFrames: fades[1], takes, parts }]), renders };
+}
+/** Made sounds that no clip uses. They can be made again at any time. */
+export function unusedSounds(p: Project, others: Project[] = []): Asset[] {
+  const used = new Set([p, ...others].flatMap((x) => x.tracks.flatMap((t) => [...t.clips.map((c) => (c.type === 'audio' ? c.asset : '')), ...t.takeGroups.flatMap((g) => g.takes.map((k) => k.asset))])));
+  return p.assets.filter((a) => a.origin && !used.has(a.id));
+}
+/** Moves a clip by a few samples. At the start of the song there is nothing before it, so its sound slides under its edge. */
+export const nudgeRegion = (p: Project, id: string, frames: number): Project => edit(p, id, (g) => {
+  const n = slide(g, Math.round(frames)), over = Math.min(0, n.startFrame);
+  return [{ ...n, startFrame: n.startFrame - over, lengthFrames: Math.max(480, n.lengthFrames + over) }];
+});
+
 // ---- Takes ----
 
 function choose(g: TakeGroup, from: number, to: number, take: string): TakeGroup {
@@ -290,6 +352,9 @@ export const setBeatsPerBar = (p: Project, numerator: number, denominator = 4): 
 export const framesPerBeat = (p: Project) => (p.sampleRate * 60) / tempoOf(p);
 export const framesPerBar = (p: Project) => framesPerBeat(p) * beatsPerBar(p);
 export const snapFrame = (p: Project, frame: number, stepsPerBeat = 1): number => { const s = framesPerBeat(p) / stepsPerBeat; return Math.max(0, Math.round(Math.round(frame / s) * s)); };
+
+/** How many lines the ruler and the snap have for each beat, so that they are never too close to use. */
+export const gridSteps = (p: Project, scale: number): number => { const w = framesPerBeat(p) * scale; return w > 160 ? 4 : w > 90 ? 2 : 1; };
 
 export function setVocalEffect(p: Project, index: number, enabled: boolean): Project {
   const at = vocalIndex(p);

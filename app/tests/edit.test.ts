@@ -126,3 +126,58 @@ test('an import with silence at its start is moved to beat one, and the silence 
 test('a tempo is read from a file name only when it says BPM', () => {
   for (const [n, t] of [['Afro 102bpm.mp3', 102], ['beat_140 BPM_Am.wav', 140], ['BPM 93.5 loop', 93.5], ['Track 102.mp3', null], ['Snapchat-302581.mp4', null], ['1999bpm', null], ['5 bpm', null]] as const) assert.equal(E.tempoInName(n), t, n);
 });
+
+// ---- Changing the sound of a clip ----
+
+/** Which recording is heard at a place in the song, and which moment of it, seen through every change. */
+function moment(p: Project, trackId: string, frame: number): { asset: string; at: number } | null {
+  const c = p.tracks.find((t) => t.id === trackId)!.clips.filter((x): x is AudioClip => x.type === 'audio').reverse().find((x) => frame >= x.startFrame && frame < x.startFrame + x.lengthFrames);
+  if (!c) return null;
+  const a = p.assets.find((x) => x.id === c.asset)!, x = c.sourceStartFrame + frame - c.startFrame, o = a.origin;
+  assert.ok(x >= 0 && x <= a.frames, 'a clip never reads past its sound');
+  return o ? { asset: o.asset, at: o.reverse ? o.from + o.length - x * o.speed : o.from + x * o.speed } : { asset: a.id, at: x };
+}
+const treat = (p: Project, id: string, change: Partial<E.Treatment>) => { const r = E.treatRegion(p, id, { ...E.treatmentOf(p, id), ...change }, (n) => `audio/${n}.wav`)!; parseProject(serialiseProject(r.project)); return r; };
+
+test('speed, reverse and pitch change a clip in place, and undoing them by hand gives the first recording back', () => {
+  let p = E.moveRegion(song(), onlyRegion(song()).id, 0); p = song(); const id = onlyRegion(p).id, t = vocal(p).id;
+  p = E.trimRegion(p, id, s(2), s(8)); const first = p.assets.length;
+  let r = treat(p, id, { speed: 1.5 });
+  assert.equal(onlyRegion(r.project).start, s(2)); assert.equal(onlyRegion(r.project).end, s(2) + s(4)); assert.equal(r.renders.length, 1); assert.deepEqual(r.renders[0].asset.origin, { asset: p.assets[1].id, from: s(1), length: s(8), semitones: 0, speed: 1.5, reverse: false, denoise: 0 });
+  for (const q of [0.1, 1, 3.9]) assert.ok(Math.abs(moment(r.project, t, s(2 + q))!.at - s(2 + q * 1.5)) < 3);
+  r = treat(r.project, id, { reverse: true, semitones: 3 });
+  for (const q of [0.1, 1, 3.9]) assert.ok(Math.abs(moment(r.project, t, s(2 + q))!.at - s(8 - q * 1.5)) < 4);
+  assert.equal(r.project.assets.find((a) => a.id === r.renders[0].asset.id)!.origin!.asset, p.assets[1].id, 'always made from the first recording');
+  r = treat(r.project, id, { ...E.UNTREATED });
+  assert.equal(r.renders.length, 0); assert.equal(vocal(r.project).clips[0].type === 'audio' && (vocal(r.project).clips[0] as AudioClip).asset, p.assets[1].id); assert.ok(Math.abs(moment(r.project, t, s(4))!.at - s(4)) < 4);
+  assert.equal(E.unusedSounds(r.project).length, r.project.assets.length - first); assert.equal(E.unusedSounds(r.project, [treat(p, id, { speed: 2 }).project]).length, r.project.assets.length - first);
+});
+test('a clip with takes changes as one: every take keeps its place beside the others', () => {
+  let p = E.addTake(song(), sound('two', 6), s(2), 0); const id = onlyRegion(p).id, t = vocal(p).id;
+  const before = [1, 3, 7, 9].map((q) => moment(p, t, s(q))!);
+  p = treat(p, id, { speed: 0.5 }).project; assert.equal(onlyRegion(p).takes, 2); assert.equal(onlyRegion(p).end, s(20));
+  [1, 3, 7, 9].forEach((q, i) => { const m = moment(p, t, s(q * 2))!; assert.equal(m.asset, before[i].asset); assert.ok(Math.abs(m.at - before[i].at) < 3); });
+  p = treat(p, id, { reverse: true }).project;
+  [1, 3, 7, 9].forEach((q, i) => { const m = moment(p, t, s(20 - q * 2))!; assert.equal(m.asset, before[i].asset); assert.ok(Math.abs(m.at - before[i].at) < 4); });
+});
+test('hundreds of changes, cuts and trims in a row never lose the place in the recording', () => {
+  let seed = 4; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let round = 0; round < 40; round++) {
+    let p = E.addTake(song(), sound('two', 5), s(1 + rnd() * 3), 0); const t = vocal(p).id;
+    for (let i = 0; i < 12; i++) {
+      const list = E.regions(p, p.tracks.find((x) => x.id === t)!), r = list[Math.floor(rnd() * list.length)], what = rnd(), flip = rnd() < 0.3, by = 0.7 + rnd() * 0.7;
+      if (what < 0.25) { p = E.splitRegion(p, r.id, r.start + rnd() * (r.end - r.start))?.project ?? p; continue; }
+      if (what < 0.4) { p = E.trimRegion(p, r.id, r.start + rnd() * 9000 - 4500, r.end + rnd() * 9000 - 4500); continue; }
+      const now = E.treatmentOf(p, r.id), speed = Math.max(0.5, Math.min(2, now.speed * by)), k = speed / now.speed, spots = [0.2, 0.5, 0.8].map((q) => r.start + (r.end - r.start) * q), was = spots.map((q) => moment(p, t, q));
+      const others = list.filter((x) => x.id !== r.id).map((x) => [x.start, x.end]);
+      const alone = list.every((x) => x.id === r.id || x.start > r.start + (r.end - r.start) * 3 || x.end <= r.start);
+      p = treat(p, r.id, { speed, semitones: Math.round(rnd() * 24 - 12), reverse: flip ? !now.reverse : now.reverse, denoise: rnd() < 0.2 ? 0.5 : 0 }).project;
+      assert.deepEqual(E.regions(p, p.tracks.find((x) => x.id === t)!).filter((x) => x.id !== r.id).map((x) => [x.start, x.end]), others);
+      if (alone) spots.forEach((q, n) => { const m = moment(p, t, r.start + ((flip ? r.start + r.end - q : q) - r.start) / k), w = was[n]; if (m && w) { assert.equal(m.asset, w.asset); assert.ok(Math.abs(m.at - w.at) < 700, `${m.at - w.at}`); } });
+    }
+  }
+});
+test('a late voice at the start of the song can be moved earlier', () => {
+  let p = song(); const id = onlyRegion(p).id, t = vocal(p).id; p = E.nudgeRegion(p, id, -2400);
+  assert.equal(onlyRegion(p).start, 0); assert.equal(moment(p, t, 0)!.at, 2400); p = E.nudgeRegion(p, id, 4800); assert.equal(onlyRegion(p).start, 4800); assert.equal(moment(p, t, 4800)!.at, 2400);
+});

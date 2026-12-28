@@ -19,6 +19,7 @@
 #include "million/import_writer.h"
 #include "million/media_file.h"
 #include "million/tempo.h"
+#include "million/treat.h"
 #include "mp3_export.h"
 #include "oboe_device.h"
 
@@ -33,6 +34,8 @@ Engine& engine() {
 }
 std::atomic<float> g_exportProgress{0};
 std::atomic<bool> g_exportCancel{false};
+std::atomic<int> g_treat{0};
+std::atomic<float> g_treatProgress{0};
 bool exportStep(float f) { g_exportProgress = f; return !g_exportCancel.load(); }
 
 std::string text(JNIEnv* env, jstring s) {
@@ -199,6 +202,19 @@ FN(jstring, peaks)(JNIEnv* env, jobject, jstring path, jint framesPerPeak) {
   for (uint8_t v : p) { hex += "0123456789abcdef"[v >> 4]; hex += "0123456789abcdef"[v & 15]; }
   return Json().add("ok", ok).add("error", error).add("peaks", hex).done(env);
 }
+FN(jfloat, peakBetween)(JNIEnv* env, jobject, jstring path, jlong from, jlong length) { return peakBetween(text(env, path), from, length); }
+// Changing a clip. A newer request stops the one before it.
+FN(jstring, treat)(JNIEnv* env, jobject, jstring source, jstring target, jlong from, jlong length, jdouble semitones, jdouble speed, jboolean reverse, jfloat denoise, jboolean voice) {
+  const int mine = ++g_treat;
+  static std::mutex one;
+  std::lock_guard<std::mutex> lock(one);
+  Treatment t; t.semitones = semitones; t.speed = speed; t.reverse = reverse; t.denoise = denoise; t.voice = voice;
+  g_treatProgress = 0;
+  const Treated r = treat(text(env, source), text(env, target), from, length, t, [&](float f) { g_treatProgress = f; return g_treat.load() == mine; });
+  return Json().add("ok", r.ok).add("error", r.error).add("frames", r.frames).done(env);
+}
+FN(jfloat, treatProgress)(JNIEnv*, jobject) { return g_treatProgress.load(); }
+FN(void, treatCancel)(JNIEnv*, jobject) { ++g_treat; }
 FN(jstring, tempo)(JNIEnv* env, jobject, jstring path) {
   const Tempo r = findTempo(text(env, path));
   return Json().add("ok", r.ok).add("error", r.error).add("bpm", r.bpm).add("clarity", r.clarity).add("firstSound", r.firstSound).done(env);
@@ -211,10 +227,10 @@ FN(jstring, encodeAiff)(JNIEnv* env, jobject, jstring wav, jstring target, jint 
   Result r; r.ok = wavToAiff(text(env, wav), text(env, target), bits, r.error);
   return result(env, r);
 }
-FN(jstring, encodeMp3)(JNIEnv* env, jobject, jstring wav, jstring target, jint kbps, jbyteArray title) {
+FN(jstring, encodeMp3)(JNIEnv* env, jobject, jstring wav, jstring target, jint kbps, jbyteArray title, jstring cover) {
   std::string name(size_t(env->GetArrayLength(title)), ' ');
   env->GetByteArrayRegion(title, 0, jsize(name.size()), reinterpret_cast<jbyte*>(&name[0]));
-  const Mp3Result r = encodeMp3(text(env, wav), text(env, target), kbps, name, exportStep);
+  const Mp3Result r = encodeMp3(text(env, wav), text(env, target), kbps, name, text(env, cover), exportStep);
   return Json().add("ok", r.ok).add("error", r.error).add("frames", r.frames).add("bytes", r.bytes).add("encoder", r.encoder).done(env);
 }
 

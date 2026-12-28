@@ -2,11 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Linking, PermissionsAndroid, StatusBar, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { NavContext, type Screen } from './nav';
+import { player, usePlayer } from './player';
+import { Bottom, FullPlayer } from './screens/Bottom';
 import { Create, NewTrack, SongPage, Songs } from './screens/Home';
 import { Export, Guide, Licences, PhoneTest, Settings } from './screens/More';
 import { StudioScreen } from './screens/Studio';
@@ -14,7 +16,10 @@ import { runSelfTest } from './selftest';
 import { clearSession, lastSession, saveSession } from './storage';
 import { studio, useStudio } from './studio';
 import { Logo, OPENING_SIZE } from './ui/Logo';
-import { Txt } from './ui/parts';
+import { Asking } from './ui/Asking';
+import { useKeyboard } from './ui/keyboard';
+import { LayerHost } from './ui/layer';
+import { Tap, Txt } from './ui/parts';
 import { C } from './ui/theme';
 
 export default function App() {
@@ -54,17 +59,28 @@ export default function App() {
   const back = useCallback(() => { if (stack.length < 2) return false; nav.back(); return true; }, [stack.length, nav]);
   useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', back); return () => sub.remove(); }, [back]);
 
-  const top = stack[stack.length - 1];
+  const top = stack[stack.length - 1], home = !!top && ['create', 'songs', 'song', 'settings'].includes(top.name), listening = home || top?.name === 'guide' || top?.name === 'licences';
+  // The engine belongs to the studio while it is open.
+  useEffect(() => { if (top && !listening) void player().close(); }, [top, listening]);
+  // Android draws the keyboard over the app. What it covers is taken off the bottom, unless Android has already made the window smaller.
+  const keys = useKeyboard(), full = useRef(0), [high, setHigh] = useState(0), covered = keys ? Math.max(0, keys - (full.current - high)) : 0;
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={s.screen}>
+      <View style={{ flex: 1, backgroundColor: C.black }} onLayout={(e) => { const h = e.nativeEvent.layout.height; if (!keys || h > full.current) full.current = h; setHigh(h); }}>
+      <SafeAreaView style={[s.screen, covered > 0 && { marginBottom: covered }]}>
         <StatusBar barStyle="light-content" />
         <NavContext.Provider value={nav}>
+          <View style={{ flex: 1 }}>
           {!top ? null : top.name === 'create' ? <Create /> : top.name === 'songs' ? <Songs /> : top.name === 'song' ? <SongPage id={top.id} /> : top.name === 'newTrack' ? <NewTrack /> : top.name === 'studio' ? <StudioScreen />
             : top.name === 'export' ? <Export /> : top.name === 'settings' ? <Settings /> : top.name === 'phoneTest' ? <PhoneTest /> : top.name === 'guide' ? <Guide kind={top.kind} /> : <Licences />}
+          {home && !keys && <Bottom on={top.name} />}
+          {top && <Notice low={top.name === 'studio' ? 128 : home ? 84 : 24} />}
+          </View>
+          {/* These reach under Android's own bars. */}
+          {listening && <FullPlayer />}<LayerHost /><Asking />
         </NavContext.Provider>
-        {top && <Notice />}
       </SafeAreaView>
+      </View>
       {/* Over the whole screen, so the logo stands exactly where Android showed it. */}
       {!top && <View style={s.opening}><Logo />{opening ? <Txt style={s.openingText}>{opening}</Txt> : null}</View>}
     </SafeAreaProvider>
@@ -72,10 +88,10 @@ export default function App() {
 }
 
 /** A short message, and a sign that something is being worked on. */
-function Notice() {
-  const { message, busy } = useStudio();
+function Notice({ low }: { low: number }) {
+  const { message, busy, action, tool } = useStudio(), mini = !!usePlayer().id && low === 84;
   if (!message && !busy) return null;
-  return <View pointerEvents="none" style={s.notice}><View style={s.noticeBox} accessibilityLiveRegion="polite">{busy ? <ActivityIndicator size="small" color={C.brand} /> : null}<Txt style={{ flexShrink: 1, lineHeight: 20 }}>{busy ? `${busy}...` : message}</Txt></View></View>;
+  return <View pointerEvents="box-none" style={[s.notice, { bottom: low + (tool ? 60 : 0) + (mini ? 70 : 0) }]}><View style={s.noticeBox} accessibilityLiveRegion="polite">{busy ? <ActivityIndicator size="small" color={C.brand} /> : null}<Txt style={{ flexShrink: 1, lineHeight: 20 }}>{busy ? `${busy}...` : message}</Txt>{action && !busy ? <Tap label={action.label} onPress={() => { studio().hush(); action.run(); }} style={s.noticeAction}><Txt style={{ color: C.brand, fontWeight: '700' }}>{action.label}</Txt></Tap> : null}</View></View>;
 }
 
 // Lets the automatic build test start without a finger on the screen.
@@ -87,5 +103,5 @@ async function automaticTest(): Promise<void> {
 
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.black }, opening: { ...StyleSheet.absoluteFill, backgroundColor: C.black, alignItems: 'center', justifyContent: 'center' }, openingText: { position: 'absolute', left: 20, right: 20, top: '50%', marginTop: OPENING_SIZE / 2 + 30, textAlign: 'center', fontSize: 17, fontWeight: '600' },
-  notice: { position: 'absolute', left: 16, right: 16, bottom: 132, alignItems: 'center' }, noticeBox: { maxWidth: 420, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 11, backgroundColor: 'rgba(34,37,34,0.97)', borderWidth: 1, borderColor: C.glassLine },
+  notice: { position: 'absolute', left: 16, right: 16, alignItems: 'center' }, noticeAction: { minHeight: 36, marginVertical: -8, marginRight: -8, paddingHorizontal: 12, justifyContent: 'center' }, noticeBox: { maxWidth: 420, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 11, backgroundColor: '#2A2E2A', elevation: 14 },
 });

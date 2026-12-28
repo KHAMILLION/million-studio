@@ -1,4 +1,4 @@
-# Million Studio project format, version 0.3.0
+# Million Studio project format, version 0.4.0
 
 This document may be used by anyone, for any program, under CC BY 4.0. The reference implementation is `app/src/format.ts`.
 
@@ -25,7 +25,8 @@ A project is a folder. For sharing it will be packed as a zip file ending in `.m
 | `tempoMap` | List of `{ tick, bpm }`. The first is at tick 0 |
 | `timeSignatures` | List of `{ tick, numerator, denominator }` |
 | `master` | `{ gainDb, effects, automation }` for the whole song |
-| `assets` | Audio files: `{ id, file, kind, name, channels, frames, sampleRate }`. `kind` is `import` or `recording` |
+| `assets` | Audio files: `{ id, file, kind, name, channels, frames, sampleRate }`. `kind` is `import` or `recording`. `bpm`, its own tempo, may be there. `origin` says how a sound was made from another one: `{ asset, from, length, semitones, speed, reverse, denoise }`, always from a first recording, never from another made sound |
+| `cover` | May be left out. A square JPEG inside the project folder. It belongs to the song, so every version shows it |
 | `tracks` | See below |
 | `lyrics` | List of `{ id, kind, name, text }`, in song order |
 | `settings` | Song settings. `loop` is `{ on, start, end }` in frames: the part that repeats while playing. Settings of one phone do not belong here |
@@ -92,3 +93,4 @@ Sound is placed in frames and notes in ticks. A vocal must stay exactly where it
 | 0.1.0 | Draft in the planning document. Upgraded automatically |
 | 0.2.0 | MIDI, automation, master, settings, ids everywhere, frames for audio positions |
 | 0.3.0 | Take groups, lyrics and track roles |
+| 0.4.0 | Covers, the tempo of a sound, and how a changed sound was made |

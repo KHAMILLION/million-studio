@@ -45,10 +45,14 @@ internal object Native {
   external fun inspectWav(path: String): String
 
   external fun peaks(path: String, framesPerPeak: Int): String
+  external fun peakBetween(path: String, from: Long, length: Long): Float
+  external fun treat(source: String, target: String, from: Long, length: Long, semitones: Double, speed: Double, reverse: Boolean, denoise: Float, voice: Boolean): String
+  external fun treatProgress(): Float
+  external fun treatCancel()
   external fun loudness(path: String): String
   external fun tempo(path: String): String
   external fun encodeAiff(wav: String, target: String, bits: Int): String
-  external fun encodeMp3(wav: String, target: String, kbps: Int, title: ByteArray): String
+  external fun encodeMp3(wav: String, target: String, kbps: Int, title: ByteArray, cover: String): String
 
   external fun importFile(source: String, destination: String): String
   external fun alignAudio(a: String, b: String): String

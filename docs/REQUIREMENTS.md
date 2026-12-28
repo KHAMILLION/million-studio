@@ -26,6 +26,15 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 20 | A new song is named first, and takes its tempo from the first imported file | `tempo.cpp` and its tests |
 | 21 | Settings use names from professional audio software, with radio buttons where one of several is chosen | Review |
 
+| 22 | Finished songs play in their own player: small above the menu, full screen with a tap or a swipe up | `app/src/player.ts`, `screens/Bottom.tsx` |
+| 23 | Every version opens with a tap, and can be played, exported and renamed. A cover belongs to the song and all its versions | `storage.test.ts`, the gesture checks |
+| 24 | The menu outside the studio is a floating pill | `screens/Bottom.tsx` |
+| 25 | A new lyric section is ready to type on at once, and each kind has its own shade of green | `ui/theme.ts`, the gesture checks |
+| 26 | The mixer is flat, without outlines, with thin lines | Compared with the owner's screenshot |
+| 27 | Clip options hang on their button. What can be turned gets a slider where the record button is | `screens/ClipTool.tsx`, engine tests |
+| 28 | Moving through the song flows freely. With snap on, only a big swipe rests on a bar, and only close-up work rests on a fine line. With snap off, never | `app/src/scroll.ts` and its tests |
+| 29 | The studio fills the whole screen. Android's bars come back with a swipe from the edge, and outside the studio | `setFullScreen`, the virtual phone |
+
 Also standing: the first release works offline and has no accounts; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 
 Pitch correction on vocals is part of the first release. It must be real sound processing, tested by measuring the pitch before and after.

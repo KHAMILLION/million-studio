@@ -7,7 +7,7 @@
 // nothing about React Native, Android or the audio engine.
 
 export const FORMAT = 'million-studio-project';
-export const FORMAT_VERSION = '0.3.0';
+export const FORMAT_VERSION = '0.4.0';
 export const SAMPLE_RATE = 48000;
 export const TICKS_PER_BEAT = 960;
 
@@ -76,6 +76,12 @@ export interface Track {
   clips: (AudioClip | MidiClip)[];
   takeGroups: TakeGroup[];
 }
+/**
+ * How a sound was made from another one: `length` frames from `from`, with the
+ * pitch, speed, direction and noise changed. The first recording is kept, so a
+ * change can always be changed again without losing quality.
+ */
+export interface Origin { asset: string; from: number; length: number; semitones: number; speed: number; reverse: boolean; denoise: number }
 export interface Asset {
   id: string;
   file: string; // inside the project folder, always with "/"
@@ -84,12 +90,15 @@ export interface Asset {
   channels: number;
   frames: number;
   sampleRate: number;
+  bpm?: number; // its own tempo, when one was found
+  origin?: Origin;
 }
 export interface Project {
   format: typeof FORMAT;
   formatVersion: string;
   id: string;
   title: string;
+  cover?: string; // a square JPEG inside the project folder
   createdAt: string;
   modifiedAt: string;
   sampleRate: number;
@@ -178,6 +187,8 @@ const MIGRATIONS: { from: string; to: string; run: (p: Json) => void }[] = [
       }
     },
   },
+  // 0.4 adds covers, the tempo of a sound and how a changed sound was made. All of them may be left out.
+  { from: '0.3.0', to: '0.4.0', run() {} },
 ];
 
 export function tickToFrame(tick: number, tempo: { tick: number; bpm: number }[], ticksPerBeat = TICKS_PER_BEAT, rate = SAMPLE_RATE): number {
@@ -249,13 +260,21 @@ function validate(p: Json): void {
   num(p.master.gainDb, 'master volume', -200, 24);
   effects(p.master.effects, 'master');
   lanes(p.master.automation, 'master');
+  // A shared project must never reach outside its own folder.
+  const inside = (v: unknown, what: string) => { if (typeof v !== 'string' || !v || /^[/\\]|^[a-z]+:|\\|(^|\/)\.\.?(\/|$)|\0/i.test(v)) bad(what); };
+  if (p.cover !== undefined) inside(p.cover, 'cover');
   const assets = new Map<string, Json>(), assetIds = new Set<string>();
   for (const a of list(p.assets, 'assets')) {
     unique(assetIds, a.id, 'asset id');
-    // A shared project must never reach outside its own folder.
-    if (typeof a.file !== 'string' || !a.file || /^[/\\]|^[a-z]+:|\\|(^|\/)\.\.?(\/|$)|\0/i.test(a.file)) bad('asset file');
+    inside(a.file, 'asset file');
+    if (a.bpm !== undefined) num(a.bpm, 'asset tempo', 1, 1000);
     int(a.frames, 'asset length'); int(a.channels, 'asset channels', 1);
     assets.set(a.id, a);
+  }
+  for (const a of assets.values()) if (a.origin !== undefined) {
+    const o = a.origin ?? bad('asset origin');
+    if (!assets.has(o.asset) || assets.get(o.asset)!.origin || typeof o.reverse !== 'boolean') bad('asset origin');
+    int(o.from, 'origin start'); int(o.length, 'origin length', 1); num(o.semitones, 'transpose', -24, 24); num(o.speed, 'speed', 0.25, 4); num(o.denoise, 'denoise', 0, 1);
   }
   for (const l of list(p.lyrics, 'lyrics')) if (typeof l.id !== 'string' || typeof l.kind !== 'string' || typeof l.name !== 'string' || typeof l.text !== 'string') bad('lyrics');
   const trackIds = new Set<string>(), clipIds = new Set<string>();

@@ -21,6 +21,9 @@ struct Loudness {
 };
 Loudness measureLoudness(const std::string& path);
 
+// The highest sample in a part of a file, 0 to 1 (or above). -1 when it cannot be read.
+float peakBetween(const std::string& path, int64_t from, int64_t length);
+
 // Writes a WAV again as AIFF, 16 or 24 bit, sample for sample.
 bool wavToAiff(const std::string& wav, const std::string& target, int bits, std::string& error);
 

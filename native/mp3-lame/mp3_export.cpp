@@ -16,7 +16,7 @@
 
 namespace million {
 
-Mp3Result encodeMp3(const std::string& wav, const std::string& target, int kbps, const std::string& title,
+Mp3Result encodeMp3(const std::string& wav, const std::string& target, int kbps, const std::string& title, const std::string& cover,
                     const std::function<bool(float)>& progress) {
   Mp3Result r;
   WavReader in;
@@ -43,7 +43,15 @@ Mp3Result encodeMp3(const std::string& wav, const std::string& target, int kbps,
   auto put = [&](const unsigned char* data, int bytes) {
     if (bytes < 0 || std::fwrite(data, 1, size_t(bytes), out) != size_t(bytes)) ok = false;
   };
-  // Song name as ID3v2.3 in UTF-16, so every language works.
+  // Song name and cover as ID3v2.3. Text in UTF-16, so every language works.
+  std::vector<unsigned char> tag;
+  auto frame = [&](const char* id, const std::vector<unsigned char>& data) {
+    const uint32_t n = uint32_t(data.size());
+    tag.insert(tag.end(), id, id + 4);
+    for (int s = 24; s >= 0; s -= 8) tag.push_back((unsigned char)(n >> s & 255));
+    tag.insert(tag.end(), {0, 0});
+    tag.insert(tag.end(), data.begin(), data.end());
+  };
   if (!title.empty()) {
     std::vector<unsigned char> text{1, 0xFF, 0xFE};
     for (size_t i = 0; i < title.size();) {
@@ -55,12 +63,24 @@ Mp3Result encodeMp3(const std::string& wav, const std::string& target, int kbps,
       auto unit = [&](uint32_t u) { text.push_back((unsigned char)(u & 0xFF)); text.push_back((unsigned char)(u >> 8 & 0xFF)); };
       if (cp >= 0x10000) { cp -= 0x10000; unit(0xD800 + (cp >> 10)); unit(0xDC00 + (cp & 0x3FF)); } else unit(cp);
     }
-    const uint32_t n = uint32_t(text.size()), all = n + 10;
-    const unsigned char head[20] = {'I', 'D', '3', 3, 0, 0, (unsigned char)(all >> 21 & 127), (unsigned char)(all >> 14 & 127), (unsigned char)(all >> 7 & 127), (unsigned char)(all & 127),
-      'T', 'I', 'T', '2', (unsigned char)(n >> 24), (unsigned char)(n >> 16), (unsigned char)(n >> 8), (unsigned char)n, 0, 0};
-    put(head, 20);
-    put(text.data(), int(n));
-    tagAt = 20 + long(n);
+    frame("TIT2", text);
+  }
+  if (std::FILE* f = cover.empty() ? nullptr : std::fopen(cover.c_str(), "rb")) {
+    std::vector<unsigned char> pic{0};  // plain text, "image/jpeg", front cover, no description
+    for (const char* c = "image/jpeg"; *c; ++c) pic.push_back((unsigned char)*c);
+    pic.insert(pic.end(), {0, 3, 0});
+    const size_t before = pic.size();
+    unsigned char b[8192];
+    for (size_t n; pic.size() < 8u << 20 && (n = std::fread(b, 1, sizeof b, f)) > 0;) pic.insert(pic.end(), b, b + n);
+    std::fclose(f);
+    if (pic.size() > before) frame("APIC", pic);
+  }
+  if (!tag.empty()) {
+    const size_t n = tag.size();
+    const unsigned char head[10] = {'I', 'D', '3', 3, 0, 0, (unsigned char)(n >> 21 & 127), (unsigned char)(n >> 14 & 127), (unsigned char)(n >> 7 & 127), (unsigned char)(n & 127)};
+    put(head, 10);
+    put(tag.data(), int(n));
+    tagAt = 10 + long(n);
   }
 
   constexpr int kBlock = 4608;
