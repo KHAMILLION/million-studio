@@ -79,6 +79,8 @@ export const engine = {
   peaks: async (wav: string, framesPerPeak: number): Promise<string> => (await read<Reply & { peaks: string }>(native.peaks(wav, framesPerPeak))).peaks,
   alignAudio: (a: string, b: string) => read<Alignment>(native.alignAudio(a, b)),
   exportProgress: (): number => native.exportProgress(),
+  /** Before each step of an export, so progress starts at nothing again. */
+  exportBegin: (): void => native.exportBegin(),
   exportCancel: (): void => native.exportCancel(),
   writeTextSafely: (uri: string, text: string): Promise<void> => native.writeTextSafely(uri, text),
   saveToMusic: (uri: string, name: string): Promise<string> => native.saveToMusic(uri, name),

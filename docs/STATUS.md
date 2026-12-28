@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 28 December 2026, version 0.2.0.
+Last updated: 28 December 2026, version 0.2.1.
 
 A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
 
@@ -11,7 +11,7 @@ A virtual phone proves that the code runs. It does not prove real microphone, sp
 | 28 December 2026 | Infinix X6728B, the owner's | test-3 (0.1.0) | Installing, opening, importing an M4A file | Works, seen in a screenshot |
 | 28 December 2026 | Infinix X6728B, the owner's | test-3 (0.1.0) | Recording | Works, reported by the owner. No measurements yet |
 
-Everything new in 0.2.0 has not been on a real phone yet.
+Everything new since 0.2.0 has not been on a real phone yet.
 
 ## 2. Implemented, and tested on a computer only
 
@@ -28,6 +28,7 @@ Everything new in 0.2.0 has not been on a real phone yet.
 | MP3 and WAV import | Five real kinds of MP3 match the original sound |
 | Takes in groups, picking takes by part, split, trim, copy, move, fades | Editing tests, and 10,000 random edits that always leave a song that can be saved |
 | Project format 0.3, with an upgrade from 0.2 and 0.1 | Format tests |
+| Export progress across all files and steps, and cancelling | Engine tests, and the computer preview |
 | Last session, deleted songs, earlier versions | Storage tests |
 | The screens and gestures | A computer preview with a pretend engine: hold and drag, snap, trim, mixer order, undo, and being killed during a recording and while writing |
 
@@ -39,7 +40,7 @@ See the newest release for the result of its own run. The self test covers impor
 
 | Feature | What is missing |
 | --- | --- |
-| Everything in 0.2.0 on a real phone | Not tested |
+| Everything since 0.2.0 on a real phone | Not tested |
 | M4A export | Adds about 43 ms of silence at the start, which the AAC format normally causes. WAV, AIFF and MP3 have none |
 | Files picked while Android closes the app | The song comes back, but the file has to be picked again |
 | Recording with the screen off or the app in the background | The take is finished and kept, because Android silences the microphone |

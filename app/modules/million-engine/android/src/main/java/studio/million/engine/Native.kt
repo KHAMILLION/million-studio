@@ -33,6 +33,8 @@ internal object Native {
   external fun measureDelay(): String
   external fun exportProgress(): Float
   external fun exportCancel()
+  external fun exportBegin()
+  external fun exportStep(share: Float): Boolean
   external fun exportWav(song: Long, path: String, bits: Int): String
 
   external fun importOpen(path: String, rate: Int, channels: Int): Long

@@ -32,6 +32,7 @@ Engine& engine() {
 }
 std::atomic<float> g_exportProgress{0};
 std::atomic<bool> g_exportCancel{false};
+bool exportStep(float f) { g_exportProgress = f; return !g_exportCancel.load(); }
 
 std::string text(JNIEnv* env, jstring s) {
   if (!s) return {};
@@ -146,14 +147,14 @@ FN(jstring, measureDelay)(JNIEnv* env, jobject) {
 }
 
 FN(jfloat, exportProgress)(JNIEnv*, jobject) { return g_exportProgress.load(); }
+// Called before each step of an export: mixing, then encoding.
+FN(void, exportBegin)(JNIEnv*, jobject) { g_exportProgress = 0; g_exportCancel = false; }
+FN(jboolean, exportStep)(JNIEnv*, jobject, jfloat share) { return exportStep(share); }
 FN(void, exportCancel)(JNIEnv*, jobject) { g_exportCancel.store(true); }
 FN(jstring, exportWav)(JNIEnv* env, jobject, jlong p, jstring path, jint bits) {
   static std::mutex one;
   std::lock_guard<std::mutex> lock(one);
-  g_exportProgress = 0; g_exportCancel = false;
-  const ExportResult r = Engine::exportWav(*song(p), text(env, path), bits, [](float f) {
-    g_exportProgress = f; return !g_exportCancel.load();
-  });
+  const ExportResult r = Engine::exportWav(*song(p), text(env, path), bits, exportStep);
   return Json().add("ok", r.ok).add("error", r.error).add("frames", r.frames)
       .add("clippedSamples", r.clippedSamples).add("peak", double(r.peak)).done(env);
 }
@@ -206,7 +207,7 @@ FN(jstring, encodeAiff)(JNIEnv* env, jobject, jstring wav, jstring target, jint 
 FN(jstring, encodeMp3)(JNIEnv* env, jobject, jstring wav, jstring target, jint kbps, jbyteArray title) {
   std::string name(size_t(env->GetArrayLength(title)), ' ');
   env->GetByteArrayRegion(title, 0, jsize(name.size()), reinterpret_cast<jbyte*>(&name[0]));
-  const Mp3Result r = encodeMp3(text(env, wav), text(env, target), kbps, name);
+  const Mp3Result r = encodeMp3(text(env, wav), text(env, target), kbps, name, exportStep);
   return Json().add("ok", r.ok).add("error", r.error).add("frames", r.frames).add("bytes", r.bytes).add("encoder", r.encoder).done(env);
 }
 

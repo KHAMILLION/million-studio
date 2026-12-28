@@ -43,6 +43,7 @@ class MillionEngineModule : Module() {
     Function("setClick") { volume: Float -> Native.setClick(volume) }
     Function("setTrackMute") { track: Int, on: Boolean -> Native.setTrackMute(track, on) }
     Function("exportProgress") { Native.exportProgress() }
+    Function("exportBegin") { Native.exportBegin() }
     Function("exportCancel") { Native.exportCancel() }
 
     // Anything that opens a device or touches storage runs off the UI thread.

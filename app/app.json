@@ -3,14 +3,14 @@
     "name": "Million Studio Test",
     "slug": "million-studio-poc",
     "scheme": "millionstudio-poc",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "platforms": ["android"],
     "icon": "./assets/icon.png",
     "android": {
       "package": "studio.million.poc",
-      "versionCode": 2,
+      "versionCode": 3,
       "allowBackup": true,
       "adaptiveIcon": { "foregroundImage": "./assets/icon-foreground.png", "backgroundColor": "#000000" },
       "permissions": ["android.permission.RECORD_AUDIO", "android.permission.MODIFY_AUDIO_SETTINGS"],
@@ -24,6 +24,6 @@
         "android.permission.VIBRATE"
       ]
     },
-    "plugins": ["./plugins/slim-build.js", ["expo-build-properties", { "android": { "minSdkVersion": 27, "buildArchs": ["arm64-v8a", "armeabi-v7a"] } }]]
+    "plugins": ["./plugins/slim-build.js", ["expo-splash-screen", { "image": "./assets/splash-logo.png", "imageWidth": 160, "backgroundColor": "#000000", "dark": { "image": "./assets/splash-logo.png", "backgroundColor": "#000000" } }], ["expo-build-properties", { "android": { "minSdkVersion": 27, "buildArchs": ["arm64-v8a", "armeabi-v7a"] } }]]
   }
 }

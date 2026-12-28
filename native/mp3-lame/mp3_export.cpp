@@ -16,7 +16,8 @@
 
 namespace million {
 
-Mp3Result encodeMp3(const std::string& wav, const std::string& target, int kbps, const std::string& title) {
+Mp3Result encodeMp3(const std::string& wav, const std::string& target, int kbps, const std::string& title,
+                    const std::function<bool(float)>& progress) {
   Mp3Result r;
   WavReader in;
   if (!in.open(wav, r.error)) return r;
@@ -73,6 +74,7 @@ Mp3Result encodeMp3(const std::string& wav, const std::string& target, int kbps,
                             : lame_encode_buffer_ieee_float(gf.get(), pcm.data(), pcm.data(), int(got), mp3.data(), int(mp3.size())));
     at += got;
     r.frames = at;
+    if (progress && !progress(float(double(at) / double(in.frames())))) { r.error = "Export cancelled"; ok = false; }
   }
   if (ok) put(mp3.data(), lame_encode_flush(gf.get(), mp3.data(), int(mp3.size())));
   if (ok) {

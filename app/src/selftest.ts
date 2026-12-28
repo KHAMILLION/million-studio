@@ -53,6 +53,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
   const describe = (s: Status) => `${s.missedFrames} missed frames, ${s.xruns} system dropouts, load ${percent(s.load95)}, ${s.api}, burst ${s.burst}, buffer ${s.buffer}`;
 
   await engine.setLevel(level);
+  engine.exportBegin(); // forgets an export that was cancelled earlier
 
   const bring = async (module: number) => {
     const [file] = await BundledFile.loadAsync(module);
@@ -183,7 +184,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   deleteProject(project.id);
   return {
-    app: '0.2.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: '0.2.1', when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }

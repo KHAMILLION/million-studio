@@ -62,14 +62,14 @@ def shot(name):
         f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
 
 
-def tap(label):
+def tap(label, wait=2, last=False):
     """Presses a button by the name a screen reader would say."""
     adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
-    for node in ET.fromstring(adb("shell", "cat", "/sdcard/ui.xml")).iter("node"):
+    for node in ET.fromstring(adb("shell", "cat", "/sdcard/ui.xml")).iter("node") if not last else reversed(list(ET.fromstring(adb("shell", "cat", "/sdcard/ui.xml")).iter("node"))):
         if label in (node.get("content-desc"), node.get("text")):
             x0, y0, x1, y1 = map(int, re.findall(r"\d+", node.get("bounds")))
             adb("shell", "input", "tap", str((x0 + x1) // 2), str((y0 + y1) // 2))
-            time.sleep(2)
+            time.sleep(wait)
             return True
     print(f"      no button named {label!r}")
     return False
@@ -85,6 +85,7 @@ def killed_while_recording():
     adb("shell", "am", "force-stop", PACKAGE)
     adb("logcat", "-c", check=False)
     adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1", check=False)
+    shot("0-opening")
     for _ in range(15):
         time.sleep(2)
         log = adb("logcat", "-d", "-v", "raw", check=False)
@@ -100,8 +101,11 @@ def killed_while_recording():
 
 def screenshots():
     """Pictures of the real screens, and a check that the buttons can be found."""
-    for name, label in (("3-effects", "Effects"), ("4-tracks", "Close panel"), ("5-mixer", "Mixer"), ("6-lyrics", "Lyrics"), ("7-settings", "Settings"), ("8-export", "Export"), ("9-back", "Back"), ("10-song", "Leave the studio"), ("11-create", "Create")):
-        if tap(label): shot(name)
+    for name, label in (("3-effects", "Effects"), ("4-tracks", "Close panel"), ("5-mixer", "Mixer"), ("6-lyrics", "Lyrics"), ("7-settings", "Settings"), ("8-export", "Export"), ("8-exporting", "MP3, 320 kbps"), ("9-back", "Back"), ("10-song", "Leave the studio"), ("11-create", "Create")):
+        if name == "8-exporting":
+            if tap(label) and tap("Export", 0.4, last=True): shot(name)
+            time.sleep(4)
+        elif tap(label): shot(name)
 
 
 if __name__ == "__main__":

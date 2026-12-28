@@ -46,6 +46,16 @@ TEST(bad, "MP3: problems are reported and leave no broken file") {
   std::FILE* f = std::fopen(tmp("n.mp3.part").c_str(), "rb"); CHECK(!f);
 }
 
+TEST(progress, "MP3: progress rises to the end, and cancelling leaves nothing behind") {
+  saveWav(tmp("p.wav"), tune(5, 2), 2, 16);
+  float last = 0; int steps = 0;
+  CHECK(encodeMp3(tmp("p.wav"), tmp("p.mp3"), 320, "", [&](float f) { CHECK(f > last); last = f; ++steps; return true; }).ok);
+  CHECK(last == 1.0f); CHECK(steps > 20);
+  const Mp3Result r = encodeMp3(tmp("p.wav"), tmp("stop.mp3"), 320, "", [](float f) { return f < 0.5f; });
+  CHECK(!r.ok); CHECK(r.error == "Export cancelled");
+  for (auto n : {"stop.mp3", "stop.mp3.part"}) { std::FILE* f = std::fopen(tmp(n).c_str(), "rb"); CHECK(!f); }
+}
+
 int main() {
   int bad = 0;
   for (auto& t : tests()) { const int before = failures(); std::cout << "  " << t.name << std::endl; t.body(); if (failures() != before) ++bad; }

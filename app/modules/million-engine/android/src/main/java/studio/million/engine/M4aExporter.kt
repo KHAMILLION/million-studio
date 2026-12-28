@@ -33,6 +33,7 @@ internal object M4aExporter {
     var finished = false
     try {
       val channels = Native.wavChannels(wav)
+      val total = maxOf(1L, JSONObject(Native.inspectWav(wavPath)).getLong("frames"))
       val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, channels).apply {
         setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
         setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
@@ -71,6 +72,7 @@ internal object M4aExporter {
               input.put(pcm)
               encoder.queueInputBuffer(slot, 0, bytes, time, 0)
               frame += got
+              if (!Native.exportStep((frame.toDouble() / total).toFloat())) throw IOException("Export cancelled")
             }
           }
         }

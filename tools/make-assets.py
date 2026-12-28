@@ -2,7 +2,7 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
-"""Creates the app's own test sounds and icons from nothing but arithmetic,
+"""Creates the app's own test sounds from nothing but arithmetic,
 so there is no doubt about who owns them. ffmpeg is used here only, to make
 MP3, M4A and MP4 test files. It is not part of the app."""
 import math, os, random, struct, subprocess, sys, tempfile, wave, zlib
@@ -80,49 +80,7 @@ def decoder_samples():
     open(out("cut-off.mp3"), "wb").write(body[: len(body) // 2 + 13])
 
 
-def png(path, size, pixel):
-    rows = bytearray()
-    for y in range(size):
-        rows.append(0)
-        for x in range(size):
-            rows += bytes(pixel(x, y))
-    def chunk(t, d):
-        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
-    with open(path, "wb") as f:
-        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(rows), 9)) + chunk(b"IEND", b""))
-
-
-def icons():
-    size = 512
-    # Five level bars that rise and fall: one take, seen as a meter.
-    heights, colours = [0.18, 0.34, 0.5, 0.3, 0.14], [(92, 194, 165), (92, 194, 165), (240, 178, 60), (92, 194, 165), (92, 194, 165)]
-    width, gap = 0.062, 0.034
-    left = 0.5 - (5 * width + 4 * gap) / 2
-
-    def cover(x, y):
-        for i, h in enumerate(heights):
-            cx, r = (left + i * (width + gap) + width / 2) * size, width / 2 * size
-            half = h * size / 2 - r
-            dy = max(0, abs(y + 0.5 - size / 2) - half)
-            d = math.hypot(x + 0.5 - cx, dy) - r
-            if d < 0.5:
-                return min(1, 0.5 - d), colours[i]
-        return 0, (0, 0, 0)
-
-    def on_dark(x, y):
-        a, c = cover(x, y)
-        return (*(int(b + a * (v - b)) for v, b in zip(c, (16, 20, 21))), 255)
-
-    def clear(x, y):
-        a, c = cover(x, y)
-        return (*c, int(a * 255))
-
-    png(os.path.join(OUT, "icon.png"), size, on_dark)
-    png(os.path.join(OUT, "icon-foreground.png"), size, clear)
-
-
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    icons()
     beat()
     decoder_samples()

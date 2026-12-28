@@ -13,11 +13,13 @@ import { StudioScreen } from './screens/Studio';
 import { runSelfTest } from './selftest';
 import { clearSession, lastSession, saveSession } from './storage';
 import { studio, useStudio } from './studio';
+import { Logo, OPENING_SIZE } from './ui/Logo';
 import { Txt } from './ui/parts';
 import { C } from './ui/theme';
 
 export default function App() {
   const [stack, setStack] = useState<Screen[]>([]), [opening, setOpening] = useState('');
+  const [shownAt] = useState(() => Date.now());
   const nav = useMemo(() => ({
     go: (s: Screen) => setStack((x) => [...x, s]), back: () => setStack((x) => (x.length > 1 ? x.slice(0, -1) : x)), start: (...s: Screen[]) => setStack(s),
   }), []);
@@ -29,6 +31,8 @@ export default function App() {
       const url = await Linking.getInitialURL().catch(() => null), [scheme, order] = (url ?? '').split('://');
       const st = studio();
       await st.loadSettings();
+      // Long enough to be seen, short enough not to be in the way.
+      const logoSeen = () => new Promise((r) => setTimeout(r, Math.max(0, 900 - (Date.now() - shownAt))));
       if (scheme === 'millionstudio-poc' && order === 'selftest') { nav.start({ name: 'create' }); return void automaticTest(); }
       if (scheme === 'millionstudio-poc' && order === 'record') { await st.newSong(); nav.start({ name: 'studio' }); await st.record(); return; }
       const last = await lastSession();
@@ -36,16 +40,16 @@ export default function App() {
       if (last && (last.tries ?? 0) < 2) {
         await saveSession({ ...last, tries: (last.tries ?? 0) + 1 });
         setOpening('Loading your last session');
-        const [ok] = await Promise.all([st.resume(last), new Promise((r) => setTimeout(r, 600))]);
-        setOpening('');
+        const [ok] = await Promise.all([st.resume(last), new Promise((r) => setTimeout(r, 1200))]);
         // Read by the automatic test that kills the app during a recording.
         console.log(`MILLION_SESSION ${JSON.stringify({ ok, song: st.view.project.id === last.projectId, takes: st.view.project.assets.length, frames: st.view.project.assets.map((a) => a.frames), message: st.view.message })}`);
         if (ok) { nav.start({ name: 'songs' }, { name: 'song', id: last.projectId }, { name: 'studio' }); return; }
       }
       clearSession();
+      await logoSeen();
       nav.start({ name: 'create' });
     })();
-  }, [nav]);
+  }, [nav, shownAt]);
 
   const back = useCallback(() => { if (stack.length < 2) return false; nav.back(); return true; }, [stack.length, nav]);
   useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', back); return () => sub.remove(); }, [back]);
@@ -56,12 +60,13 @@ export default function App() {
       <SafeAreaView style={s.screen}>
         <StatusBar barStyle="light-content" />
         <NavContext.Provider value={nav}>
-          {opening ? <View style={s.opening}><ActivityIndicator size="large" color={C.brand} /><Txt style={s.openingText}>{opening}</Txt></View>
-            : !top ? null : top.name === 'create' ? <Create /> : top.name === 'songs' ? <Songs /> : top.name === 'song' ? <SongPage id={top.id} /> : top.name === 'newTrack' ? <NewTrack /> : top.name === 'studio' ? <StudioScreen />
+          {!top ? null : top.name === 'create' ? <Create /> : top.name === 'songs' ? <Songs /> : top.name === 'song' ? <SongPage id={top.id} /> : top.name === 'newTrack' ? <NewTrack /> : top.name === 'studio' ? <StudioScreen />
             : top.name === 'export' ? <Export /> : top.name === 'settings' ? <Settings /> : top.name === 'phoneTest' ? <PhoneTest /> : top.name === 'guide' ? <Guide kind={top.kind} /> : <Licences />}
         </NavContext.Provider>
-        <Notice />
+        {top && <Notice />}
       </SafeAreaView>
+      {/* Over the whole screen, so the logo stands exactly where Android showed it. */}
+      {!top && <View style={s.opening}><Logo />{opening ? <Txt style={s.openingText}>{opening}</Txt> : null}</View>}
     </SafeAreaProvider>
   );
 }
@@ -81,6 +86,6 @@ async function automaticTest(): Promise<void> {
 }
 
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: C.black }, opening: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18 }, openingText: { fontSize: 17, fontWeight: '600' },
+  screen: { flex: 1, backgroundColor: C.black }, opening: { ...StyleSheet.absoluteFill, backgroundColor: C.black, alignItems: 'center', justifyContent: 'center' }, openingText: { position: 'absolute', left: 20, right: 20, top: '50%', marginTop: OPENING_SIZE / 2 + 30, textAlign: 'center', fontSize: 17, fontWeight: '600' },
   notice: { position: 'absolute', left: 16, right: 16, bottom: 132, alignItems: 'center' }, noticeBox: { maxWidth: 420, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 11, backgroundColor: 'rgba(34,37,34,0.97)', borderWidth: 1, borderColor: C.glassLine },
 });

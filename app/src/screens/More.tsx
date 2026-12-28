@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import * as Sharing from 'expo-sharing';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, ScrollView, Share, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
 import { onlyTracks, songLength } from '../edit';
@@ -18,6 +18,7 @@ import { studio, useStudio } from '../studio';
 import { Icon } from '../ui/icons';
 import { Button, Card, Heading, Line, Round, Row, Tap, Toggle, Txt, u } from '../ui/parts';
 import { C } from '../ui/theme';
+import { Working } from '../ui/Working';
 import { TabBar } from './Home';
 import { askDelay } from './Studio';
 
@@ -49,28 +50,38 @@ export function Export() {
   const v = useStudio(), st = studio(), p = v.project, parts = partsOf(p), [on, setOn] = useState<Record<string, boolean>>({ full: true }), [format, setFormat] = useState<ExportType>('wav'), [made, setMade] = useState<Made[]>([]), [step, setStep] = useState(''), [share, setShare] = useState(0), [check, setCheck] = useState<Loudness | null>(null), [placed, setPlaced] = useState('');
   const list = useRef<ScrollViewInstance>(null);
   const files = parts.filter((x) => on[x.key]).flatMap((x) => x.files), minutes = songLength(p) / 48000 / 60, about = FORMATS.find((f) => f.type === format)!, size = Math.max(1, Math.round(minutes * about.mbPerMinute * files.length));
-  useEffect(() => { if (!step) return; const t = setInterval(() => setShare(engine.exportProgress()), 250); return () => clearInterval(t); }, [step]);
-  const mix = async (song: Project, uri: string) => engine.exportWav(toEngineSong(song, assetUri(p)).song, uri, 24);
-  const listen = () => st.run('Listening', async () => { setStep('Checking the loudness'); const t = exportFile(p, 'wav', 'check'); try { await mix(p, t.uri); setCheck(await engine.loudness(t.uri)); } finally { deleteFile(t.uri); setStep(''); } });
-  const go = () => st.run('Exporting', async () => {
+  // One export is a row of steps (mixing, then encoding, for each file). The bar shows all of them together.
+  const work = useRef({ step: 0, steps: 1, stopped: false });
+  useEffect(() => { if (!step) return; const t = setInterval(() => { const w = work.current; setShare((old) => Math.max(old, Math.min(1, (w.step + engine.exportProgress()) / w.steps))); }, 200); return () => clearInterval(t); }, [step]);
+  const cancel = useCallback(() => { work.current.stopped = true; engine.exportCancel(); }, []);
+  const next = () => { if (work.current.stopped) throw new Error('Export cancelled'); work.current.step++; engine.exportBegin(); };
+  const mix = async (song: Project, uri: string) => { next(); return engine.exportWav(toEngineSong(song, assetUri(p)).song, uri, 24); };
+  /** Shows the export screen while `job` runs. Cancelling is not an error. */
+  const busy = (steps: number, job: () => Promise<void>) => st.run('', async () => {
+    work.current = { step: -1, steps, stopped: false }; setShare(0);
+    const seen = new Promise((r) => setTimeout(r, 1200)); // never just a flash
+    try { await job(); setShare(1); await seen; await new Promise((r) => setTimeout(r, 300)); } catch (e) { if (!work.current.stopped) throw e; st.say('Export cancelled.'); } finally { setStep(''); }
+  });
+  const listen = () => busy(1, async () => { setStep('Checking the loudness'); const t = exportFile(p, 'wav', 'check'); try { await mix(p, t.uri); setCheck(await engine.loudness(t.uri)); } finally { deleteFile(t.uri); } });
+  const go = () => busy(files.length * (format === 'wav' ? 1 : 2), async () => {
     const need = Math.max(size, minutes * 17.3) + 50, free = engine.deviceInfo().freeStorageMb, done: Made[] = [];
     if (free < need) throw new Error(`This needs about ${Math.round(need)} MB, and only ${free} MB is free.`);
     setMade([]); setPlaced('');
     try {
       for (let i = 0; i < files.length; i++) {
         const { part, song } = files[i];
-        setStep(files.length > 1 ? `File ${i + 1} of ${files.length}` : 'Mixing');
+        setStep([files.length > 1 ? `File ${i + 1} of ${files.length}` : '', part || 'Full song'].filter(Boolean).join(': '));
         const wav = exportFile(p, 'wav', part);
         await mix(song, wav.uri);
         if (!part) setCheck(await engine.loudness(wav.uri));
         let out = wav;
         if (format !== 'wav') {
           out = exportFile(p, format, part);
-          try { if (format === 'mp3') await engine.encodeMp3(wav.uri, out.uri, 320, part ? `${p.title} (${part})` : p.title); else if (format === 'aiff') await engine.encodeAiff(wav.uri, out.uri, 24); else await engine.encodeM4a(wav.uri, out.uri, 256000); } finally { deleteFile(wav.uri); }
+          try { next(); if (format === 'mp3') await engine.encodeMp3(wav.uri, out.uri, 320, part ? `${p.title} (${part})` : p.title); else if (format === 'aiff') await engine.encodeAiff(wav.uri, out.uri, 24); else await engine.encodeM4a(wav.uri, out.uri, 256000); } finally { deleteFile(wav.uri); }
         }
         done.push({ ...out, type: format });
       }
-    } finally { setStep(''); setMade(done); list.current?.scrollTo({ y: 0 }); }
+    } finally { setMade(done); list.current?.scrollTo({ y: 0 }); }
   });
   const place = () => st.run('Saving', async () => { let where = ''; for (const f of made) where = await engine.saveToMusic(f.uri, f.name); setPlaced(where.includes('Music/Million Studio') ? 'Saved in your Music folder, under Million Studio.' : `Saved in ${where}`); });
   const verdict = !check ? '' : check.lufs <= -60 ? 'Silent' : check.peakDb > -1 ? 'Too loud' : check.lufs < -17 ? 'Quiet' : 'Ready';
@@ -90,9 +101,10 @@ export function Export() {
         <View style={s.in}>{check && <View style={s.pair}><View style={u.grow}><Txt style={u.note}>Loudness</Txt><Txt style={s.number}>{check.lufs.toFixed(1)} LUFS</Txt></View><View style={u.grow}><Txt style={u.note}>Highest peak</Txt><Txt style={s.number}>{check.peakDb.toFixed(1)} dB</Txt></View></View>}<Txt style={{ color: C.soft, lineHeight: 21 }}>{advice}</Txt>{!check && <Button label="Check loudness" disabled={!!v.busy || !minutes} style={{ alignSelf: 'flex-start', marginTop: 12 }} onPress={listen} />}</View>
       </ScrollView>
       <View style={{ padding: 14, paddingTop: 6 }}>
-        <Txt style={{ textAlign: 'center', fontSize: 14, color: C.soft, marginBottom: 10 }}>{step ? `${step}, ${Math.round(share * 100)}%` : !minutes ? 'Record or import something first' : files.length ? `About ${size} MB` : 'Pick at least one'}</Txt>
-        {step ? <Button label="Cancel" style={{ minHeight: 56, borderRadius: 28 }} onPress={() => engine.exportCancel()} /> : <Button label={files.length > 1 ? `Export ${files.length} files` : 'Export'} kind="main" disabled={!files.length || !minutes || !!v.busy} style={{ minHeight: 56, borderRadius: 28 }} onPress={go} />}
+        <Txt style={{ textAlign: 'center', fontSize: 14, color: C.soft, marginBottom: 10 }}>{!minutes ? 'Record or import something first' : files.length ? `About ${size} MB` : 'Pick at least one'}</Txt>
+        <Button label={files.length > 1 ? `Export ${files.length} files` : 'Export'} kind="main" disabled={!files.length || !minutes || !!v.busy} style={{ minHeight: 56, borderRadius: 28 }} onPress={go} />
       </View>
+      {step ? <Working title={step === 'Checking the loudness' ? step : 'Exporting your song'} note={step === 'Checking the loudness' ? '' : step} share={share} onCancel={cancel} /> : null}
     </View>
   );
 }
@@ -111,7 +123,7 @@ export function Settings() {
         <View style={[s.in, s.gap]}><Heading>Recording</Heading></View>
         <Card><Row title="Delay fix" note={v.settings.speakerDelayMs === undefined ? 'Lines your voice up with the beat' : 'Measured. Tap to measure again'} value={v.settings.speakerDelayMs === undefined ? undefined : `${v.settings.speakerDelayMs.toFixed(0)} ms`} onPress={askDelay} /></Card>
         <View style={[s.in, s.gap]}><Heading>About</Heading></View>
-        <Card><Row title="Test the engine" note="Shows whether everything works on this phone" onPress={() => nav.go({ name: 'phoneTest' })} /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /><Line /><Row title="Million Studio" note="Test version 0.2.0. Works without internet, adverts or an account." /></Card>
+        <Card><Row title="Test the engine" note="Shows whether everything works on this phone" onPress={() => nav.go({ name: 'phoneTest' })} /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /><Line /><Row title="Million Studio" note="Test version 0.2.1. Works without internet, adverts or an account." /></Card>
       </ScrollView>
       <TabBar on="settings" />
     </View>
