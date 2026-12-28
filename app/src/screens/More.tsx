@@ -42,7 +42,7 @@ function partsOf(p: Project): { key: string; title: string; note: string; files:
     { key: 'full', title: 'Full song', note: 'The finished mix', files: [{ part: '', song: p }] },
     { key: 'inst', title: 'Instrumental', note: rest.length ? 'Everything except the vocals' : 'There is no beat in this song', files: rest.length ? [{ part: 'Instrumental', song: onlyTracks(p, (t) => t.role !== 'voice') }] : [] },
     { key: 'aca', title: 'Acapella', note: voices.length ? 'Only the vocals' : 'There is no vocal in this song', files: voices.length ? [{ part: 'Acapella', song: onlyTracks(p, (t) => t.role === 'voice') }] : [] },
-    { key: 'stems', title: 'Stems', note: `One file for each of ${has.length} tracks, all lined up`, files: has.map((t) => { const n = (used.get(t.name) ?? 0) + 1; used.set(t.name, n); return { part: n > 1 ? `${t.name} ${n}` : t.name, song: onlyTracks(p, (x) => x.id === t.id) }; }) },
+    { key: 'stems', title: 'Stems', note: has.length === 1 ? 'The one track of this song as its own file' : `One file for each of ${has.length} tracks, all lined up`, files: has.map((t) => { const n = (used.get(t.name) ?? 0) + 1; used.set(t.name, n); return { part: n > 1 ? `${t.name} ${n}` : t.name, song: onlyTracks(p, (x) => x.id === t.id) }; }) },
   ];
 }
 export function Export() {

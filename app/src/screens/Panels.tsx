@@ -23,12 +23,13 @@ export function PanelTop({ title }: { title: string }) {
 
 // ---- Voice ----
 
-const LANE = 210;
+/** The big waveform gives way on short screens, so the words above it stay readable. */
+const useLane = () => Math.round(Math.max(110, Math.min(210, (useWindowDimensions().height - 560) * 0.9)));
 /** The take that is being recorded right now, drawn as it comes in. */
-function LiveTake() {
+function LiveTake({ lane }: { lane: number }) {
   const { width } = useWindowDimensions(), scale = useStudio().zoom / RATE, [d, setD] = useState({ path: '', wide: 0 });
   useEffect(() => studio().onTick((c) => {
-    const list = studio().livePeaks, mid = (LANE - 20) / 2;
+    const list = studio().livePeaks, mid = (lane - 20) / 2;
     if (!list.length) { setD({ path: '', wide: 0 }); return; }
     let path = '', last = 1e9;
     for (let i = list.length - 1; i >= 0; i--) {
@@ -40,8 +41,8 @@ function LiveTake() {
       path += `M${x.toFixed(1)} ${(mid - h).toFixed(1)}V${(mid + h).toFixed(1)}`;
     }
     setD({ path, wide: Math.min(width / 2, (c.position - list[0].frame) * scale) });
-  }), [scale, width]);
-  return <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 10, width: width / 2, height: LANE - 20 }}><View style={[s.live, { width: d.wide }]} /><Svg width={width / 2} height={LANE - 20} style={{ position: 'absolute', left: 0, top: 0 }}><Path d={d.path} stroke={C.ink} strokeWidth={2.6} strokeLinecap="round" /></Svg></View>;
+  }), [scale, width, lane]);
+  return <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 10, width: width / 2, height: lane - 20 }}><View style={[s.live, { width: d.wide }]} /><Svg width={width / 2} height={lane - 20} style={{ position: 'absolute', left: 0, top: 0 }}><Path d={d.path} stroke={C.ink} strokeWidth={2.6} strokeLinecap="round" /></Svg></View>;
 }
 function MicLevel() {
   const [n, setN] = useState(0);
@@ -53,6 +54,7 @@ function MicLevel() {
   );
 }
 export function VoicePanel() {
+  const lane = useLane();
   const v = useStudio(), track = v.project.tracks.find((t) => t.id === v.trackId), recording = v.mode === 'recording';
   const last = track && v.lastTake ? regions(v.project, track).find((r) => r.id === v.lastTake) : undefined;
   const words = v.project.lyrics.filter((l) => l.text.trim());
@@ -64,7 +66,7 @@ export function VoicePanel() {
           : words.length ? <ScrollView showsVerticalScrollIndicator={false} nestedScrollEnabled>{words.map((l) => <View key={l.id} style={{ marginBottom: 14 }}><Txt style={s.wordKind}>{l.name}</Txt><Txt style={s.word}>{l.text.trim()}</Txt></View>)}</ScrollView>
           : <><Txt style={s.saved}>{recording ? 'Recording' : 'Ready to record'}</Txt><Txt style={s.savedNote}>{recording ? 'Press the button again when you are done.' : 'Move the song to where you want to start, then press the green button. Lyrics you write show here while you sing.'}</Txt></>}
       </View>
-      <View><BigLane height={LANE} />{recording && <LiveTake />}{v.counting > 0 && <View pointerEvents="none" style={s.count}><Txt style={s.countText}>{v.counting}</Txt></View>}</View>
+      <View><BigLane height={lane} />{recording && <LiveTake lane={lane} />}{v.counting > 0 && <View pointerEvents="none" style={s.count}><Txt style={s.countText}>{v.counting}</Txt></View>}</View>
       <View style={s.under}>{recording ? <MicLevel /> : last ? <View style={[u.pair, s.pad]}>{last.takes > 1 && <Button label={`See ${last.takes} takes`} style={u.grow} onPress={() => studio().set({ regionId: last.id, panel: 'takes' })} />}<Button label="Record again" style={u.grow} onPress={() => studio().record()} /></View> : null}</View>
     </View>
   );
@@ -164,7 +166,7 @@ export function PitchPanel() {
 
 const s = StyleSheet.create({
   grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: 6, backgroundColor: 'rgba(255,255,255,0.3)' }, top: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 6, height: 48 }, pad: { paddingHorizontal: 20 }, between: { flexDirection: 'row', justifyContent: 'space-between' },
-  words: { flex: 1, paddingHorizontal: 20, paddingTop: 6 }, saved: { fontSize: 22, fontWeight: '700' }, savedNote: { color: C.soft, marginTop: 6, lineHeight: 21 }, wordKind: { fontSize: 13, fontWeight: '600', color: C.soft, marginBottom: 4 }, word: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
+  words: { flex: 1, overflow: 'hidden', paddingHorizontal: 20, paddingTop: 6 }, saved: { fontSize: 22, fontWeight: '700' }, savedNote: { color: C.soft, marginTop: 6, lineHeight: 21 }, wordKind: { fontSize: 13, fontWeight: '600', color: C.soft, marginBottom: 4 }, word: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
   live: { position: 'absolute', right: 0, top: 0, bottom: 0, backgroundColor: C.brand, borderTopRightRadius: 14, borderBottomRightRadius: 14 }, under: { minHeight: 74, justifyContent: 'center' }, level: { flexDirection: 'row', gap: 3, marginTop: 9 }, levelBit: { flex: 1, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.18)' },
   count: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' }, countText: { fontSize: 84, fontWeight: '800', color: C.brand }, none: { color: C.soft, padding: 20, lineHeight: 22 },
   cuts: { flexDirection: 'row', gap: 4 }, cut: { width: 34, height: 30, borderRadius: 15, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' }, cells: { flexDirection: 'row', gap: 3 }, cell: { height: 56, borderRadius: 10, overflow: 'hidden' }, cellName: { fontSize: 12, fontWeight: '600', color: C.brand, textAlign: 'center', marginTop: 4 }, hint: { color: C.soft, fontSize: 14, textAlign: 'center', marginTop: 16 },
