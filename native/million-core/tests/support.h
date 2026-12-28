@@ -42,6 +42,7 @@ class SimDevice : public million::AudioDevice {
     config = c;
     running_ = true;
     captured.clear();
+    played = 0;
     captured.reserve(o_.reserveSeconds * 96000);
     thread_ = std::thread([this, cb] { run(cb); });
     return true;
@@ -58,6 +59,7 @@ class SimDevice : public million::AudioDevice {
   million::DeviceConfig config;
   bool refuse = false;
   std::atomic<bool> pauseClock{false};
+  std::atomic<int64_t> played{0};  // frames sent to the speaker so far; safe to read while running
 
  private:
   void run(million::AudioCallback* cb) {
@@ -78,6 +80,7 @@ class SimDevice : public million::AudioDevice {
       }
       cb->process(config.input ? in.data() : nullptr, out.data(), o_.burst);
       captured.insert(captured.end(), out.begin(), out.end());
+      played += o_.burst;
       if (++calls == o_.loseAfterCallbacks) { cb->deviceLost(); while (running_) std::this_thread::sleep_for(std::chrono::milliseconds(1)); return; }
       next += std::chrono::nanoseconds(int64_t(1e9 * o_.burst / 48000 / o_.speed));
       const auto now = std::chrono::steady_clock::now();

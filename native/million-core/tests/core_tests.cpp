@@ -424,7 +424,7 @@ TEST(loop, "Loop: a part repeats without a gap, all tracks together, and recordi
   saveWav(tmp("steps.wav"), steps, 1); auto song = oneClip(tmp("steps.wav"), 48000 * 8); song.tracks.push_back(song.tracks[0]); song.tracks[1].gain = -1.0f;
   CHECK(e.setSong(oneClip(tmp("steps.wav"), 48000 * 8)).ok);
   e.setLoop(48000 * 2 + 1000, 48000 * 4 + 1000);  // not on a block boundary, on purpose
-  CHECK(e.play(48000).ok); waitUntil([&] { return d->captured.size() / 2 > 48000 * 9; }); CHECK(e.status().state == State::Playing); CHECK(e.status().position < 48000 * 4 + 1000); e.stop();
+  CHECK(e.play(48000).ok); waitUntil([&] { return d->played > 48000 * 9; }); CHECK(e.status().state == State::Playing); CHECK(e.status().position < 48000 * 4 + 1000); e.stop();
   auto level = [&](double at) { return d->captured[size_t(at * 48000) * 2]; };
   size_t start = 0; while (start < d->captured.size() && d->captured[start] == 0) start += 2; const double s0 = double(start / 2) / 48000;
   // From second 1: 1, 2, 3, then again 2, 3, 2, 3 ... with one second and 1000 samples of offset.
@@ -433,7 +433,7 @@ TEST(loop, "Loop: a part repeats without a gap, all tracks together, and recordi
   // The seam: silence for a moment at most, never a repeated or missing piece.
   for (int k = -200; k < 200; ++k) { const float v = level(s0 + 3 + off + k / 48000.0); CHECK(v >= 0 && v <= 0.2502f); }
   // Two tracks that cancel out stay cancelled for many rounds: they never drift apart.
-  CHECK(e.setSong(song).ok); e.setLoop(10000, 10000 + 7777); CHECK(e.play(0).ok); waitUntil([&] { return d->captured.size() / 2 > 48000 * 6; }); e.stop();
+  CHECK(e.setSong(song).ok); e.setLoop(10000, 10000 + 7777); CHECK(e.play(0).ok); waitUntil([&] { return d->played > 48000 * 6; }); e.stop();
   float worst = 0; for (float v : d->captured) worst = std::max(worst, std::fabs(v)); CHECK(worst < 1e-6f);
   // Starting after the loop plays to the end. A recording goes straight on.
   CHECK(e.setSong(oneClip(tmp("steps.wav"), 48000 * 8)).ok); e.setLoop(0, 48000); CHECK(e.play(48000 * 6).ok); waitUntil([&] { return e.status().state == State::Ended; }); CHECK(e.status().state == State::Ended); e.stop();
