@@ -68,6 +68,11 @@ class Engine : private AudioCallback {
   Result setPerformance(const Performance& p);  // only while stopped
   Result setSong(const SongSpec& song);         // only while stopped
   Result play(int64_t fromFrame);               // while playing, this seeks
+  // While playing, repeats this part of the song. 0, 0 is off. Used from the
+  // next play() on. Recording never loops.
+  void setLoop(int64_t from, int64_t to);
+  // Which microphone to open, by the system's own number. 0 lets it choose.
+  void setInputDevice(int id);
   // countInBars clicks first, then the song and the recording start together.
   Result record(const std::string& path, int64_t fromFrame, int countInBars = 0);
   TakeResult stop();  // path is empty unless a take was recorded
@@ -110,6 +115,8 @@ class Engine : private AudioCallback {
   std::unique_ptr<Recorder> recorder_;
   std::string takePath_;
   int64_t takeStart_ = 0;
+  int64_t loopFrom_ = 0, loopTo_ = 0;
+  int inputDevice_ = 0;
   double takeDelay_ = -1;
   int64_t lastPosition_ = 0, oldMissed_ = 0;
   bool open_ = false;

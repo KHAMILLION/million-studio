@@ -34,7 +34,7 @@ export default function App() {
       // Long enough to be seen, short enough not to be in the way.
       const logoSeen = () => new Promise((r) => setTimeout(r, Math.max(0, 900 - (Date.now() - shownAt))));
       if (scheme === 'millionstudio-poc' && order === 'selftest') { nav.start({ name: 'create' }); return void automaticTest(); }
-      if (scheme === 'millionstudio-poc' && order === 'record') { await st.newSong(); nav.start({ name: 'studio' }); await st.record(); return; }
+      if (scheme === 'millionstudio-poc' && order === 'record') { await st.newSong('Automatic test'); nav.start({ name: 'studio' }); await st.record(); return; }
       const last = await lastSession();
       // If opening it closed the app twice, stop trying: the song is safe in the list.
       if (last && (last.tries ?? 0) < 2) {

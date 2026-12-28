@@ -13,25 +13,26 @@ import { studio, useStudio, type Tab } from '../studio';
 import { Icon, type IconName } from '../ui/icons';
 import { AskName, Bare, Button, Card, Dots, Heading, Line, Menu, PanKnob, Round, Row, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
 import { C } from '../ui/theme';
-import { EffectsPanel, PitchPanel, TakesPanel, VoicePanel } from './Panels';
+import { closeMixer, SlideMixer, SlidePanel } from '../ui/slide';
+import { EffectsPanel, PitchPanel, TakesPanel, useMicMenu, VoicePanel } from './Panels';
 import { Ruler, Tracks } from './Timeline';
 
 // The studio: three tabs on top, the song in the middle, the controls below.
 
 export function StudioScreen() {
-  const v = useStudio(), nav = useNav(), st = studio(), leaving = useRef(false);
+  const v = useStudio(), nav = useNav(), st = studio(), leaving = useRef(false), wide = useRef(0); wide.current = useWindowDimensions().width;
   const leave = async () => {
     if (leaving.current) return;
     leaving.current = true;
     await st.leave();
     const p = st.view.project;
-    if (p.assets.length || p.lyrics.length) nav.start({ name: 'songs' }, { name: 'song', id: p.id }); else nav.start({ name: 'create' });
+    nav.start({ name: 'songs' }, { name: 'song', id: p.id });
   };
   useEffect(() => { st.arrive(); }, [st]);
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       const now = st.view;
-      if (now.mode === 'recording') void st.stop(); else if (now.panel) st.set({ panel: '' }); else if (now.mixer) st.set({ mixer: false }); else if (now.regionId) st.set({ regionId: '' }); else if (now.tab !== 'tracks') st.set({ tab: 'tracks' }); else void leave();
+      if (now.mode === 'recording') void st.stop(); else if (now.panel) st.set({ panel: '' }); else if (now.mixer) closeMixer(wide.current); else if (now.regionId) st.set({ regionId: '' }); else if (now.tab !== 'tracks') st.set({ tab: 'tracks' }); else void leave();
       return true;
     });
     return () => sub.remove();
@@ -45,10 +46,10 @@ export function StudioScreen() {
         <Round icon="share" label="Export" disabled={recording} onPress={async () => { await st.stop(); nav.go({ name: 'export' }); }} />
       </View>
       {v.tab !== 'settings' && <Ruler />}
-      <View style={u.grow}>
+      <View style={[u.grow, { overflow: 'hidden' }]}>
         {v.tab === 'lyrics' ? <Lyrics /> : v.tab === 'settings' ? <SongSettings />
-          : v.panel === 'voice' ? <VoicePanel /> : v.panel === 'effects' ? <EffectsPanel /> : v.panel === 'pitch' ? <PitchPanel /> : v.panel === 'takes' ? <TakesPanel />
-          : <><Tracks />{v.mixer && <Mixer />}</>}
+          : v.panel ? <SlidePanel under={<Tracks />}>{v.panel === 'voice' ? <VoicePanel /> : v.panel === 'effects' ? <EffectsPanel /> : v.panel === 'pitch' ? <PitchPanel /> : <TakesPanel />}</SlidePanel>
+          : <><Tracks />{v.mixer && <SlideMixer><Mixer /></SlideMixer>}</>}
       </View>
       {v.tab === 'tracks' && <View style={s.voice}><View style={s.pills}>
         {([['voice', 'Voice', 'mic'], ['effects', 'Effects', null], ['pitch', 'Pitch', null]] as const).map(([name, label, icon]) => <Tap key={name} label={label} on={v.panel === name} disabled={recording} onPress={() => st.set({ panel: v.panel === name ? '' : name, mixer: false })} style={[s.pill, v.panel === name && { backgroundColor: C.white }]}>{icon && <Icon name={icon} size={17} color={v.panel === name ? C.black : C.white} />}<Txt style={[s.pillText, v.panel === name && { color: C.black }]}>{label}</Txt></Tap>)}
@@ -59,10 +60,10 @@ export function StudioScreen() {
 }
 
 function Transport() {
-  const v = useStudio(), st = studio(), recording = v.mode === 'recording', playing = v.mode === 'playing';
+  const v = useStudio(), st = studio(), recording = v.mode === 'recording', playing = v.mode === 'playing', { width } = useWindowDimensions(), mixing = v.mixer && v.tab === 'tracks' && !v.panel;
   return (
     <View style={s.transport}>
-      <Bare icon="mixer" label="Mixer" on={v.mixer && v.tab === 'tracks' && !v.panel} disabled={recording} onPress={() => st.set({ mixer: !(v.mixer && v.tab === 'tracks' && !v.panel), tab: 'tracks', panel: '', regionId: '' })} />
+      <Bare icon="mixer" label="Mixer" on={mixing} disabled={recording} onPress={() => { if (mixing) closeMixer(width); else st.set({ mixer: true, tab: 'tracks', panel: '', regionId: '' }); }} />
       <Bare icon="undo" label="Undo" disabled={!v.canUndo || recording} onPress={st.undo} />
       <Bare icon="start" label="Back to the start" disabled={recording} onPress={st.toStart} />
       {recording ? <Tap label="Stop recording" onPress={() => st.stop()} style={[s.rec, { backgroundColor: C.brandDark }]}><Icon name="stop" size={22} color={C.brand} /></Tap> : <Tap label="Record" onPress={() => st.record()} style={s.rec} />}
@@ -105,7 +106,7 @@ function Mixer() {
         </View>
         <View style={[u.card, s.master, { width: width - 68 }]}><Txt style={{ fontSize: 13, fontWeight: '700' }}>Whole song</Txt><Master /></View>
       </ScrollView>
-      <View pointerEvents="none" style={{ position: 'absolute', right: 0, top: -scroll, width: 56 }}>{tracks.map((t) => <View key={t.id} style={{ height: STRIP, alignItems: 'center', justifyContent: 'center' }}><Icon name={t.role === 'beat' ? 'note' : 'mic'} color={t.id === v.trackId ? C.brand : C.white} /></View>)}</View>
+      <View pointerEvents="none" style={{ position: 'absolute', right: 0, top: -scroll, width: 56 }}>{tracks.map((t) => <View key={t.id} style={{ height: STRIP, alignItems: 'center', justifyContent: 'center' }}><Icon name={t.role === 'voice' ? 'mic' : 'note'} color={t.id === v.trackId ? C.brand : C.white} /></View>)}</View>
       <View style={{ position: 'absolute', right: 6, bottom: 12 }}><Round icon="plus" label="Add track" size={46} onPress={() => nav.go({ name: 'newTrack' })} /></View>
       <Menu title={item?.name} onClose={() => setMenu('')} items={item ? [
         { label: 'Effects', icon: 'tune', onPress: () => st.set({ trackId: item.id, panel: 'effects', mixer: false }) }, { label: 'Rename', icon: 'pen', onPress: () => setRename(item) }, { label: 'Copy track', icon: 'dup', onPress: () => st.edit(copyTrack(v.project, item.id), 'Copied a track') },
@@ -200,7 +201,7 @@ function LyricBox({ item, on, onFocus, onMenu, onText }: { item: LyricSection; o
 // ---- Song settings ----
 
 function SongSettings() {
-  const v = useStudio(), st = studio(), p = v.project, taps = useRef<number[]>([]), [sign, setSign] = useState(false), [bars, setBars] = useState(false), bpm = p.tempoMap[0].bpm, meter = p.timeSignatures[0] ?? { numerator: 4, denominator: 4 };
+  const v = useStudio(), st = studio(), p = v.project, taps = useRef<number[]>([]), mic = useMicMenu(), [typing, setTyping] = useState<string | null>(null), [sign, setSign] = useState(false), [bars, setBars] = useState(false), bpm = p.tempoMap[0].bpm, meter = p.timeSignatures[0] ?? { numerator: 4, denominator: 4 };
   const tempo = (n: number) => st.edit(setTempo(p, n), 'Changed the tempo');
   const beat = () => { const t = Date.now(); taps.current = [...taps.current.filter((x) => t - x < 6000 && t - taps.current[taps.current.length - 1] < 2000), t].slice(-9); const n = taps.current.length; if (n >= 4) tempo(Math.round((60000 * (n - 1)) / (t - taps.current[0]))); else st.say(`Keep tapping on the beat (${n} of 4)`); };
   const countIn = v.settings.countInBars ?? 1;
@@ -208,14 +209,16 @@ function SongSettings() {
     <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 24 }}>
       <View style={{ paddingLeft: 6 }}><Heading>Song</Heading></View>
       <Card><View style={{ padding: 16 }}><Txt style={u.rowTitle}>Tempo</Txt>
-        <View style={s.tempo}><Tap label="Slower" onPress={() => tempo(bpm - 1)} style={s.tempoButton}><Txt style={{ fontSize: 28 }}>−</Txt></Tap><Txt style={s.bpm}>{bpm}</Txt><Tap label="Faster" onPress={() => tempo(bpm + 1)} style={s.tempoButton}><Txt style={{ fontSize: 26 }}>+</Txt></Tap></View>
-        <Tap label="Tap the beat" onPress={beat} style={s.tapBeat}><Txt style={{ fontWeight: '600', fontSize: 14 }}>Tap the beat</Txt></Tap></View><Line />
+        <View style={s.tempo}><Tap label="Slower" onPress={() => tempo(bpm - 1)} style={s.tempoButton}><Txt style={{ fontSize: 28 }}>−</Txt></Tap><Tap label={`Tempo ${bpm}. Type another one`} onPress={() => setTyping(String(bpm))} style={u.grow}><Txt style={s.bpm}>{bpm}</Txt></Tap><Tap label="Faster" onPress={() => tempo(bpm + 1)} style={s.tempoButton}><Txt style={{ fontSize: 26 }}>+</Txt></Tap></View>
+        <View style={s.tempoRow}>{([['Half', () => tempo(bpm / 2), bpm < 80], ['Tap the beat', beat, false], ['Double', () => tempo(bpm * 2), bpm > 120]] as const).map(([label, act, off], i) => <Tap key={label} label={label} disabled={off} onPress={act} style={[s.tapBeat, { flex: i === 1 ? 2 : 1 }]}><Txt style={{ fontWeight: '600', fontSize: 14 }}>{label}</Txt></Tap>)}</View></View><Line />
         <Row title="Time signature" value={`${meter.numerator}/${meter.denominator}`} onPress={() => setSign(true)} /></Card>
       <View style={{ paddingLeft: 6, marginTop: 24 }}><Heading>Studio</Heading></View>
       <Card><Row title="Metronome" right={<Toggle label="Metronome" value={v.click} onChange={st.toggleClick} />} /><Line />
         <View style={[u.row, { gap: 16 }]}><Txt style={u.rowTitle}>Metronome volume</Txt><Slider label="Metronome volume" value={v.settings.clickVolume ?? 0.5} onDone={(clickVolume) => st.changeSettings({ clickVolume })} /></View><Line />
         <Row title="Count in" note="Ticks before recording starts" value={countIn ? `${countIn} ${countIn === 1 ? 'bar' : 'bars'}` : 'Off'} onPress={() => setBars(true)} /><Line /><Row title="Snap to beat" note="Clips jump from beat to beat" right={<Toggle label="Snap to beat" value={v.snap} onChange={(snap) => st.set({ snap })} />} /><Line />
+        <Row title="Microphone" note={mic.missing ? 'Not plugged in. Another one is used' : undefined} value={mic.name} onPress={mic.show} /><Line />
         <Row title="Delay fix" note={v.settings.speakerDelayMs === undefined ? 'Lines your voice up with the beat' : 'Measured. Tap to measure again'} value={v.settings.speakerDelayMs === undefined ? undefined : `${v.settings.speakerDelayMs.toFixed(0)} ms`} onPress={() => askDelay()} /></Card>
+      {mic.menu}<AskName title="Tempo in BPM" action="Set" numeric value={typing} onClose={() => setTyping(null)} onDone={(t) => { const n = Number(t.replace(',', '.')); if (n >= 40 && n <= 240) tempo(n); else st.say('The tempo can be from 40 to 240.'); }} />
       <Menu title="Time signature" onClose={() => setSign(false)} items={sign ? [[4, 4], [3, 4], [2, 4], [6, 8]].map(([a, b]) => ({ label: `${a}/${b}`, onPress: () => st.edit(setBeatsPerBar(p, a, b), 'Changed the time signature') })) : null} />
       <Menu title="Count in" onClose={() => setBars(false)} items={bars ? [0, 1, 2].map((n) => ({ label: n ? `${n} ${n === 1 ? 'bar' : 'bars'}` : 'Off', onPress: () => st.changeSettings({ countInBars: n }) })) : null} />
     </ScrollView>
@@ -232,5 +235,5 @@ const s = StyleSheet.create({
   guide: { position: 'absolute', left: 12, right: 12, bottom: 62, borderRadius: 26, backgroundColor: 'rgba(30,32,30,0.97)', borderWidth: 1, borderColor: C.glassLine }, guideTabs: { flexDirection: 'row', paddingHorizontal: 8 }, guideTab: { flex: 1, height: 46, alignItems: 'center', justifyContent: 'center' }, guideButton: { position: 'absolute', left: 14, bottom: 8, minHeight: 44 },
   kind: { height: 32, borderRadius: 16, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: C.chip }, job: { fontSize: 17, fontWeight: '700', lineHeight: 23, marginBottom: 4 }, tip: { lineHeight: 21, marginTop: 8 }, lyricTop: { flexDirection: 'row', alignItems: 'center', gap: 8, marginRight: -12 }, kindTag: { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: 'rgba(255,255,255,0.15)' },
   lyric: { flex: 1, color: C.white, fontSize: 18, lineHeight: 30, padding: 0, textAlignVertical: 'top', includeFontPadding: false }, count: { fontSize: 13, lineHeight: 30, fontWeight: '600', color: C.soft, width: 26, textAlign: 'right' },
-  tempo: { flexDirection: 'row', alignItems: 'center', height: 62, borderRadius: 16, backgroundColor: C.black, marginTop: 10 }, tempoButton: { width: 76, height: 62, alignItems: 'center', justifyContent: 'center' }, bpm: { flex: 1, textAlign: 'center', fontSize: 32, fontWeight: '800' }, tapBeat: { height: 46, borderRadius: 14, marginTop: 8, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center' },
+  tempo: { flexDirection: 'row', alignItems: 'center', height: 62, borderRadius: 16, backgroundColor: C.black, marginTop: 10 }, tempoButton: { width: 76, height: 62, alignItems: 'center', justifyContent: 'center' }, bpm: { textAlign: 'center', fontSize: 32, fontWeight: '800' }, tempoRow: { flexDirection: 'row', gap: 8, marginTop: 8 }, tapBeat: { height: 46, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center' },
 });

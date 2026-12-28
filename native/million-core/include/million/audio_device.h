@@ -15,6 +15,7 @@ namespace million {
 struct DeviceConfig {
   int sampleRate = 48000;
   bool input = false;    // open the microphone as well
+  int inputDevice = 0;   // the system's number for one microphone, 0 to let it choose
   int bufferBursts = 2;  // larger is safer on slow phones, but adds delay
 };
 
@@ -25,6 +26,7 @@ struct DeviceInfo {
   int bufferFrames = 0;
   bool lowLatency = false;
   bool exclusive = false;
+  int inputDevice = 0;   // the microphone that was really opened
 };
 
 class AudioCallback {

@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 PACKAGE = "studio.million.poc"
 MUST_PASS = {"Import an MP3 beat", "Import an M4A beat", "Take the sound out of a video", "Record while playing",
              "Save, close and reopen the project", "Rescue a take after a crash", "Export the song as WAV",
-             "Export the song as M4A and read it back", "Export the song as MP3 and read it back", "Count in, then record on the beat"}
+             "Export the song as M4A and read it back", "Export the song as MP3 and read it back", "Count in, then record on the beat", "Find the tempo of a beat"}
 
 
 def adb(*args, check=True):

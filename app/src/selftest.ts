@@ -16,6 +16,7 @@ import { assetUri, beginTake, deleteFile, deleteProject, exportFile, newAudioFil
 export interface Check { name: string; pass: boolean; detail: string }
 export interface Report { app: string; when: string; phone: unknown; level: Level; seconds: number; checks: Check[]; passed: boolean }
 
+const TEST_BEAT_BPM = 120;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const percent = (x: number) => `${Math.round(x * 100)}%`;
 
@@ -53,6 +54,8 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
   const describe = (s: Status) => `${s.missedFrames} missed frames, ${s.xruns} system dropouts, load ${percent(s.load95)}, ${s.api}, burst ${s.burst}, buffer ${s.buffer}`;
 
   await engine.setLevel(level);
+  engine.setLoop(0, 0);
+  engine.setInputDevice(0);
   engine.exportBegin(); // forgets an export that was cancelled earlier
 
   const bring = async (module: number) => {
@@ -83,6 +86,21 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     await load({ ...project, tracks: Array.from({ length: 8 }, (_, i) => ({ ...beat, id: `t${i}`, gainDb: -18 })) });
     const s = await playFor(options.seconds);
     return { pass: s.missedFrames === 0 && s.xruns <= 1 && s.outputPeak > 0.01, detail: describe(s) };
+  });
+
+  await check('Find the tempo of a beat', async () => {
+    const t = await engine.tempo(beatUri);
+    return { pass: Math.abs(t.bpm - TEST_BEAT_BPM) < 0.2, detail: `${t.bpm} BPM, expected ${TEST_BEAT_BPM}, clarity ${percent(t.clarity)}` };
+  });
+
+  await check('Repeat a part without a gap', async () => {
+    await load(project);
+    engine.setLoop(48000, 72000);
+    await engine.play(0);
+    await wait(4000);
+    const s = engine.status();
+    engine.setLoop(0, 0);
+    return { pass: s.state === 'playing' && s.position >= 48000 && s.position < 72000 && s.missedFrames === 0, detail: `Half a second repeated for three seconds, ${s.missedFrames} missed frames` };
   });
 
   await check('Sound survives a frozen screen', async () => {
@@ -184,7 +202,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   deleteProject(project.id);
   return {
-    app: '0.2.1', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: '0.3.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }

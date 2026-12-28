@@ -5,7 +5,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, PanResponder, ScrollView, StyleSheet, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 
-import { copyRegion, deleteRegion, framesPerBeat, moveRegion, moveRegionTo, regions, setRegion, snapFrame, songLength, splitRegion, trimRegion, type Region } from '../edit';
+import { copyRegion, deleteRegion, framesPerBar, framesPerBeat, loopOf, moveRegion, moveRegionTo, regions, setRegion, snapFrame, splitRegion, trimRegion, type Loop, type Region } from '../edit';
 import { beatsPerBar, type Project } from '../format';
 import { useNav } from '../nav';
 import { studio, useStudio, type Clock } from '../studio';
@@ -13,6 +13,7 @@ import { Icon } from '../ui/icons';
 import { Bare, Menu, Round, Tap, Txt } from '../ui/parts';
 import { C } from '../ui/theme';
 import { clockText, RATE } from '../ui/time';
+import { pullMixer } from '../ui/slide';
 import { ClipWave } from '../ui/wave';
 
 // The timeline. The line in the middle stands still and the song moves under
@@ -30,7 +31,8 @@ export function useSongMotion(scale: number, width: number) {
   useEffect(() => studio().onTick((c: Clock) => {
     const to = -c.position * scale;
     // While running, aim a little ahead, so the movement never waits.
-    if (c.mode === 'stopped' || Math.abs(to - last.current) > width) { x.stopAnimation(); x.setValue(to); }
+    // Going back, as at the end of a loop, is a jump and never a slide.
+    if (c.mode === 'stopped' || to > last.current + 1 || Math.abs(to - last.current) > width) { x.stopAnimation(); x.setValue(to); }
     else Animated.timing(x, { toValue: to - 0.08 * RATE * scale, duration: 100, easing: Easing.linear, useNativeDriver: true }).start();
     last.current = to;
     setBucket(Math.floor((c.position * scale) / (width / 2)));
@@ -45,22 +47,62 @@ export function ClockText() {
   return <Txt style={s.clock}>{text}</Txt>;
 }
 
-/** Bars and beats above the tracks. Dragging it moves through the song. */
+/** Bars and beats above the tracks, and the loop: a bar to tap on or off, move and stretch. */
 export function Ruler() {
-  const v = useStudio(), { width } = useWindowDimensions(), scale = v.zoom / RATE, m = useSongMotion(scale, width), middle = width / 2;
-  const beat = framesPerBeat(v.project) * scale, bar = beat * beatsPerBar(v.project), every = bar >= 44 ? 1 : bar >= 22 ? 2 : bar >= 11 ? 4 : bar >= 5.5 ? 8 : 16;
-  const marks = [];
+  const v = useStudio(), { width } = useWindowDimensions(), scale = v.zoom / RATE, m = useSongMotion(scale, width), middle = width / 2, p = v.project;
+  const beat = framesPerBeat(p) * scale, bar = beat * beatsPerBar(p), every = bar >= 44 ? 1 : bar >= 22 ? 2 : bar >= 11 ? 4 : bar >= 5.5 ? 8 : 16;
+  const [held, setHeld] = useState<Loop | null>(null), loop = held ?? loopOf(p);
+  const marks = [], first = loop.start * scale, last = loop.end * scale;
   for (let b = Math.max(0, Math.floor(m.from / bar)); b * bar < m.to; b++) {
     if (b % every) continue;
     marks.push(<View key={b} style={[s.bar, { left: b * bar }]}><Txt style={s.barText}>{b + 1}</Txt></View>);
-    if (every === 1) for (let k = 1; k < beatsPerBar(v.project); k++) marks.push(<View key={`${b}.${k}`} style={[s.beat, { left: b * bar + k * beat }]} />);
+    if (every === 1) for (let k = 1; k < beatsPerBar(p); k++) { const x = b * bar + k * beat; marks.push(<View key={`${b}.${k}`} style={[s.beat, { left: x }, loop.on && x > first && x < last && { borderColor: 'rgba(4,16,2,0.35)' }]} />); }
   }
-  const drag = useScrub(scale);
+  const now = useRef({ p, scale, middle }); now.current = { p, scale, middle };
+  const hands = useMemo(() => {
+    let mode: '' | 'left' | 'right' | 'move' | 'scrub' = '', from = 0, at = 0, was = loopOf(now.current.p);
+    const near = (f: number) => { const { p: q } = now.current; return studio().view.snap ? snapFrame(q, f) : Math.max(0, f); };
+    const next = (dx: number): Loop => {
+      const by = dx / now.current.scale, least = framesPerBeat(now.current.p);
+      if (mode === 'left') return { ...was, start: Math.min(was.end - least, near(was.start + by)) };
+      if (mode === 'right') return { ...was, end: Math.max(was.start + least, near(was.end + by)) };
+      const start = near(was.start + by); return { ...was, start, end: start + was.end - was.start };
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true, onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (e) => {
+        const n = now.current;
+        was = loopOf(n.p); mode = ''; from = studio().clock.position; at = from + (e.nativeEvent.locationX + RULER_LEFT - n.middle) / n.scale;
+        const edge = Math.min(EDGE / n.scale, (was.end - was.start) / 3);
+        if (was.on && studio().view.mode !== 'recording') { if (Math.abs(at - was.start) < edge) mode = 'left'; else if (Math.abs(at - was.end) < edge) mode = 'right'; else if (at > was.start && at < was.end) mode = 'move'; }
+        if (!mode) mode = 'scrub';
+      },
+      onPanResponderMove: (_, g) => {
+        if (Math.abs(g.dx) < 5) return;
+        if (mode === 'scrub') { if (studio().view.mode === 'stopped') studio().seek(from - g.dx / now.current.scale); } else setHeld(next(g.dx));
+      },
+      onPanResponderRelease: (_, g) => {
+        const st = studio(), q = now.current.p;
+        setHeld(null);
+        if (Math.abs(g.dx) >= 5) { if (mode === 'scrub') st.seek(from - g.dx / now.current.scale); else st.loop(next(g.dx)); return; }
+        if (Math.abs(g.dy) > 14 || st.view.mode === 'recording') return;
+        // A tap on the loop switches it. A tap anywhere else puts a loop of the same length there.
+        const slack = 8 / now.current.scale, one = framesPerBar(q);
+        if (at >= was.start - slack && at <= was.end + slack) st.loop({ ...was, on: !was.on });
+        else if (at >= 0) { const start = Math.floor(at / one) * one; st.loop({ on: true, start, end: start + was.end - was.start }); }
+      },
+      onPanResponderTerminate: () => setHeld(null),
+    }).panHandlers;
+  }, []);
   return (
     <View style={s.ruler}>
-      <View style={s.rulerLane} {...drag}>
+      <View style={s.rulerLane} {...hands} accessible accessibilityRole="button" accessibilityLabel={loop.on ? 'Loop is on' : 'Loop is off'} accessibilityActions={[{ name: 'activate' }]} onAccessibilityAction={() => studio().loop({ ...loopOf(p), on: !loopOf(p).on })}>
         <Animated.View style={{ position: 'absolute', left: middle - RULER_LEFT, top: 0, bottom: 0, transform: [{ translateX: m.x }] }} pointerEvents="none">
-          <View style={[s.rulerSong, { width: Math.max(bar, songLength(v.project) * scale) }]} />{marks}
+          <View style={[s.loop, { left: first, width: Math.max(4, last - first) }, loop.on && s.loopOn]}>
+            {last - first > 46 && <View style={s.loopIcon}><Icon name="loop" size={13} color={loop.on ? C.ink : C.soft} /></View>}
+            {loop.on && <><View style={[s.grip, { left: 3 }]} /><View style={[s.grip, { right: 3 }]} /></>}
+          </View>
+          {marks}
         </Animated.View>
       </View>
       <View style={s.clockBox}><ClockText /></View>
@@ -73,7 +115,7 @@ function useScrub(scale: number) {
   return useMemo(() => {
     let from = 0;
     return PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 4, onPanResponderTerminationRequest: () => false,
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 6 && Math.abs(g.dx) > Math.abs(g.dy), onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: () => { from = studio().clock.position; }, onPanResponderMove: (_, g) => { if (studio().view.mode === 'stopped') studio().seek(from - g.dx / now.current); },
       onPanResponderRelease: (_, g) => studio().seek(from - g.dx / now.current),
     }).panHandlers;
@@ -100,12 +142,13 @@ export function Tracks() {
   const act = useRef({ v, rows, scale, held, middle }); act.current = { v, rows, scale, held, middle };
 
   const hands = useMemo(() => {
-    let mode: '' | 'scrub' | 'drag' | 'left' | 'right' | 'pinch' | 'done' = '', timer: ReturnType<typeof setTimeout> | null = null, x0 = 0, y0 = 0, from = 0, spread = 0, zoom0 = 0, region: Region | null = null, row = 0;
+    let mode: '' | 'scrub' | 'drag' | 'left' | 'right' | 'pinch' | 'mixer' | 'done' = '', timer: ReturnType<typeof setTimeout> | null = null, x0 = 0, y0 = 0, from = 0, spread = 0, zoom0 = 0, region: Region | null = null, row = 0;
     const cancel = () => { if (timer) clearTimeout(timer); timer = null; };
     const fingers = (e: GestureResponderEvent) => { const t = e.nativeEvent.touches; return t.length > 1 ? Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY) : 0; };
     const snap = (f: number) => (act.current.v.snap ? snapFrame(act.current.v.project, f, act.current.scale * framesPerBeat(act.current.v.project) > 90 ? 4 : 1) : Math.max(0, f));
-    const end = (dx: number, dy: number, cancelled: boolean) => {
+    const end = (dx: number, dy: number, cancelled: boolean, vx = 0) => {
       cancel();
+      if (mode === 'mixer') { pullMixer.end(cancelled ? 0 : dx, vx, act.current.middle * 2); mode = 'done'; return; }
       const { v: now, held: h, scale: k } = act.current, st = studio();
       if (mode === 'drag' && h && !cancelled) { const t = now.project.tracks[h.row]; st.edit(t ? moveRegionTo(now.project, h.id, t.id, h.start) : moveRegion(now.project, h.id, h.start), 'Moved a clip'); }
       else if ((mode === 'left' || mode === 'right') && h && !cancelled) st.edit(trimRegion(now.project, h.id, h.start, h.end), 'Trimmed a clip');
@@ -128,7 +171,7 @@ export function Tracks() {
       onStartShouldSetPanResponder: () => true,
       // The list may still scroll up and down, unless a clip is being held.
       onShouldBlockNativeResponder: () => false,
-      onPanResponderTerminationRequest: () => mode !== 'drag' && mode !== 'left' && mode !== 'right' && mode !== 'pinch',
+      onPanResponderTerminationRequest: () => mode !== 'drag' && mode !== 'left' && mode !== 'right' && mode !== 'pinch' && mode !== 'mixer',
       onPanResponderGrant: (e) => {
         const now = act.current;
         mode = ''; x0 = e.nativeEvent.locationX; y0 = e.nativeEvent.locationY; from = studio().clock.position; row = Math.floor(y0 / ROW);
@@ -144,7 +187,13 @@ export function Tracks() {
         const now = act.current, gap = fingers(e);
         if (gap && (mode === '' || mode === 'scrub')) { cancel(); mode = 'pinch'; spread = gap; zoom0 = now.v.zoom; return; }
         if (mode === 'pinch') { if (gap) studio().set({ zoom: Math.max(6, Math.min(400, (zoom0 * gap) / spread)) }); return; }
-        if (mode === '' && Math.abs(g.dx) > 6 && Math.abs(g.dx) > Math.abs(g.dy)) { cancel(); mode = 'scrub'; }
+        if (mode === '' && Math.abs(g.dx) > 6 && Math.abs(g.dx) > Math.abs(g.dy)) {
+          cancel();
+          // To the right from the left side, or at the very start of the song where there is nothing to go back to, brings in the mixer.
+          mode = g.dx > 0 && now.v.mode !== 'recording' && (x0 < 48 || from <= 0) ? 'mixer' : 'scrub';
+          if (mode === 'mixer') pullMixer.start(now.middle * 2);
+        }
+        if (mode === 'mixer') { pullMixer.move(g.dx, now.middle * 2); return; }
         if (mode === '' && Math.abs(g.dy) > 8) cancel();
         if (mode === 'scrub' && now.v.mode === 'stopped') studio().seek(from - g.dx / now.scale);
         if (!region) return;
@@ -153,7 +202,7 @@ export function Tracks() {
         if (mode === 'left') setHeld({ id: region.id, start: Math.min(region.end - 480, snap(region.start + by)), end: region.end, row });
         if (mode === 'right') setHeld({ id: region.id, start: region.start, end: Math.max(region.start + 480, snap(region.end + by)), row });
       },
-      onPanResponderRelease: (_, g) => end(g.dx, g.dy, false),
+      onPanResponderRelease: (_, g) => end(g.dx, g.dy, false, g.vx),
       onPanResponderTerminate: (_, g) => end(g.dx, g.dy, true),
     }).panHandlers;
   }, []);
@@ -180,7 +229,7 @@ export function Tracks() {
             }))}
             {chosen && !held && [chosen.start, chosen.end].map((f, k) => <View key={k} style={[s.handle, { left: f * scale - 7, top: chosenRow * ROW + ROW / 2 - 8 }]} />)}
           </Animated.View>
-          {p.tracks.map((t, i) => <View key={t.id} pointerEvents="none" style={[s.icon, { top: i * ROW }]}><Icon name={t.role === 'beat' ? 'note' : 'mic'} size={18} color={t.id === v.trackId ? C.brand : t.mute ? C.faint : C.white} /></View>)}
+          {p.tracks.map((t, i) => <View key={t.id} pointerEvents="none" style={[s.icon, { top: i * ROW }, t.id === v.trackId && { backgroundColor: C.brandRow }]}><Icon name={t.role === 'voice' ? 'mic' : 'note'} size={18} color={t.id === v.trackId ? C.brand : t.mute ? C.faint : C.white} />{t.effects.some((e) => e.enabled) && <Txt style={[s.iconFx, t.id === v.trackId && { color: C.brand }]}>FX</Txt>}</View>)}
           <View style={[s.add, { top: p.tracks.length * ROW + 7 }]}><Tap label="Add track" onPress={() => nav.go({ name: 'newTrack' })} style={s.addButton}><Icon name="plus" size={21} /></Tap></View>
         </View>
       </ScrollView>
@@ -190,6 +239,7 @@ export function Tracks() {
           <Bare icon="split" label="Split at the line" onPress={() => { const r = splitRegion(p, chosen.id, st.clock.position); if (r) { st.edit(r.project, 'Split a clip'); st.set({ regionId: r.right }); } else st.say('Move the song until the line is where you want to cut.'); }} />
           <Bare icon="trash" label="Delete clip" onPress={() => st.edit(deleteRegion(p, chosen.id), 'Deleted a clip')} />
           <Bare icon="dup" label="Copy clip" onPress={() => { const r = copyRegion(p, chosen.id); if (r) { st.edit(r.project, 'Copied a clip'); st.set({ regionId: r.copy }); } }} />
+          <Bare icon="loop" label="Loop this clip" onPress={() => st.loop({ on: true, start: chosen.start, end: chosen.end })} />
           <Bare icon="more" label="More for this clip" onPress={() => setMore(true)} />
         </View>
       )}
@@ -229,9 +279,9 @@ export function BigLane({ height }: { height: number }) {
 
 const s = StyleSheet.create({
   area: { flex: 1, overflow: 'hidden' }, clock: { fontSize: 13, fontWeight: '500', fontVariant: ['tabular-nums'] }, clockBox: { position: 'absolute', left: 0, top: 0, bottom: 0, paddingLeft: 14, paddingRight: 8, justifyContent: 'center', backgroundColor: C.black },
-  ruler: { height: 36 }, rulerLane: { position: 'absolute', left: RULER_LEFT, right: 50, top: 0, bottom: 0, overflow: 'hidden' }, rulerSong: { position: 'absolute', left: 0, top: 17, height: 19, backgroundColor: '#12300A' }, magnet: { position: 'absolute', right: 12, top: 0 },
+  ruler: { height: 36 }, rulerLane: { position: 'absolute', left: RULER_LEFT, right: 50, top: 0, bottom: 0, overflow: 'hidden' }, loop: { position: 'absolute', top: 17, height: 18, borderRadius: 5, backgroundColor: '#1A2A15', borderWidth: 1, borderColor: '#2D4425' }, loopOn: { backgroundColor: C.brand, borderColor: C.brand }, loopIcon: { position: 'absolute', left: 11, top: 1 }, grip: { position: 'absolute', top: 3, bottom: 3, width: 3, borderRadius: 2, backgroundColor: 'rgba(4,16,2,0.55)' }, magnet: { position: 'absolute', right: 12, top: 0 },
   bar: { position: 'absolute', top: 0, bottom: 0, borderLeftWidth: 1, borderColor: 'rgba(255,255,255,0.45)', paddingLeft: 5, width: 50 }, barText: { fontSize: 11, color: 'rgba(255,255,255,0.78)' }, beat: { position: 'absolute', bottom: 0, height: 10, borderLeftWidth: 1, borderColor: 'rgba(255,255,255,0.25)' },
-  row: { position: 'absolute', left: 0, right: 0, height: ROW - 1 }, rowOn: { backgroundColor: C.brandRow }, icon: { position: 'absolute', left: 0, width: 34, height: ROW - 1, alignItems: 'center', justifyContent: 'center' },
+  row: { position: 'absolute', left: 0, right: 0, height: ROW - 1 }, rowOn: { backgroundColor: C.brandRow }, icon: { position: 'absolute', left: 0, width: 34, height: ROW - 1, alignItems: 'center', justifyContent: 'center', gap: 3, backgroundColor: C.black }, iconFx: { fontSize: 9, fontWeight: '800', color: C.soft },
   name: { position: 'absolute', height: ROW - 1, justifyContent: 'center', alignItems: 'flex-start', gap: 4 }, nameText: { fontSize: 13, fontWeight: '600' }, fx: { borderRadius: 9, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: C.chip }, fxText: { fontSize: 11, fontWeight: '700' },
   clip: { position: 'absolute', borderRadius: 9, overflow: 'hidden', backgroundColor: C.clip, borderWidth: 1, borderColor: '#343834' }, clipOn: { backgroundColor: C.brandDark, borderColor: C.brandLine }, clipChosen: { borderWidth: 2, borderColor: C.white }, clipLifted: { opacity: 0.85, borderColor: C.white },
   takes: { position: 'absolute', bottom: 3, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 1, backgroundColor: C.brand }, takesText: { color: C.ink, fontSize: 11, fontWeight: '700' }, handle: { position: 'absolute', width: 15, height: 15, borderRadius: 8, backgroundColor: C.white },

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { SECTIONS } from '../guide';
@@ -38,16 +38,25 @@ function useSongs(deleted = false) {
   return { songs, load };
 }
 
+/** Every new song gets its name first. */
+function useNaming() {
+  const [name, setName] = useState<string | null>(null), then = useRef<() => unknown>(() => {});
+  return {
+    ask: (next: () => unknown) => { then.current = next; void studio().freeName().then(setName); },
+    dialog: <AskName title="Name your song" action="Create" value={name} onClose={() => setName(null)} onDone={async (title) => { await studio().newSong(title); await then.current(); }} />,
+  };
+}
+
 export function Create() {
-  const nav = useNav(), { songs } = useSongs();
-  const start = async (then?: () => unknown) => { await studio().newSong(); nav.go({ name: 'studio' }); await then?.(); };
+  const nav = useNav(), { songs } = useSongs(), naming = useNaming();
+  const start = (then?: () => unknown) => naming.ask(async () => { nav.go({ name: 'studio' }); await then?.(); });
   const tool = (label: string, icon: IconName, go: () => void) => <Tap label={label} onPress={go} style={s.tool}><View style={s.toolIcon}><Icon name={icon} size={24} /></View><Txt style={s.toolText}>{label}</Txt></Tap>;
   return (
     <View style={u.grow}>
       <ScrollView contentContainerStyle={s.page}>
         <Txt style={s.title}>Create</Txt>
         <View style={s.start}>
-          <Tap label="Start new song" onPress={async () => { await studio().newSong(); nav.go({ name: 'studio' }); nav.go({ name: 'newTrack' }); }} style={s.big}><Icon name="plus" size={26} color={C.ink} /><Txt style={s.bigText}>Start new song</Txt></Tap>
+          <Tap label="Start new song" onPress={() => start(() => nav.go({ name: 'newTrack' }))} style={s.big}><Icon name="plus" size={26} color={C.ink} /><Txt style={s.bigText}>Start new song</Txt></Tap>
           <View style={u.pair}>
             <Tap label="Import file" onPress={() => start(() => studio().importFile())} style={s.half}><Icon name="note" size={23} /><Txt style={u.rowTitle}>Import file</Txt></Tap>
             <Tap label="Record audio" onPress={() => start(() => studio().set({ panel: 'voice' }))} style={s.half}><Icon name="mic" size={23} /><Txt style={u.rowTitle}>Record audio</Txt></Tap>
@@ -72,12 +81,13 @@ export function Create() {
         </View>
       </ScrollView>
       <TabBar on="create" />
+      {naming.dialog}
     </View>
   );
 }
 
 export function Songs() {
-  const nav = useNav(), [deleted, setDeleted] = useState(false), { songs, load } = useSongs(deleted);
+  const nav = useNav(), naming = useNaming(), [deleted, setDeleted] = useState(false), { songs, load } = useSongs(deleted);
   const [find, setFind] = useState<string | null>(null), [byName, setByName] = useState(false), [menu, setMenu] = useState<S.SongInfo | null>(null), [rename, setRename] = useState<S.SongInfo | null>(null);
   const shown = useMemo(() => {
     const list = (songs ?? []).filter((x) => !find || x.title.toLowerCase().includes(find.toLowerCase()));
@@ -94,7 +104,7 @@ export function Songs() {
         <View style={s.sort}>
           <Txt style={[u.rowTitle, u.grow]}>{deleted ? 'Kept for 30 days' : byName ? 'A to Z' : 'Newest first'}</Txt>
           <Tap label="Change order" onPress={() => setByName(!byName)} style={u.bare}><Icon name="sort" /></Tap>
-          {!deleted && <Button label="New" icon="plus" kind="white" style={{ minHeight: 40, paddingHorizontal: 16 }} onPress={async () => { await studio().newSong(); nav.go({ name: 'studio' }); nav.go({ name: 'newTrack' }); }} />}
+          {!deleted && <Button label="New" icon="plus" kind="white" style={{ minHeight: 40, paddingHorizontal: 16 }} onPress={() => naming.ask(() => { nav.go({ name: 'studio' }); nav.go({ name: 'newTrack' }); })} />}
         </View>
         {songs && !shown.length && <Txt style={s.empty}>{find ? 'No song has that name.' : deleted ? 'Nothing here. Deleted songs wait here for 30 days.' : 'No songs yet. Tap New to start your first one.'}</Txt>}
         {shown.map((x) => (
@@ -105,6 +115,7 @@ export function Songs() {
         ))}
       </ScrollView>
       <TabBar on="songs" />
+      {naming.dialog}
       <Menu title={menu?.title} onClose={() => setMenu(null)} items={menu && (deleted ? [
         { label: 'Bring back', icon: 'undo', onPress: () => { S.restoreProject(menu.id); void load(); } },
         { label: 'Delete for good', icon: 'trash', danger: true, onPress: () => Alert.alert('Delete for good?', `"${menu.title}" and all its recordings will be erased. This cannot be undone.`, [{ text: 'Cancel' }, { text: 'Delete', style: 'destructive', onPress: () => { S.deleteProject(menu.id); void load(); } }]) },

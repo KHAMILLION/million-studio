@@ -111,9 +111,17 @@ export class Studio {
     this.enter(project);
     if (warnings[0]) this.say(warnings[0]);
   });
-  newSong = async (): Promise<void> => {
-    const count = (await S.listProjects()).length, project = createProject(`Song ${count + 1}`);
+  newSong = async (title: string): Promise<void> => {
+    const project = createProject(title);
+    await S.saveProject(project); // it has a name, so it belongs in the list from now on
     this.enter(project);
+  };
+  /** A name nobody has used yet, to start from. */
+  freeName = async (): Promise<string> => {
+    const used = new Set((await S.listProjects()).map((x) => x.title));
+    let n = 1;
+    while (used.has(`Song ${n}`)) n++;
+    return `Song ${n}`;
   };
   /** Goes back to where the user was when Android closed the app. */
   resume = async (s: S.Session): Promise<boolean> => {
@@ -223,7 +231,7 @@ export class Studio {
   private full(): boolean {
     const most = this.level() === 'fast' ? 16 : 8;
     if (this.view.project.tracks.length < most) return false;
-    this.say(`This phone's level allows ${most} tracks. You can change the level in Settings.`);
+    this.say(`This phone is set to ${most} tracks. Settings, Audio performance, Low latency allows 16.`);
     return true;
   }
   importFile = async (role: Track['role'] = 'beat'): Promise<void> => {
@@ -235,10 +243,19 @@ export class Studio {
     await this.run('Importing', async () => {
       const p = this.view.project, target = S.newAudioFile(p), name = picked.assets[0].name;
       const r = await engine.importAudio(picked.assets[0].uri, target.uri);
-      const next = E.addImport(p, { id: target.id, file: target.file, kind: 'import', name, channels: r.channels, frames: r.frames, sampleRate: 48000 }, role);
+      let next = E.addImport(p, { id: target.id, file: target.file, kind: 'import', name, channels: r.channels, frames: r.frames, sampleRate: 48000 }, role);
+      const track = next.tracks[next.tracks.length - 1], first = !p.tracks.some((t) => t.clips.length);
+      // The first sound of a song sets its tempo. Later ones only say theirs.
+      this.set({ busy: 'Finding the tempo' });
+      const found = await engine.tempo(target.uri).catch(() => null), bpm = E.tempoInName(name) ?? found?.bpm ?? 0;
+      if (first && bpm) {
+        next = E.setTempo(next, bpm);
+        if (found && found.firstSound > 240 && found.firstSound < 48000 * 3) next = E.skipSilence(next, E.regions(next, track)[0].id, found.firstSound);
+      }
       this.edit(next, 'Added a beat');
-      this.set({ trackId: next.tracks[next.tracks.length - 1].id });
-      this.say(`"${name}" is in your song.`);
+      this.set({ trackId: track.id });
+      this.say(!bpm ? (first ? `No steady beat was found in "${name}", so the tempo stays at ${p.tempoMap[0].bpm} BPM.` : `"${name}" is in your song.`)
+        : first ? `Tempo set to ${next.tempoMap[0].bpm} BPM from "${name}".` : Math.abs(bpm - p.tempoMap[0].bpm) < 0.5 ? `"${name}" is in your song, at the same tempo.` : `"${name}" is ${bpm} BPM. Your song stays at ${p.tempoMap[0].bpm}.`);
     });
   };
 
@@ -280,12 +297,26 @@ export class Studio {
   play = () => this.run('', async () => {
     const length = E.songLength(this.view.project);
     if (!length) { this.say('There is nothing to play yet. Import a beat or record.'); return; }
-    const from = this.clock.position >= length - 2400 ? 0 : this.clock.position;
+    const loop = E.loopOf(this.view.project);
+    let from = this.clock.position >= length - 2400 ? 0 : this.clock.position;
+    if (loop.on && (from < loop.start || from >= loop.end)) from = loop.start;
+    this.sendLoop();
     await this.load();
     await engine.play(from);
     this.begin('playing');
     this.tick({ position: from });
   });
+  private sendLoop(): void { const l = E.loopOf(this.view.project); engine.setLoop(l.on ? l.start : 0, l.on ? l.end : 0); }
+  /** Changes the part that repeats. Heard at once, also while playing. */
+  loop = (l: E.Loop): void => {
+    const was = E.loopOf(this.view.project), next = E.setLoop(this.view.project, l), now = E.loopOf(next), bar = E.framesPerBar(next);
+    this.edit(next, 'Changed the loop', { sound: false, undo: false });
+    if (now.on !== was.on) this.say(now.on ? `Loop on: bars ${Math.floor(now.start / bar + 0.01) + 1} to ${Math.max(Math.floor(now.start / bar + 0.01) + 1, Math.ceil(now.end / bar - 0.01))}` : 'Loop off');
+    if (this.view.mode !== 'playing') return;
+    this.sendLoop();
+    const at = engine.status().position;
+    void engine.play(now.on && (at < now.start || at >= now.end) ? now.start : at).catch(() => void this.stop());
+  };
   toggle = (): Promise<unknown> => (this.view.mode === 'stopped' ? this.play() : this.stop());
 
   record = () => this.run('', async () => {
@@ -299,6 +330,9 @@ export class Studio {
     this.set({ trackId: track.id, panel: 'voice', tab: 'tracks', mixer: false, regionId: '', lastTake: '' });
     this.livePeaks = [];
     const from = Math.max(0, Math.round(this.clock.position)), target = S.newAudioFile(p);
+    const chosen = this.view.settings.input, input = chosen && engine.inputs().find((x) => x.kind === chosen);
+    engine.setInputDevice(input ? input.id : 0);
+    if (chosen && !input) this.say(chosen === 'phone' ? 'The phone microphone was not found. Another one is used.' : 'That microphone is not plugged in. Another one is used.');
     await this.load(track.id);
     // From here on the take is safe: if the app dies, this note brings it back.
     await S.beginTake(p, { id: target.id, file: target.file, startFrame: from, trackId: track.id, delayMs: now.headphones === 'none' ? this.view.settings.speakerDelayMs : undefined });
@@ -382,6 +416,7 @@ export class Studio {
     if ((await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) !== PermissionsAndroid.RESULTS.GRANTED) throw new Error('The delay test needs the microphone.');
     if (engine.deviceInfo().headphones !== 'none') throw new Error('Please unplug or disconnect earphones first. This test uses the speaker.');
     await engine.setLevel(this.level());
+    engine.setInputDevice(0);
     const r = await engine.measureDelay();
     if (!r.ok) throw new Error(r.error);
     await this.changeSettings({ speakerDelayMs: r.ms });

@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 28 December 2026, version 0.2.1.
+Last updated: 28 December 2026, version 0.3.0.
 
 A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
 
@@ -10,14 +10,26 @@ A virtual phone proves that the code runs. It does not prove real microphone, sp
 | --- | --- | --- | --- | --- |
 | 28 December 2026 | Infinix X6728B, the owner's | test-3 (0.1.0) | Installing, opening, importing an M4A file | Works, seen in a screenshot |
 | 28 December 2026 | Infinix X6728B, the owner's | test-3 (0.1.0) | Recording | Works, reported by the owner. No measurements yet |
+| 28 December 2026 | Infinix X6728B, Android 15, 3.7 GB | test-6 (0.2.1) | The app's own engine test, 15 seconds a step, wired earphones | **All 13 checks passed.** See below |
 
-Everything new since 0.2.0 has not been on a real phone yet.
+| Measured on the Infinix X6728B, level Balanced | Result |
+| --- | --- |
+| 8 tracks | No missed audio, 1 system dropout, 6% load |
+| 8 tracks with 32 effects | No missed audio, 1 system dropout, 56% load. The limit is 70% |
+| Screen frozen for 2 seconds | No missed audio, 1 system dropout |
+| Recording while playing | 24-bit, nothing lost, system delay estimate 94.2 ms |
+| Export | WAV, M4A and MP3 read back as the same music |
+
+The 1 dropout is within the pass mark, which allows one while starting. The ten-minute test has not been run. Everything new in 0.3.0 has not been on a real phone yet.
 
 ## 2. Implemented, and tested on a computer only
 
 | Feature | Evidence |
 | --- | --- |
 | Playing 8 tracks in sync, recording on the beat, keeping time after storage stalls | Engine tests |
+| Looping a part of the song | No gap, no drift between tracks over many rounds. Recording ignores it |
+| Finding the tempo of an import | 35 of 37 made beats exact, 2 at half or double. Right on test music, and none claimed for speech |
+| Choosing the microphone | Engine test for the request. Needs a real phone to prove |
 | Metronome and count-in, made inside the engine | Ticks exact to the sample. Never in an export |
 | EQ, compressor, delay, reverb | Measured with test signals |
 | Volume, pan, mute, solo | Engine tests |
@@ -40,7 +52,7 @@ See the newest release for the result of its own run. The self test covers impor
 
 | Feature | What is missing |
 | --- | --- |
-| Everything since 0.2.0 on a real phone | Not tested |
+| Everything new in 0.3.0 on a real phone | Not tested |
 | M4A export | Adds about 43 ms of silence at the start, which the AAC format normally causes. WAV, AIFF and MP3 have none |
 | Files picked while Android closes the app | The song comes back, but the file has to be picked again |
 | Recording with the screen off or the app in the background | The take is finished and kept, because Android silences the microphone |
@@ -54,7 +66,7 @@ See the newest release for the result of its own run. The self test covers impor
 
 **Pitch correction, required for the first release.** Applied to a recorded take by key, scale, amount and speed. The original recording is kept. It is the next piece of work. The Pitch panel says that it is not there yet.
 
-Also planned: FLAC and Opus export · rhymes in the writing guide · looping · time-stretch and noise reduction · hearing yourself while recording · drum pads and instruments · iPhone · desktop and web.
+Also planned: FLAC and Opus export · rhymes in the writing guide · recording takes in a loop · time-stretch and noise reduction · hearing yourself while recording · drum pads and instruments · iPhone · desktop and web.
 
 ## The first proof
 

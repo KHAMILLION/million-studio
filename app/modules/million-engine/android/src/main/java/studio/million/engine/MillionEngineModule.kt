@@ -18,6 +18,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -41,6 +42,9 @@ class MillionEngineModule : Module() {
     Function("setTrackSolo") { track: Int, on: Boolean -> Native.setTrackSolo(track, on) }
     Function("setMasterGain") { gain: Float -> Native.setMasterGain(gain) }
     Function("setClick") { volume: Float -> Native.setClick(volume) }
+    Function("setLoop") { from: Double, to: Double -> Native.setLoop(from.toLong(), to.toLong()) }
+    Function("setInputDevice") { id: Int -> Native.setInputDevice(id) }
+    Function("inputs") { inputs() }
     Function("setTrackMute") { track: Int, on: Boolean -> Native.setTrackMute(track, on) }
     Function("exportProgress") { Native.exportProgress() }
     Function("exportBegin") { Native.exportBegin() }
@@ -79,6 +83,9 @@ class MillionEngineModule : Module() {
     }
     AsyncFunction("peaks") Coroutine { uri: String, framesPerPeak: Int ->
       withContext(Dispatchers.IO) { Native.peaks(Files.path(uri), framesPerPeak) }
+    }
+    AsyncFunction("tempo") Coroutine { uri: String ->
+      withContext(Dispatchers.IO) { Native.tempo(Files.path(uri)) }
     }
     AsyncFunction("loudness") Coroutine { uri: String ->
       withContext(Dispatchers.IO) { Native.loudness(Files.path(uri)) }
@@ -132,6 +139,26 @@ class MillionEngineModule : Module() {
       if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
       else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
+  }
+
+  /**
+   * The microphones that can be recorded from right now. Bluetooth ones are
+   * left out: Android only opens them in phone-call quality, and very late.
+   */
+  private fun inputs(): String {
+    val list = JSONArray()
+    val seen = mutableSetOf<String>()
+    for (d in audio.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
+      val kind = when (d.type) {
+        AudioDeviceInfo.TYPE_BUILTIN_MIC -> "phone"
+        AudioDeviceInfo.TYPE_WIRED_HEADSET -> "earphones"
+        AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY -> "usb"
+        else -> continue
+      }
+      // Phones list each of their own microphones. The first is the main one.
+      if (seen.add(kind)) list.put(JSONObject().put("id", d.id).put("kind", kind).put("name", d.productName?.toString() ?: ""))
+    }
+    return list.toString()
   }
 
   private fun deviceInfo(): String {

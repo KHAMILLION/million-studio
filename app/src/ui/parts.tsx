@@ -43,6 +43,11 @@ export function Row({ title, note, value, onPress, right }: { title: string; not
   const body = <><View style={u.grow}><Txt style={u.rowTitle}>{title}</Txt>{note ? <Txt style={u.note}>{note}</Txt> : null}</View>{value ? <Txt style={{ color: C.soft }}>{value}</Txt> : null}{right}{onPress && <Icon name="right" size={16} color={C.soft} />}</>;
   return onPress ? <Tap label={title} onPress={onPress} style={u.row}>{body}</Tap> : <View style={u.row}>{body}</View>;
 }
+export const Radio = ({ title, note, on, onPress, disabled }: { title: string; note?: string; on: boolean; onPress: () => void; disabled?: boolean }) => (
+  <Pressable accessibilityRole="radio" accessibilityLabel={title} accessibilityState={{ checked: on, disabled: !!disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [u.row, pressed && u.pressed, disabled && u.off]}>
+    <View style={u.grow}><Txt style={u.rowTitle}>{title}</Txt>{note ? <Txt style={u.note}>{note}</Txt> : null}</View><View style={[u.radio, on && { borderColor: C.brand }]}>{on && <View style={u.radioDot} />}</View>
+  </Pressable>
+);
 export const Line = () => <View style={u.line} />;
 
 /** A finger-friendly slider. `onChange` runs while dragging, `onDone` once at the end. */
@@ -97,22 +102,22 @@ export function PanKnob({ label, value, onChange, onDone, color }: { label: stri
 
 // ---- Things that lie over the screen ----
 
-export interface MenuItem { label: string; icon?: IconName; onPress: () => unknown; danger?: boolean; note?: string }
+export interface MenuItem { label: string; icon?: IconName; onPress: () => unknown; danger?: boolean; note?: string; on?: boolean; disabled?: boolean }
 export function Menu({ title, items, onClose }: { title?: string; items: MenuItem[] | null; onClose: () => void }) {
   return (
     <Modal visible={!!items} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <Pressable style={u.shade} onPress={onClose} accessibilityLabel="Close menu"><View style={u.sheet} onStartShouldSetResponder={() => true}>
         {title ? <Txt style={u.sheetTitle} lines={2}>{title}</Txt> : null}
         {(items ?? []).map((m) => (
-          <Tap key={m.label} label={m.label} onPress={() => { onClose(); m.onPress(); }} style={u.menuItem}>
-            {m.icon && <Icon name={m.icon} color={m.danger ? '#FF5A5A' : C.white} />}<View style={u.grow}><Txt style={[u.rowTitle, m.danger && { color: '#FF5A5A' }]}>{m.label}</Txt>{m.note ? <Txt style={u.note}>{m.note}</Txt> : null}</View>
+          <Tap key={m.label} label={m.label} on={m.on} disabled={m.disabled} onPress={() => { onClose(); m.onPress(); }} style={u.menuItem}>
+            {m.icon && <Icon name={m.icon} color={m.danger ? '#FF5A5A' : C.white} />}<View style={u.grow}><Txt style={[u.rowTitle, m.danger && { color: '#FF5A5A' }]}>{m.label}</Txt>{m.note ? <Txt style={u.note}>{m.note}</Txt> : null}</View>{m.on && <Icon name="check" color={C.brand} />}
           </Tap>
         ))}
       </View></Pressable>
     </Modal>
   );
 }
-export function AskName({ title, value, action, onDone, onClose }: { title: string; value: string | null; action: string; onDone: (v: string) => void; onClose: () => void }) {
+export function AskName({ title, value, action, numeric, onDone, onClose }: { title: string; value: string | null; action: string; numeric?: boolean; onDone: (v: string) => void; onClose: () => void }) {
   const [text, setText] = useState('');
   useEffect(() => { if (value !== null) setText(value); }, [value]);
   const done = () => { const v = text.trim(); if (v) { onClose(); onDone(v); } };
@@ -120,7 +125,7 @@ export function AskName({ title, value, action, onDone, onClose }: { title: stri
     <Modal visible={value !== null} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <Pressable style={[u.shade, { justifyContent: 'center' }]} onPress={onClose} accessibilityLabel="Close"><View style={[u.sheet, { borderRadius: 26, margin: 24, padding: 20, gap: 14 }]} onStartShouldSetResponder={() => true}>
         <Txt style={u.sheetTitle2}>{title}</Txt>
-        <TextInput value={text} onChangeText={setText} autoFocus selectTextOnFocus maxLength={80} onSubmitEditing={done} returnKeyType="done" style={u.input} selectionColor={C.brand} accessibilityLabel={title} />
+        <TextInput value={text} onChangeText={setText} autoFocus selectTextOnFocus maxLength={80} keyboardType={numeric ? 'decimal-pad' : 'default'} onSubmitEditing={done} returnKeyType="done" style={u.input} selectionColor={C.brand} accessibilityLabel={title} />
         <View style={u.pair}><Button label="Cancel" onPress={onClose} style={u.grow} /><Button label={action} kind="main" onPress={done} style={u.grow} /></View>
       </View></Pressable>
     </Modal>
@@ -135,6 +140,7 @@ export const u = StyleSheet.create({
   button: { minHeight: 48, borderRadius: 24, paddingHorizontal: 18, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' }, buttonText: { fontSize: 15, fontWeight: '700' },
   toggle: { width: 48, height: 28, borderRadius: 14, backgroundColor: '#383B38' }, knob: { position: 'absolute', top: 3, width: 22, height: 22, borderRadius: 11, backgroundColor: C.white },
   row: { minHeight: 56, paddingHorizontal: 18, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 10 }, rowTitle: { fontSize: 15, fontWeight: '600' }, note: { color: C.soft, fontSize: 13, marginTop: 2 },
+  radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: C.faint, alignItems: 'center', justifyContent: 'center' }, radioDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: C.brand },
   slider: { height: 32, justifyContent: 'center', flexGrow: 1 }, bar: { position: 'absolute', left: 0, right: 0, height: 5, borderRadius: 3 }, rail: { marginHorizontal: 8, height: 16 }, thumb: { position: 'absolute', width: 16, height: 16, borderRadius: 8, marginLeft: -8 },
   panKnob: { width: 28, height: 28 },
   shade: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' }, sheet: { backgroundColor: '#161816', borderTopLeftRadius: 28, borderTopRightRadius: 28, borderWidth: 1, borderColor: C.glassLine, paddingTop: 18, paddingBottom: 34 },

@@ -29,6 +29,8 @@ internal object Native {
   external fun setTrackSolo(track: Int, on: Boolean): Boolean
   external fun setMasterGain(gain: Float): Boolean
   external fun setClick(volume: Float): Boolean
+  external fun setLoop(from: Long, to: Long)
+  external fun setInputDevice(id: Int)
   external fun setTrackMute(track: Int, on: Boolean): Boolean
   external fun measureDelay(): String
   external fun exportProgress(): Float
@@ -44,6 +46,7 @@ internal object Native {
 
   external fun peaks(path: String, framesPerPeak: Int): String
   external fun loudness(path: String): String
+  external fun tempo(path: String): String
   external fun encodeAiff(wav: String, target: String, bits: Int): String
   external fun encodeMp3(wav: String, target: String, kbps: Int, title: ByteArray): String
 

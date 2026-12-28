@@ -260,7 +260,32 @@ export const keepChosen = (p: Project, id: string): Project => edit(p, id, (g) =
 
 // ---- Song ----
 
-export const setTempo = (p: Project, bpm: number): Project => ({ ...p, tempoMap: [{ tick: 0, bpm: Math.round(Math.max(40, Math.min(240, bpm)) * 10) / 10 }] });
+/** Sound stays where it is. The loop keeps its bars, so it moves with the tempo. */
+export function setTempo(p: Project, bpm: number): Project {
+  const next = { ...p, tempoMap: [{ tick: 0, bpm: Math.round(Math.max(40, Math.min(240, bpm)) * 10) / 10 }] }, by = tempoOf(p) / tempoOf(next), loop = p.settings.loop ? loopOf(p) : null;
+  return loop ? setLoop(next, { ...loop, start: loop.start * by, end: loop.end * by }) : next;
+}
+export interface Loop { on: boolean; start: number; end: number }
+/** The part that repeats. Until the user picks one, it lies over the first four bars, switched off. */
+export function loopOf(p: Project): Loop {
+  const l = p.settings.loop as Partial<Loop> | undefined;
+  if (l && Number.isFinite(l.start) && Number.isFinite(l.end) && l.start! >= 0 && l.end! > l.start!) return { on: l.on === true, start: Math.round(l.start!), end: Math.round(l.end!) };
+  return { on: false, start: 0, end: Math.round(framesPerBar(p) * 4) };
+}
+export function setLoop(p: Project, l: Loop): Project {
+  const start = Math.max(0, Math.round(l.start));
+  return { ...p, settings: { ...p.settings, loop: { on: l.on, start, end: Math.max(start + Math.round(framesPerBeat(p)), Math.round(l.end)) } } };
+}
+/** Moves the first sound of an import to the start of the song, on beat one. Nothing is cut from the file. */
+export function skipSilence(p: Project, regionId: string, frames: number): Project {
+  const r = findRegion(p, regionId)?.region;
+  return r && frames > 0 && frames < r.end - r.start - 480 ? moveRegion(trimRegion(p, regionId, r.start + frames, r.end), regionId, r.start) : p;
+}
+/** A tempo written in a file name, as in "Afro 102bpm.mp3". */
+export function tempoInName(name: string): number | null {
+  const m = /(?:^|[^\d.])(\d{2,3}(?:\.\d+)?)[\s_-]*bpm/i.exec(name) ?? /bpm[\s_-]*(\d{2,3}(?:\.\d+)?)(?!\d)/i.exec(name), n = m ? Number(m[1]) : 0;
+  return n >= 40 && n <= 240 ? n : null;
+}
 export const setBeatsPerBar = (p: Project, numerator: number, denominator = 4): Project => ({ ...p, timeSignatures: [{ tick: 0, numerator, denominator }] });
 export const framesPerBeat = (p: Project) => (p.sampleRate * 60) / tempoOf(p);
 export const framesPerBar = (p: Project) => framesPerBeat(p) * beatsPerBar(p);

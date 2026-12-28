@@ -10,6 +10,7 @@
 #include "million/engine.h"
 #include "million/import_writer.h"
 #include "million/media_file.h"
+#include "million/tempo.h"
 
 using namespace million;
 
@@ -415,6 +416,59 @@ TEST(shape, "Waveform: the drawn shape follows the sound") {
   auto x = sine(400, 48000, 0.25f); for (size_t i = 24000; i < x.size(); ++i) x[i] *= 4; saveWav(tmp("sh.wav"), x, 1);
   std::vector<uint8_t> p; std::string e; CHECK(wavPeaks(tmp("sh.wav"), 480, p, e)); CHECK(p.size() == 100);
   NEAR(p[10], 64, 1); NEAR(p[90], 255, 1); CHECK(!wavPeaks(tmp("nope.wav"), 480, p, e));
+}
+TEST(loop, "Loop: a part repeats without a gap, all tracks together, and recording ignores it") {
+  auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); SimDevice* d = sim.get(); Engine e(std::move(sim), {4, 4, 1500, 16});
+  // Every second has its own level, so the order of what is heard can be read back.
+  std::vector<float> steps(48000 * 8); for (size_t i = 0; i < steps.size(); ++i) steps[i] = 0.05f * float(1 + i / 48000);
+  saveWav(tmp("steps.wav"), steps, 1); auto song = oneClip(tmp("steps.wav"), 48000 * 8); song.tracks.push_back(song.tracks[0]); song.tracks[1].gain = -1.0f;
+  CHECK(e.setSong(oneClip(tmp("steps.wav"), 48000 * 8)).ok);
+  e.setLoop(48000 * 2 + 1000, 48000 * 4 + 1000);  // not on a block boundary, on purpose
+  CHECK(e.play(48000).ok); waitUntil([&] { return d->captured.size() / 2 > 48000 * 9; }); CHECK(e.status().state == State::Playing); CHECK(e.status().position < 48000 * 4 + 1000); e.stop();
+  auto level = [&](double at) { return d->captured[size_t(at * 48000) * 2]; };
+  size_t start = 0; while (start < d->captured.size() && d->captured[start] == 0) start += 2; const double s0 = double(start / 2) / 48000;
+  // From second 1: 1, 2, 3, then again 2, 3, 2, 3 ... with one second and 1000 samples of offset.
+  const double off = 1000.0 / 48000;
+  for (int round = 0; round < 3; ++round) { NEAR(level(s0 + 1 + off + 2 * round + 0.5), 0.15, 1e-3); NEAR(level(s0 + 1 + off + 2 * round + 1.5), 0.20, 1e-3); }
+  // The seam: silence for a moment at most, never a repeated or missing piece.
+  for (int k = -200; k < 200; ++k) { const float v = level(s0 + 3 + off + k / 48000.0); CHECK(v >= 0 && v <= 0.2502f); }
+  // Two tracks that cancel out stay cancelled for many rounds: they never drift apart.
+  CHECK(e.setSong(song).ok); e.setLoop(10000, 10000 + 7777); CHECK(e.play(0).ok); waitUntil([&] { return d->captured.size() / 2 > 48000 * 6; }); e.stop();
+  float worst = 0; for (float v : d->captured) worst = std::max(worst, std::fabs(v)); CHECK(worst < 1e-6f);
+  // Starting after the loop plays to the end. A recording goes straight on.
+  CHECK(e.setSong(oneClip(tmp("steps.wav"), 48000 * 8)).ok); e.setLoop(0, 48000); CHECK(e.play(48000 * 6).ok); waitUntil([&] { return e.status().state == State::Ended; }); CHECK(e.status().state == State::Ended); e.stop();
+  CHECK(e.record(tmp("nl.wav"), 0).ok); waitUntil([&] { return e.status().position > 48000 * 3; }); CHECK(e.status().position > 48000 * 3); CHECK(e.stop().ok);
+}
+TEST(microphone, "Microphone: the chosen one is asked for, also after a change") {
+  auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); SimDevice* d = sim.get(); Engine e(std::move(sim));
+  CHECK(e.record(tmp("m1.wav"), 0).ok); CHECK(d->config.inputDevice == 0); e.stop(); e.setInputDevice(17); CHECK(e.record(tmp("m2.wav"), 0).ok); CHECK(d->config.inputDevice == 17); e.stop();
+}
+TEST(tempo, "Tempo: beats of many styles are read correctly, and speech-like sound is not given one") {
+  uint32_t seed = 5; auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return double(seed) / 2147483648.0 - 1; };
+  // Patterns over 16 steps of a quarter beat: kick, snare, hat.
+  struct Style { const char* name; const char* kick; const char* snare; const char* hat; std::vector<double> bpm; };
+  const std::vector<Style> styles = {
+      {"four on the floor", "x...x...x...x...", "....x.......x...", "..x...x...x...x.", {112, 116, 120, 124, 128, 134}}, {"afrobeats", "x..x..x...x.....", "......x.....x...", "x.xxx.xxx.xxx.xx", {96, 98, 100, 102, 104, 105, 107, 110, 113, 116, 118}},
+      {"amapiano", "x...x...x...x...", "...x..x....x..x.", "x.x.x.x.x.x.x.x.", {108, 110, 112, 113, 115, 117}}, {"hip hop", "x.....x.x.......", "....x.......x...", "x.x.x.x.x.x.x.x.", {78, 84, 88, 90, 93, 95.5}}, {"trap", "x......x..x.....", "........x.......", "x.x.x.xxx.x.xxx.", {125, 130, 135, 140, 143, 146, 150, 156}}};
+  int right = 0, all = 0;
+  for (auto& s : styles) for (double bpm : s.bpm) {
+    const int lead = 2400; std::vector<float> x(48000 * 16 + lead); const double step = 48000 * 15 / bpm;
+    for (int n = 0; lead + n * step + 9000 < double(x.size()); ++n) {
+      const size_t at = size_t(lead + n * step); const int k = n % 16;
+      if (s.kick[k] == 'x') for (int i = 0; i < 9000; ++i) x[at + size_t(i)] += float(0.8 * std::exp(-i / 2500.0) * std::sin(2 * M_PI * (50 * i / 48000.0 + 1.5 * (1 - std::exp(-i / 700.0)))));
+      if (s.snare[k] == 'x') for (int i = 0; i < 6000; ++i) x[at + size_t(i)] += float(0.45 * std::exp(-i / 1400.0) * rnd());
+      if (s.hat[k] == 'x') for (int i = 0; i < 1500; ++i) x[at + size_t(i)] += float(0.15 * std::exp(-i / 300.0) * rnd());
+    }
+    for (size_t i = lead; i < x.size(); ++i) x[i] += float(0.1 * std::sin(2 * M_PI * 220 * double(i) / 48000));
+    saveWav(tmp("t.wav"), x, 1, 24); auto r = findTempo(tmp("t.wav")); ++all;
+    const bool same = std::fabs(r.bpm - bpm) < 0.11, octave = std::fabs(r.bpm * 2 - bpm) < 0.2 || std::fabs(r.bpm - bpm * 2) < 0.2; right += same;
+    if (!same) std::cout << "    " << s.name << " " << bpm << " read as " << r.bpm << "\n";
+    CHECK(same || octave); CHECK(std::llabs(r.firstSound - lead) < 480);
+  }
+  std::cout << "    " << right << " of " << all << " exact, the others half or double\n"; CHECK(right >= all * 9 / 10);
+  std::vector<float> talk(48000 * 12); double env = 0; for (size_t i = 0; i < talk.size();) { const size_t len = size_t(3000 + (rnd() + 1) * 9000), gap = size_t((rnd() + 1) * 7000); const double hz = 110 + 60 * rnd(); for (size_t k = 0; k < len && i < talk.size(); ++k, ++i) { env = std::sin(M_PI * double(k) / double(len)); talk[i] = float(0.4 * env * std::sin(2 * M_PI * hz * double(k) / 48000) + 0.05 * env * rnd()); } i += gap; }
+  saveWav(tmp("talk.wav"), talk, 1); CHECK(findTempo(tmp("talk.wav")).bpm == 0);
+  saveWav(tmp("none.wav"), std::vector<float>(48000 * 10), 1); CHECK(findTempo(tmp("none.wav")).bpm == 0); CHECK(!findTempo(tmp("missing.wav")).ok);
 }
 TEST(speed, "Speed: how much faster than real time 8 tracks with 17 effects render") {
   auto song = eightTracks(60, true); auto a = std::chrono::steady_clock::now(); CHECK(Engine::exportWav(song, tmp("s.wav"), 16).ok);

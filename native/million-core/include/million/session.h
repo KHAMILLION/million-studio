@@ -99,6 +99,9 @@ class Session {
   Session(const SongSpec& song, std::shared_ptr<MixControls> controls, int64_t startFrame,
           int prefetchFrames);
 
+  // Repeats one part of the song without a gap. Set before open().
+  void setLoop(int64_t from, int64_t to) { if (to - from >= kMaxBlock && start_ < to) { loopFrom_ = std::max<int64_t>(0, from); loopTo_ = to; } }
+
   bool open(std::string& error);  // opens every audio file and checks it
   bool fill();                    // disk thread: true if anything was read
   void process(const float* in, float* out, int frames) noexcept;  // audio thread
@@ -136,6 +139,8 @@ class Session {
   SongSpec song_;
   std::shared_ptr<MixControls> controls_;
   int64_t start_, end_, fillAt_;
+  int64_t loopFrom_ = 0, loopTo_ = 0;  // loopTo_ is 0 without a loop
+  bool wrapped_ = false;               // disk side: has come round at least once
   std::vector<std::unique_ptr<Track>> tracks_;
   std::vector<float> diskMix_, diskMono_;
   std::vector<float> scratch_, dry_;

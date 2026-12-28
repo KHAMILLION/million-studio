@@ -117,6 +117,7 @@ Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int count
   auto session = std::make_unique<Session>(song_, controls_, std::max<int64_t>(0, from),
                                            perf_.prefetchMs * kRate / 1000);
   Result r;
+  if (!recorder && loopTo_ > loopFrom_) session->setLoop(loopFrom_, loopTo_);
   if (!session->open(r.error)) { r.ok = false; return r; }
   session->fill();  // ready before the first callback, so the start is clean
   const bool recording = recorder != nullptr;
@@ -125,6 +126,7 @@ Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int count
     lost_.store(false);
     DeviceConfig cfg;
     cfg.input = recording;
+    cfg.inputDevice = inputDevice_;
     cfg.bufferBursts = perf_.bufferBursts;
     if (!device_->open(cfg, this, r.error)) { r.ok = false; return r; }
     open_ = true;
@@ -143,6 +145,16 @@ Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int count
   }
   publish(std::move(session));
   return r;
+}
+
+void Engine::setLoop(int64_t from, int64_t to) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  loopFrom_ = std::max<int64_t>(0, from);
+  loopTo_ = to > loopFrom_ ? to : 0;
+}
+void Engine::setInputDevice(int id) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  inputDevice_ = std::max(0, id);
 }
 
 Result Engine::play(int64_t from) {

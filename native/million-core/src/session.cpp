@@ -146,11 +146,24 @@ bool Session::fill() {
     size_t space = size_t(-1);
     for (auto& t : tracks_) space = std::min(space, t->ring.space());
     if (tracks_.empty() || space < kMaxBlock * 2) return worked;
+    // Up to the end of the loop, or a whole block. The next round carries on
+    // from the start of the loop, so the repeat has no gap.
+    const int n = loopTo_ ? int(std::min<int64_t>(kMaxBlock, loopTo_ - fillAt_)) : kMaxBlock;
     for (auto& t : tracks_) {
-      readTrack(*t, fillAt_, diskMix_.data(), kMaxBlock);
-      t->ring.write(diskMix_.data(), kMaxBlock * 2);
+      readTrack(*t, fillAt_, diskMix_.data(), n);
+      if (loopTo_) {  // one millisecond of fade on each side of the seam, against a click
+        constexpr int kSeam = 48;
+        for (int i = 0; i < n; ++i) {
+          const int64_t left = loopTo_ - 1 - (fillAt_ + i), since = fillAt_ + i - loopFrom_;
+          float g = left < kSeam ? float(left) / kSeam : 1.0f;
+          if (wrapped_ && since < kSeam) g = std::min(g, float(since) / kSeam);
+          diskMix_[size_t(2 * i)] *= g; diskMix_[size_t(2 * i + 1)] *= g;
+        }
+      }
+      t->ring.write(diskMix_.data(), size_t(n) * 2);
     }
-    fillAt_ += kMaxBlock;
+    fillAt_ += n;
+    if (loopTo_ && fillAt_ >= loopTo_) { fillAt_ = loopFrom_; wrapped_ = true; }
     worked = true;
   }
 }
@@ -167,7 +180,9 @@ void Session::process(const float* in, float* out, int frames) noexcept {
       if (!faded_.load(std::memory_order_relaxed)) countIn_ -= n;
       position_.store(start_ - countIn_, std::memory_order_relaxed);
     } else {
+      if (loopTo_) n = int(std::min<int64_t>(n, loopTo_ - position_.load(std::memory_order_relaxed)));
       block(in, out, n);
+      if (loopTo_ && position_.load(std::memory_order_relaxed) >= loopTo_) position_.store(loopFrom_, std::memory_order_relaxed);
     }
     if (in) in += n;
     out += n * 2;
@@ -273,7 +288,7 @@ void Session::block(const float* in, float* out, int n) noexcept {
   const int64_t now = at + n;
   position_.store(now, std::memory_order_relaxed);
   if (fading && fade_ <= 0) faded_.store(true);
-  if (!runPastEnd && now >= end_) ended_.store(true);
+  if (!runPastEnd && !loopTo_ && now >= end_) ended_.store(true);
 }
 
 }  // namespace million

@@ -18,6 +18,7 @@
 #include "million/engine.h"
 #include "million/import_writer.h"
 #include "million/media_file.h"
+#include "million/tempo.h"
 #include "mp3_export.h"
 #include "oboe_device.h"
 
@@ -131,7 +132,7 @@ FN(jstring, status)(JNIEnv* env, jobject) {
       .add("load95", double(s.load95)).add("loadMax", double(s.loadMax)).add("delayMs", s.delayMs)
       .add("recordingFailed", s.recordingFailed).add("api", s.device.api)
       .add("burst", s.device.framesPerBurst).add("buffer", s.device.bufferFrames)
-      .add("lowLatency", s.device.lowLatency).add("exclusive", s.device.exclusive).done(env);
+      .add("lowLatency", s.device.lowLatency).add("exclusive", s.device.exclusive).add("inputDevice", s.device.inputDevice).done(env);
 }
 FN(jboolean, setEffectEnabled)(JNIEnv*, jobject, jint track, jint effect, jboolean on) { return engine().setEffectEnabled(track, effect, on); }
 FN(jboolean, setTrackGain)(JNIEnv*, jobject, jint track, jfloat gain) { return engine().setTrackGain(track, gain); }
@@ -139,6 +140,8 @@ FN(jboolean, setTrackPan)(JNIEnv*, jobject, jint track, jfloat pan) { return eng
 FN(jboolean, setTrackSolo)(JNIEnv*, jobject, jint track, jboolean on) { return engine().setTrackSolo(track, on); }
 FN(jboolean, setMasterGain)(JNIEnv*, jobject, jfloat gain) { return engine().setMasterGain(gain); }
 FN(jboolean, setClick)(JNIEnv*, jobject, jfloat volume) { return engine().setClick(volume); }
+FN(void, setLoop)(JNIEnv*, jobject, jlong from, jlong to) { engine().setLoop(from, to); }
+FN(void, setInputDevice)(JNIEnv*, jobject, jint id) { engine().setInputDevice(id); }
 FN(jboolean, setTrackMute)(JNIEnv*, jobject, jint track, jboolean on) { return engine().setTrackMute(track, on); }
 
 FN(jstring, measureDelay)(JNIEnv* env, jobject) {
@@ -195,6 +198,10 @@ FN(jstring, peaks)(JNIEnv* env, jobject, jstring path, jint framesPerPeak) {
   hex.reserve(p.size() * 2);
   for (uint8_t v : p) { hex += "0123456789abcdef"[v >> 4]; hex += "0123456789abcdef"[v & 15]; }
   return Json().add("ok", ok).add("error", error).add("peaks", hex).done(env);
+}
+FN(jstring, tempo)(JNIEnv* env, jobject, jstring path) {
+  const Tempo r = findTempo(text(env, path));
+  return Json().add("ok", r.ok).add("error", r.error).add("bpm", r.bpm).add("clarity", r.clarity).add("firstSound", r.firstSound).done(env);
 }
 FN(jstring, loudness)(JNIEnv* env, jobject, jstring path) {
   const Loudness r = measureLoudness(text(env, path));

@@ -20,6 +20,11 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 14 | Export in several industry formats, plus stems. No video | Engine tests, self test |
 | 15 | If Android closes the app, it opens again where the user stopped, even in the middle of a recording and without saving | `storage.test.ts`, and a test that kills the app on a virtual phone |
 | 16 | The owner's logo in green, centred on black with no box, shows each time the app opens, and during an export above a flowing wave that is the progress bar | `app/src/ui/Logo.tsx`, `Working.tsx` |
+| 17 | Panels slide down with a finger, and the mixer opens and closes with a swipe | `app/src/ui/slide.tsx` |
+| 18 | The bar above the tracks loops a part of the song | Engine test, self test |
+| 19 | The user picks the microphone: phone, earphones or USB | Engine test, by hand |
+| 20 | A new song is named first, and takes its tempo from the first imported file | `tempo.cpp` and its tests |
+| 21 | Settings use names from professional audio software, with radio buttons where one of several is chosen | Review |
 
 Also standing: the first release works offline and has no accounts; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 

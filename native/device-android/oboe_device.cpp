@@ -58,7 +58,12 @@ bool OboeDevice::open(const DeviceConfig& c, AudioCallback* callback, std::strin
         ->setInputPreset(oboe::InputPreset::VoiceRecognition)
         ->setBufferCapacityInFrames(std::max(burst * 8, c.sampleRate / 10))
         ->setErrorCallback(this);
+    if (c.inputDevice > 0) in.setDeviceId(c.inputDevice);
     r = in.openStream(in_);
+    if (r != oboe::Result::OK && c.inputDevice > 0) {  // it was just unplugged: use any other
+      in.setDeviceId(oboe::kUnspecified);
+      r = in.openStream(in_);
+    }
     if (r != oboe::Result::OK) return fail("The microphone could not be opened", r);
     settle_ = c.sampleRate / 10;
     cushion_ = std::max(1, in_->getFramesPerBurst());
@@ -69,6 +74,7 @@ bool OboeDevice::open(const DeviceConfig& c, AudioCallback* callback, std::strin
     if (r != oboe::Result::OK) return fail("The microphone could not be started", r);
   }
 
+  info_.inputDevice = in_ ? in_->getDeviceId() : 0;
   info_.api = oboe::convertToText(out_->getAudioApi());
   info_.sampleRate = out_->getSampleRate();
   info_.framesPerBurst = burst;

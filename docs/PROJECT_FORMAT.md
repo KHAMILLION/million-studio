@@ -28,7 +28,7 @@ A project is a folder. For sharing it will be packed as a zip file ending in `.m
 | `assets` | Audio files: `{ id, file, kind, name, channels, frames, sampleRate }`. `kind` is `import` or `recording` |
 | `tracks` | See below |
 | `lyrics` | List of `{ id, kind, name, text }`, in song order |
-| `settings` | Song settings such as the metronome. Settings of one phone do not belong here |
+| `settings` | Song settings. `loop` is `{ on, start, end }` in frames: the part that repeats while playing. Settings of one phone do not belong here |
 
 ### Track
 

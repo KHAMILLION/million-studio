@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, ScrollView, Share, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
 import { onlyTracks, songLength } from '../edit';
-import { engine, LEVELS, type Level, type Loudness } from '../engine';
+import { engine, LEVELS, suggestedLevel, type Level, type Loudness } from '../engine';
 import { toEngineSong, type Project } from '../format';
 import { NOTICES } from '../generated/notices';
 import { SECTIONS } from '../guide';
@@ -16,10 +16,11 @@ import { reportText, runSelfTest, type Report } from '../selftest';
 import { assetUri, deleteFile, exportFile, type ExportType } from '../storage';
 import { studio, useStudio } from '../studio';
 import { Icon } from '../ui/icons';
-import { Button, Card, Heading, Line, Round, Row, Tap, Toggle, Txt, u } from '../ui/parts';
+import { Button, Card, Heading, Line, Radio, Round, Row, Tap, Txt, u } from '../ui/parts';
 import { C } from '../ui/theme';
 import { Working } from '../ui/Working';
 import { TabBar } from './Home';
+import { useMicMenu } from './Panels';
 import { askDelay } from './Studio';
 
 // Export, the app's own settings, the phone test, the guide and the licences.
@@ -112,19 +113,20 @@ export function Export() {
 // ---- Settings of this phone ----
 
 export function Settings() {
-  const nav = useNav(), v = useStudio(), st = studio(), level = st.level(), d = st.phone;
+  const nav = useNav(), v = useStudio(), st = studio(), level = st.level(), d = st.phone, mic = useMicMenu();
   return (
     <View style={u.grow}>
       <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 24 }}>
         <Txt style={s.title}>Settings</Txt>
-        <View style={s.in}><Heading>Sound on this phone</Heading></View>
-        <Card>{(Object.keys(LEVELS) as Level[]).map((l, i) => <View key={l}>{i > 0 && <Line />}<Row title={{ basic: 'Safe', standard: 'Normal', fast: 'Fast' }[l]} note={LEVELS[l].about} right={<Toggle label={LEVELS[l].about} value={l === level} onChange={() => st.changeSettings({ level: l })} />} /></View>)}</Card>
-        <Txt style={s.hint}>If sound crackles, choose the level above. More safety means a little more delay when you press play.</Txt>
+        <View style={s.in}><Heading>Audio performance</Heading></View>
+        <Card>{(Object.keys(LEVELS) as Level[]).map((l, i) => <View key={l}>{i > 0 && <Line />}<Radio title={{ basic: 'High stability', standard: 'Balanced', fast: 'Low latency' }[l]} note={`${LEVELS[l].about}${l === suggestedLevel(d) ? '. Recommended' : ''}`} on={l === level} onPress={() => st.changeSettings({ level: l })} /></View>)}</Card>
+        <Txt style={s.hint}>If playback crackles, choose High stability. Low latency reacts faster, but a slower phone may drop sound.</Txt>
         <View style={[s.in, s.gap]}><Heading>Recording</Heading></View>
-        <Card><Row title="Delay fix" note={v.settings.speakerDelayMs === undefined ? 'Lines your voice up with the beat' : 'Measured. Tap to measure again'} value={v.settings.speakerDelayMs === undefined ? undefined : `${v.settings.speakerDelayMs.toFixed(0)} ms`} onPress={askDelay} /></Card>
+        <Card><Row title="Microphone" note={mic.missing ? 'Not plugged in. Another one is used' : undefined} value={mic.name} onPress={mic.show} /><Line /><Row title="Delay fix" note={v.settings.speakerDelayMs === undefined ? 'Lines your voice up with the beat' : 'Measured. Tap to measure again'} value={v.settings.speakerDelayMs === undefined ? undefined : `${v.settings.speakerDelayMs.toFixed(0)} ms`} onPress={askDelay} /></Card>
         <View style={[s.in, s.gap]}><Heading>About</Heading></View>
-        <Card><Row title="Test the engine" note="Shows whether everything works on this phone" onPress={() => nav.go({ name: 'phoneTest' })} /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /><Line /><Row title="Million Studio" note="Test version 0.2.1. Works without internet, adverts or an account." /></Card>
+        <Card><Row title="Test the engine" note="Shows whether everything works on this phone" onPress={() => nav.go({ name: 'phoneTest' })} /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /><Line /><Row title="Million Studio" note="Test version 0.3.0. Works without internet, adverts or an account." /></Card>
       </ScrollView>
+      {mic.menu}
       <TabBar on="settings" />
     </View>
   );

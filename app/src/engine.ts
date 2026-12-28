@@ -16,6 +16,9 @@ export interface Encoded extends Reply { frames: number; bytes: number; encoder:
 export interface Alignment extends Reply { match: number; lagFrames: number; framesA: number; framesB: number }
 export interface Exported extends Reply { frames: number; clippedSamples: number; peak: number }
 export interface DelayResult extends Reply { ms: number; spreadMs: number; found: number }
+export interface TempoFound extends Reply { bpm: number; clarity: number; firstSound: number }
+export type InputKind = 'phone' | 'earphones' | 'usb';
+export interface Input { id: number; kind: InputKind; name: string }
 export interface Loudness extends Reply { lufs: number; peakDb: number }
 export interface WavInfo extends Reply { frames: number; channels: number; sampleRate: number; bits: number }
 export interface Status {
@@ -23,7 +26,7 @@ export interface Status {
   position: number; outputPeak: number; inputPeak: number;
   missedFrames: number; xruns: number; load95: number; loadMax: number; delayMs: number;
   recordingFailed: boolean; interrupted: boolean;
-  api: string; burst: number; buffer: number; lowLatency: boolean; exclusive: boolean;
+  api: string; burst: number; buffer: number; lowLatency: boolean; exclusive: boolean; inputDevice: number;
 }
 export interface DeviceInfo {
   maker: string; model: string; android: string; api: number; cores: number;
@@ -34,9 +37,9 @@ export interface DeviceInfo {
 
 export type Level = 'basic' | 'standard' | 'fast';
 export const LEVELS: Record<Level, { tracks: number; bursts: number; prefetchMs: number; bits: number; about: string }> = {
-  basic: { tracks: 8, bursts: 6, prefetchMs: 2000, bits: 16, about: 'Safest. For phones with 2 to 3 GB of memory' },
-  standard: { tracks: 8, bursts: 3, prefetchMs: 1000, bits: 24, about: 'For most phones' },
-  fast: { tracks: 16, bursts: 2, prefetchMs: 500, bits: 24, about: 'Least delay. For strong phones' },
+  basic: { tracks: 8, bursts: 6, prefetchMs: 2000, bits: 16, about: 'Largest buffer. For phones with 2 to 3 GB of memory' },
+  standard: { tracks: 8, bursts: 3, prefetchMs: 1000, bits: 24, about: 'Medium buffer. Right for most phones' },
+  fast: { tracks: 16, bursts: 2, prefetchMs: 500, bits: 24, about: 'Smallest buffer and 16 tracks. For strong phones' },
 };
 export function suggestedLevel(d: DeviceInfo): Level {
   if (d.lowMemoryDevice || d.memoryMb < 3300) return 'basic';
@@ -67,6 +70,14 @@ export const engine = {
   setMasterGain: (gain: number): boolean => native.setMasterGain(gain),
   /** Metronome volume, 0 is off. It is made inside the engine, on the beat. */
   setClick: (volume: number): boolean => native.setClick(volume),
+  /** Repeats this part while playing, from the next play() on. 0, 0 is off. */
+  setLoop: (from: number, to: number): void => native.setLoop(Math.round(from), Math.round(to)),
+  /** The microphones that can be used right now. */
+  inputs: (): Input[] => JSON.parse(native.inputs()),
+  /** 0 lets Android choose. */
+  setInputDevice: (id: number): void => native.setInputDevice(id),
+  /** How fast a sound is, in beats per minute. `bpm` is 0 when it has no steady beat. */
+  tempo: (wav: string) => read<TempoFound>(native.tempo(wav)),
   measureDelay: async (): Promise<DelayResult> => JSON.parse(await native.measureDelay()),
   importAudio: (source: string, destination: string) => read<Imported>(native.importAudio(source, destination)),
   inspectWav: (uri: string) => read<WavInfo>(native.inspectWav(uri)),

@@ -113,3 +113,16 @@ test('ten thousand random edits never make a project that cannot be saved, and t
     }
   }
 });
+test('the loop keeps its bars when the tempo changes, and is never shorter than a beat', () => {
+  const p = createProject('x'); assert.deepEqual(E.loopOf(p), { on: false, start: 0, end: s(8) });
+  let q = E.setLoop(p, { on: true, start: s(4), end: s(8) }); q = E.setTempo(q, 60); assert.deepEqual(E.loopOf(q), { on: true, start: s(8), end: s(16) });
+  assert.equal(E.loopOf(E.setLoop(p, { on: true, start: 1000, end: 1001 })).end, 1000 + s(0.5));
+  assert.deepEqual(E.loopOf(parseProject(serialiseProject(q)).project), E.loopOf(q)); assert.equal(E.loopOf({ ...p, settings: { loop: { start: 'x' } } }).on, false);
+});
+test('an import with silence at its start is moved to beat one, and the silence can be pulled back', () => {
+  const p = E.addImport(createProject('x'), sound('beat', 10, 'import')), id = E.regions(p, p.tracks[0])[0].id, q = E.skipSilence(p, id, 2400), c = q.tracks[0].clips[0] as AudioClip;
+  assert.deepEqual([c.startFrame, c.sourceStartFrame, c.lengthFrames], [0, 2400, s(10) - 2400]); assert.equal(E.skipSilence(p, id, s(20)), p);
+});
+test('a tempo is read from a file name only when it says BPM', () => {
+  for (const [n, t] of [['Afro 102bpm.mp3', 102], ['beat_140 BPM_Am.wav', 140], ['BPM 93.5 loop', 93.5], ['Track 102.mp3', null], ['Snapchat-302581.mp4', null], ['1999bpm', null], ['5 bpm', null]] as const) assert.equal(E.tempoInName(n), t, n);
+});

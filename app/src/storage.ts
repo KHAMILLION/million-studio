@@ -5,7 +5,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 
 import { addTake, songLength } from './edit';
-import { engine, type Level } from './engine';
+import { engine, type InputKind, type Level } from './engine';
 import { newId, parseProject, serialiseProject, type Asset, type Project } from './format';
 
 // Where things live on the phone. Each project is one ordinary folder:
@@ -189,6 +189,7 @@ export interface PhoneSettings {
   level?: Level;
   speakerDelayMs?: number; // measured by the delay test
   countInBars?: number;
+  input?: InputKind; // the chosen microphone; left out: Android chooses
   clickVolume?: number; // 0 to 1
 }
 const settingsFile = () => new File(Paths.document, 'settings.json');

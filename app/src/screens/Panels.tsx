@@ -2,14 +2,16 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { applyPreset, changeEffect, deleteTake, keepChosen, pickTake, presetOf, PRESETS, regions, takeAt } from '../edit';
+import { engine, type Input, type InputKind } from '../engine';
 import { studio, useStudio } from '../studio';
 import { Icon } from '../ui/icons';
 import { Button, Dots, Menu, Round, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
+import { useClosePanel } from '../ui/slide';
 import { C } from '../ui/theme';
 import { RATE } from '../ui/time';
 import { ClipWave } from '../ui/wave';
@@ -17,8 +19,9 @@ import { BigLane } from './Timeline';
 
 // The panels that open over the tracks: Voice, Takes, Effects and Pitch.
 
-export function PanelTop({ title }: { title: string }) {
-  return <View><View style={s.grab} /><View style={s.top}><Icon name="mic" size={21} color={C.brand} /><Txt style={[u.grow, { fontWeight: '600' }]} lines={1}>{title}</Txt><Tap label="Close panel" onPress={() => studio().set({ panel: '' })} style={u.bare}><Icon name="x" /></Tap></View></View>;
+export function PanelTop({ title, right }: { title: string; right?: ReactNode }) {
+  const close = useClosePanel();
+  return <View><View style={s.grab} /><View style={s.top}><Icon name="mic" size={21} color={C.brand} /><Txt style={[u.grow, { fontWeight: '600' }]} lines={1}>{title}</Txt>{right}<Tap label="Close panel" onPress={close} style={u.bare}><Icon name="x" /></Tap></View></View>;
 }
 
 // ---- Voice ----
@@ -53,6 +56,30 @@ function MicLevel() {
       <View style={s.level} accessibilityLabel={`Microphone level: ${word}`}>{Array.from({ length: 22 }, (_, i) => <View key={i} style={[s.levelBit, i < n && { backgroundColor: i >= 20 ? '#FF5A5A' : C.brand }]} />)}</View></View>
   );
 }
+export const INPUT_NAMES: Record<InputKind | 'auto', string> = { auto: 'Automatic', phone: 'Phone microphone', earphones: 'Earphone microphone', usb: 'USB microphone' };
+/** What can be recorded from, checked again now and then, because earphones come and go. */
+function useInputs(): Input[] {
+  const [list, setList] = useState<Input[]>(() => engine.inputs());
+  useEffect(() => { const t = setInterval(() => { if (studio().view.mode !== 'recording') setList((old) => { const now = engine.inputs(); return JSON.stringify(now) === JSON.stringify(old) ? old : now; }); }, 1500); return () => clearInterval(t); }, []);
+  return list;
+}
+export function useMicMenu() {
+  const v = useStudio(), inputs = useInputs(), [open, setOpen] = useState(false), chosen = v.settings.input ?? 'auto', has = (k: InputKind) => inputs.some((x) => x.kind === k);
+  const pick = (input?: InputKind) => () => studio().changeSettings({ input });
+  return {
+    name: INPUT_NAMES[chosen], missing: chosen !== 'auto' && !has(chosen), show: () => setOpen(true),
+    menu: <Menu title="Record from" onClose={() => setOpen(false)} items={open ? [
+      { label: INPUT_NAMES.auto, note: 'Uses the earphone microphone when one is plugged in', icon: 'tune', on: chosen === 'auto', onPress: pick() },
+      { label: INPUT_NAMES.phone, note: 'Often the best sound. Keep your earphones in for the beat', icon: 'mic', on: chosen === 'phone', onPress: pick('phone') },
+      { label: INPUT_NAMES.earphones, note: has('earphones') ? 'Plugged in' : 'Plug in wired earphones with a microphone', icon: 'phones', disabled: !has('earphones'), on: chosen === 'earphones', onPress: pick('earphones') },
+      ...(has('usb') || chosen === 'usb' ? [{ label: inputs.find((x) => x.kind === 'usb')?.name || INPUT_NAMES.usb, note: has('usb') ? 'USB, plugged in' : 'Not plugged in', icon: 'mixer' as const, disabled: !has('usb'), on: chosen === 'usb', onPress: pick('usb') }] : []),
+    ] : null} />,
+  };
+}
+function MicChoice() {
+  const mic = useMicMenu(), short = { [INPUT_NAMES.auto]: 'Auto', [INPUT_NAMES.phone]: 'Phone', [INPUT_NAMES.earphones]: 'Earphones', [INPUT_NAMES.usb]: 'USB' }[mic.name];
+  return <><Tap label={`Microphone: ${mic.name}`} onPress={mic.show} style={s.mic}><Icon name={mic.name === INPUT_NAMES.earphones ? 'phones' : 'mic'} size={16} /><Txt style={{ fontSize: 14, fontWeight: '600', color: mic.missing ? '#FFC24A' : C.white }}>{short}</Txt></Tap>{mic.menu}</>;
+}
 export function VoicePanel() {
   const lane = useLane();
   const v = useStudio(), track = v.project.tracks.find((t) => t.id === v.trackId), recording = v.mode === 'recording';
@@ -60,7 +87,7 @@ export function VoicePanel() {
   const words = v.project.lyrics.filter((l) => l.text.trim());
   return (
     <View style={u.grow}>
-      <PanelTop title={track?.name ?? 'Voice'} />
+      <PanelTop title={track?.name ?? 'Voice'} right={recording ? null : <MicChoice />} />
       <View style={s.words}>
         {last && !recording ? <><Txt style={s.saved}>{last.takes > 1 ? `Take ${last.takes} is saved` : 'Your take is saved'}</Txt><Txt style={s.savedNote}>{last.takes > 1 ? 'It is the one you hear now. The takes before it are kept and muted.' : 'Press play to listen. Record again to add another take of this part.'}</Txt></>
           : words.length ? <ScrollView showsVerticalScrollIndicator={false} nestedScrollEnabled>{words.map((l) => <View key={l.id} style={{ marginBottom: 14 }}><Txt style={s.wordKind}>{l.name}</Txt><Txt style={s.word}>{l.text.trim()}</Txt></View>)}</ScrollView>
@@ -167,6 +194,7 @@ export function PitchPanel() {
 const s = StyleSheet.create({
   grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: 6, backgroundColor: 'rgba(255,255,255,0.3)' }, top: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 6, height: 48 }, pad: { paddingHorizontal: 20 }, between: { flexDirection: 'row', justifyContent: 'space-between' },
   words: { flex: 1, overflow: 'hidden', paddingHorizontal: 20, paddingTop: 6 }, saved: { fontSize: 22, fontWeight: '700' }, savedNote: { color: C.soft, marginTop: 6, lineHeight: 21 }, wordKind: { fontSize: 13, fontWeight: '600', color: C.soft, marginBottom: 4 }, word: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
+  mic: { height: 38, borderRadius: 19, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: C.glass, borderWidth: 1, borderColor: C.glassLine },
   live: { position: 'absolute', right: 0, top: 0, bottom: 0, backgroundColor: C.brand, borderTopRightRadius: 14, borderBottomRightRadius: 14 }, under: { minHeight: 74, justifyContent: 'center' }, level: { flexDirection: 'row', gap: 3, marginTop: 9 }, levelBit: { flex: 1, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.18)' },
   count: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' }, countText: { fontSize: 84, fontWeight: '800', color: C.brand }, none: { color: C.soft, padding: 20, lineHeight: 22 },
   cuts: { flexDirection: 'row', gap: 4 }, cut: { width: 34, height: 30, borderRadius: 15, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' }, cells: { flexDirection: 'row', gap: 3 }, cell: { height: 56, borderRadius: 10, overflow: 'hidden' }, cellName: { fontSize: 12, fontWeight: '600', color: C.brand, textAlign: 'center', marginTop: 4 }, hint: { color: C.soft, fontSize: 14, textAlign: 'center', marginTop: 16 },
