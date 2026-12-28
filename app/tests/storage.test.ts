@@ -26,6 +26,7 @@ const NATIVE = `
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 export const requireNativeModule = () => ({
   async writeTextSafely(uri, text) { const f = fileURLToPath(uri); if (fs.existsSync(f)) fs.copyFileSync(f, f + '.bak'); fs.writeFileSync(f, text); },
+  async peaks() { globalThis.shapesMade = (globalThis.shapesMade ?? 0) + 1; return JSON.stringify({ ok: true, error: '', peaks: '10ff' }); },
   async inspectWav(uri) { const n = globalThis.wavs.get(path.basename(fileURLToPath(uri))); return JSON.stringify(n ? { ok: true, error: '', frames: n, channels: 1, sampleRate: 48000, bits: 24 } : { ok: false, error: 'Cannot open audio file' }); },
 });`;
 const fake = (source: string) => 'data:text/javascript,' + encodeURIComponent(source);
@@ -38,9 +39,9 @@ registerHooks({
   },
 });
 const src = (n: string) => import(pathToFileURL(path.join(import.meta.dirname, '..', 'src', n)).href);
-const { beginTake, endTake, listProjects, newAudioFile, openProject, saveProject, saveSettings, deleteProject, exportFile } = (await src('storage.ts')) as typeof import('../src/storage.ts');
+const { beginTake, endTake, listProjects, lastSession, saveSession, clearSession, trashProject, restoreProject, keepVersion, listVersions, readVersion, soundShape, newAudioFile, openProject, saveProject, saveSettings, deleteProject, exportFile } = (await src('storage.ts')) as typeof import('../src/storage.ts');
 const { createProject } = (await src('format.ts')) as typeof import('../src/format.ts');
-const { vocalIndex } = (await src('edit.ts')) as typeof import('../src/edit.ts');
+const { vocalIndex, addTrack, voiceTrack } = (await src('edit.ts')) as typeof import('../src/edit.ts');
 const inProject = (id: string, ...rest: string[]) => path.join(home, 'projects', id, ...rest);
 
 test('a project is saved, listed, reopened and deleted', async () => {
@@ -48,7 +49,7 @@ test('a project is saved, listed, reopened and deleted', async () => {
   await saveProject(p);
   assert.equal((await openProject(p.id)).project.title, p.title);
   assert.deepEqual((await listProjects()).map((x) => x.id), [p.id]);
-  assert.match(exportFile(p).name, /^Ọmọ mi  demo \d{8}-\d{4}\.wav$/); assert.match(exportFile(p, 'm4a').name, /\.m4a$/);
+  assert.match(exportFile(p).name, /^Ọmọ mi  demo \d{8}-\d{4}\.wav$/); assert.match(exportFile(p, 'm4a').name, /\.m4a$/); assert.match(exportFile(p, 'mp3', 'Lead/vocal').name, /^Ọmọ mi  demo - Leadvocal .*\.mp3$/);
   deleteProject(p.id); assert.deepEqual(await listProjects(), []);
 });
 test('a damaged save falls back to the one before it, and says so', async () => {
@@ -71,4 +72,32 @@ test('an interrupted recording with no audio does not block the project, and a f
   await beginTake(p, { id: t.id, file: t.file, startFrame: 0 });
   const r = await openProject(p.id); assert.equal(r.warnings.length, 1); assert.equal(r.project.assets.length, 0); assert.equal((await openProject(p.id)).warnings.length, 0);
   await beginTake(p, { id: t.id, file: t.file, startFrame: 0 }); endTake(p); assert.ok(!fs.readdirSync(inProject(p.id)).some((f) => f.startsWith('recording'))); assert.equal((await openProject(p.id)).warnings.length, 0);
+});
+test('after Android closes the app, the last session is known: song, place, panel and an unfinished take on its own track', async () => {
+  assert.equal(await lastSession(), null);
+  let p = addTrack(createProject('Late night'), voiceTrack(createProject('x'))); p = addTrack(p, voiceTrack(p)); const second = p.tracks[1].id, t = newAudioFile(p);
+  await beginTake(p, { id: t.id, file: t.file, startFrame: 96000, trackId: second, delayMs: 20 });
+  await saveSession({ projectId: p.id, position: 96000, tab: 'tracks', panel: 'voice', trackId: second, zoom: 40 });
+  wavs.set(path.basename(t.file), 240000);                         // the app is killed here, five seconds into the take
+  const s = (await lastSession())!; assert.equal(s.projectId, p.id); assert.equal(s.position, 96000); assert.equal(s.panel, 'voice');
+  const r = await openProject(s.projectId); assert.equal(r.project.tracks[0].clips.length, 0);
+  const c = r.project.tracks[1].clips[0]; assert.ok(c.type === 'audio' && c.startFrame === 96000 && c.sourceStartFrame === 960); assert.match(r.warnings[0], /take is saved/);
+  fs.writeFileSync(path.join(home, 'session.json'), '{"proj'); assert.equal(await lastSession(), null);
+  await saveSession({ projectId: p.id, position: 5, tab: 'lyrics', panel: '', trackId: '', zoom: 40 }); fs.writeFileSync(path.join(home, 'session.json'), ''); await saveSession({ projectId: p.id, position: 6, tab: 'lyrics', panel: '', trackId: '', zoom: 40 });
+  assert.equal((await lastSession())!.position, 6); await trashProject(p.id); assert.equal(await lastSession(), null); clearSession(); clearSession(); deleteProject(p.id);
+});
+test('deleted songs wait 30 days, can come back, and are then erased', async () => {
+  const p = createProject('Bin'); await saveProject(p); await trashProject(p.id);
+  assert.ok(!(await listProjects()).some((x) => x.id === p.id)); assert.equal((await listProjects(true))[0].id, p.id);
+  restoreProject(p.id); assert.ok((await listProjects()).some((x) => x.id === p.id)); assert.equal((await listProjects(true)).length, 0);
+  fs.writeFileSync(inProject(p.id, 'deleted.json'), JSON.stringify({ at: new Date(Date.now() - 31 * 86400e3).toISOString() })); assert.equal((await listProjects(true)).length, 0); assert.ok(!fs.existsSync(inProject(p.id)));
+});
+test('earlier versions are kept, listed newest first, limited, and can be read again', async () => {
+  const p = createProject('v0'); await saveProject(p);
+  for (let i = 1; i <= 33; i++) { await keepVersion({ ...p, title: `v${i}` }, `Change ${i}`); await new Promise((r) => setTimeout(r, 2)); }
+  const v = await listVersions(p.id); assert.equal(v.length, 30); assert.equal(v[0].note, 'Change 33'); assert.equal((await readVersion(p.id, v[1].name)).title, 'v32'); deleteProject(p.id);
+});
+test('the shape of a sound is worked out once and then read from storage', async () => {
+  const p = createProject('Shape'); await saveProject(p); const a = { id: 'a1', file: 'audio/a1.wav', kind: 'import' as const, name: 'x', channels: 1, frames: 960, sampleRate: 48000 };
+  assert.equal(await soundShape(p, a), '10ff'); assert.equal(fs.readFileSync(inProject(p.id, 'cache', 'a1.peaks'), 'utf8'), '10ff'); assert.equal(await soundShape(p, a), '10ff'); assert.equal((globalThis as any).shapesMade, 1); deleteProject(p.id);
 });

@@ -15,7 +15,7 @@ for v in json.load(open(os.path.join(ROOT, "licences", "native.json"), encoding=
         got = run("git", "-C", t, "fetch", "-q", "--depth", "1", v["url"], v["commit"])
         if got.returncode: print(f"{v['name']}: cannot download {v['commit']}: {got.stderr.strip()}"); bad = 1; continue
         run("git", "-C", t, "checkout", "-q", "FETCH_HEAD")
-        diffs = [run("diff", "-r", os.path.join(t, p), os.path.join(ROOT, v["path"], p)) for p in v["parts"]]
+        diffs = [run("diff", "-r", *[a for x in v.get("leftOut", []) for a in ("-x", x)], os.path.join(t, p), os.path.join(ROOT, v["path"], p)) for p in v["parts"]]
         extra = set(os.listdir(os.path.join(ROOT, v["path"]))) - set(v["parts"])
         ok = not any(d.returncode for d in diffs) and not extra
         print(f"{v['name']} {v['version']}: {'identical to' if ok else 'DIFFERS FROM'} {v['commit'][:12]}")

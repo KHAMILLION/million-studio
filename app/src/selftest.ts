@@ -162,9 +162,28 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     return { pass: a.match > 0.95 && Math.abs(a.framesA - a.framesB) < 7200, detail: `Same music as the WAV: ${percent(a.match)}, starts ${(a.lagFrames / 48).toFixed(1)} ms later, ${Math.round(e.bytes / 1024)} KB, encoder: ${e.encoder}` };
   });
 
+  await check('Export the song as MP3 and read it back', async () => {
+    const wav = exportFile(project), mp3 = exportFile(project, 'mp3'), begin = Date.now();
+    await engine.exportWav(toEngineSong(project, assetUri(project)).song, wav.uri, 24);
+    const e = await engine.encodeMp3(wav.uri, mp3.uri, 320, project.title), seconds = (Date.now() - begin) / 1000, back = newAudioFile(project);
+    const r = await engine.importAudio(mp3.uri, back.uri), a = await engine.alignAudio(wav.uri, back.uri), l = await engine.loudness(wav.uri);
+    deleteFile(mp3.uri);
+    return { pass: a.match > 0.99 && Math.abs(a.lagFrames) < 50 && r.decoder === 'mp3' && l.lufs > -60, detail: `Same music as the WAV: ${percent(a.match)}, ${Math.round(e.bytes / 1024)} KB in ${seconds.toFixed(1)} seconds, encoder: ${e.encoder}, loudness ${l.lufs.toFixed(1)} LUFS` };
+  });
+
+  await check('Count in, then record on the beat', async () => {
+    const empty = createProject('Count'), target = newAudioFile(project);
+    await load(empty);
+    await engine.record(target.uri, 48000, 1); // one bar at 120 BPM: two seconds
+    const early = engine.status().position;
+    await wait(3500);
+    const take = await engine.stop();
+    return { pass: early < 48000 && take.startFrame === 48000 && take.frames > 24000 && take.frames < 48000 * 2.2, detail: `${(take.frames / 48000).toFixed(2)} seconds recorded after a two second count-in` };
+  });
+
   deleteProject(project.id);
   return {
-    app: '0.1.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: '0.2.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }

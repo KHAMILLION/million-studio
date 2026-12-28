@@ -1,0 +1,12 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import { createContext, useContext } from 'react';
+
+export type Screen =
+  | { name: 'create' } | { name: 'songs' } | { name: 'settings' } | { name: 'song'; id: string } | { name: 'newTrack' } | { name: 'studio' }
+  | { name: 'export' } | { name: 'phoneTest' } | { name: 'licences' } | { name: 'guide'; kind: string };
+export interface Nav { go: (s: Screen) => void; back: () => void; /** Replaces everything under the new screen. */ start: (...s: Screen[]) => void }
+export const NavContext = createContext<Nav>({ go: () => {}, back: () => {}, start: () => {} });
+export const useNav = (): Nav => useContext(NavContext);

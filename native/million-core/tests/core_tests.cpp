@@ -6,6 +6,7 @@
 
 #include <unistd.h>
 
+#include "million/analysis.h"
 #include "million/engine.h"
 #include "million/import_writer.h"
 #include "million/media_file.h"
@@ -357,6 +358,63 @@ TEST(seek, "Live use: seeking and moving controls while playing stays safe") {
 TEST(limits, "Performance level: the track limit is enforced") {
   Engine e(std::make_unique<SimDevice>(SimDevice::Options{}), {4, 4, 1500, 16}); CHECK(!e.setSong(eightTracks(6, false)).ok);
   CHECK(e.setPerformance({8, 2, 500, 24}).ok); CHECK(e.setSong(eightTracks(6, false)).ok);
+}
+TEST(metronome, "Metronome: ticks land on the beat, higher on the first, and never reach an export") {
+  auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); SimDevice* d = sim.get();
+  Engine e(std::move(sim), {4, 4, 1500, 16});
+  saveWav(tmp("quiet.wav"), std::vector<float>(48000 * 4), 1);
+  auto song = oneClip(tmp("quiet.wav"), 48000 * 4); song.bpm = 100; song.beatsPerBar = 3; song.click = 0.5f;
+  CHECK(e.setSong(song).ok); CHECK(e.play(0).ok); waitUntil([&] { return e.status().state == State::Ended; }); e.stop();
+  auto at = clicks(d->captured, 2, 0.4f); CHECK(at.size() == 7);
+  for (size_t i = 1; i < at.size(); ++i) NEAR(double(at[i] - at[0]), 28800.0 * double(i), 1);
+  auto r = Engine::exportWav(song, tmp("nc.wav"), 16); CHECK(r.ok); CHECK(r.peak == 0);
+  CHECK(e.setSong(song).ok); CHECK(e.setClick(0)); CHECK(e.play(0).ok); waitUntil([&] { return e.status().state == State::Ended; }); e.stop();
+  CHECK(clicks(d->captured, 2, 0.01f).empty());
+}
+TEST(countIn, "Count-in: one bar of ticks, then the song and the take start together") {
+  SimDevice::Options o; o.loopDelay = 960; auto sim = std::make_unique<SimDevice>(o); SimDevice* d = sim.get();
+  Engine e(std::move(sim), {4, 4, 1500, 24});
+  saveWav(tmp("ct.wav"), clickTrack(6), 1); auto song = oneClip(tmp("ct.wav"), 48000 * 6); song.bpm = 120;
+  CHECK(e.setSong(song).ok); CHECK(e.record(tmp("cin.wav"), 48000, 1).ok);
+  CHECK(e.status().position < 48000);
+  waitUntil([&] { return e.status().position > 48000 * 4; });
+  auto t = e.stop(); CHECK(t.ok); CHECK(t.startFrame == 48000);
+  // Take position plus the known delay gives the beat of the song: 60000, 84000, ...
+  auto take = clicks(loadWav(tmp("cin.wav")), 1, 0.3f); CHECK(take.size() >= 5);
+  for (size_t i = 0; i < 4 && i < take.size(); ++i) NEAR(double(take[i] + t.startFrame - 960), 60000.0 + 24000.0 * double(i), 1);
+  auto heard = clicks(d->captured, 2, 0.3f); CHECK(heard.size() > 6);
+  for (size_t i = 1; i < 4 && i < heard.size(); ++i) NEAR(double(heard[i] - heard[0]), 24000.0 * double(i), 1);
+  // Stopping during the count-in gives an empty take, not a crash.
+  CHECK(e.record(tmp("cut.wav"), 0, 2).ok); std::this_thread::sleep_for(std::chrono::milliseconds(20)); CHECK(e.stop().frames == 0);
+}
+TEST(loudness, "Loudness: matches the reference values of the standard") {
+  // BS.1770: a 997 Hz tone at full level in one channel reads -3.01 LUFS.
+  auto tone = sine(997, 48000 * 5, 1.0f); std::vector<float> left(tone.size() * 2);
+  for (size_t i = 0; i < tone.size(); ++i) left[2 * i] = tone[i];
+  saveWav(tmp("ref.wav"), left, 2); auto r = measureLoudness(tmp("ref.wav")); CHECK(r.ok); NEAR(r.lufs, -3.01, 0.05); NEAR(r.peakDb, 0, 0.01);
+  // EBU Tech 3341, case 3 in short: quiet parts are left out by the gate.
+  auto loud = sine(1000, 48000 * 20, float(std::pow(10, -23 / 20.0)), 2), soft = sine(1000, 48000 * 10, float(std::pow(10, -36 / 20.0)), 2);
+  auto all = soft; all.insert(all.end(), loud.begin(), loud.end()); all.insert(all.end(), soft.begin(), soft.end());
+  saveWav(tmp("gate.wav"), all, 2); NEAR(measureLoudness(tmp("gate.wav")).lufs, -23, 0.1);
+  saveWav(tmp("sil.wav"), std::vector<float>(96000), 1); CHECK(measureLoudness(tmp("sil.wav")).lufs == -70);
+}
+TEST(aiff, "AIFF: header and samples are exactly right") {
+  std::string e; auto x = sine(300, 4801, 0.8f, 1); saveWav(tmp("ai.wav"), x, 1);
+  for (int bits : {16, 24}) {
+    CHECK(wavToAiff(tmp("ai.wav"), tmp("ai.aiff"), bits, e));
+    FILE* f = std::fopen(tmp("ai.aiff").c_str(), "rb"); std::vector<uint8_t> b(200000); b.resize(std::fread(b.data(), 1, b.size(), f)); std::fclose(f);
+    auto big = [&](size_t at, int n) { uint32_t v = 0; for (int i = 0; i < n; ++i) v = v << 8 | b[at + size_t(i)]; return v; };
+    CHECK(b.size() % 2 == 0); CHECK(big(4, 4) == b.size() - 8); CHECK(big(20, 2) == 1); CHECK(big(22, 4) == 4801); CHECK(big(26, 2) == uint32_t(bits));
+    CHECK(big(28, 2) == 0x400E); CHECK(big(30, 4) == 0xBB800000u); CHECK(big(42, 4) == uint32_t(4801 * bits / 8 + 8));
+    double worst = 0;
+    for (size_t i = 0; i < 4801; ++i) { const int w = bits / 8; const int32_t v = int32_t(big(54 + i * size_t(w), w) << (32 - bits)); worst = std::max(worst, std::fabs(double(v) / 2147483648.0 - double(x[i]))); }
+    CHECK(worst < (bits == 16 ? 2e-5 : 1e-7));
+  }
+}
+TEST(shape, "Waveform: the drawn shape follows the sound") {
+  auto x = sine(400, 48000, 0.25f); for (size_t i = 24000; i < x.size(); ++i) x[i] *= 4; saveWav(tmp("sh.wav"), x, 1);
+  std::vector<uint8_t> p; std::string e; CHECK(wavPeaks(tmp("sh.wav"), 480, p, e)); CHECK(p.size() == 100);
+  NEAR(p[10], 64, 1); NEAR(p[90], 255, 1); CHECK(!wavPeaks(tmp("nope.wav"), 480, p, e));
 }
 TEST(speed, "Speed: how much faster than real time 8 tracks with 17 effects render") {
   auto song = eightTracks(60, true); auto a = std::chrono::steady_clock::now(); CHECK(Engine::exportWav(song, tmp("s.wav"), 16).ok);

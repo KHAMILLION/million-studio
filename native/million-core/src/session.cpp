@@ -47,7 +47,7 @@ int64_t SongSpec::endFrame() const {
   return end;
 }
 
-MixControls::MixControls(const SongSpec& song) : masterGain(song.masterGain) {
+MixControls::MixControls(const SongSpec& song) : masterGain(song.masterGain), click(song.click) {
   for (auto& t : song.tracks) {
     auto c = std::make_unique<TrackControls>();
     c->gain = t.gain; c->pan = t.pan; c->mute = t.mute; c->solo = t.solo;
@@ -158,11 +158,36 @@ bool Session::fill() {
 void Session::process(const float* in, float* out, int frames) noexcept {
   FlushTinyNumbers guard;
   while (frames > 0) {
-    const int n = std::min(frames, kMaxBlock);
-    block(in, out, n);
+    int n = std::min(frames, kMaxBlock);
+    if (countIn_ > 0) {
+      n = int(std::min<int64_t>(n, countIn_));
+      std::fill(out, out + n * 2, 0.0f);
+      if (fadeRequested_.load(std::memory_order_relaxed)) faded_.store(true);
+      else clicks(start_ - countIn_, out, n, std::max(0.35f, controls_->click.load(std::memory_order_relaxed)));
+      if (!faded_.load(std::memory_order_relaxed)) countIn_ -= n;
+      position_.store(start_ - countIn_, std::memory_order_relaxed);
+    } else {
+      block(in, out, n);
+    }
     if (in) in += n;
     out += n * 2;
     frames -= n;
+  }
+}
+
+// A short tick on every beat of the song, higher on the first beat of a bar.
+void Session::clicks(int64_t frame, float* out, int n, float gain) noexcept {
+  const double perBeat = kRate * 60.0 / std::clamp(song_.bpm, 20.0, 400.0);
+  const int bar = std::max(1, song_.beatsPerBar);
+  for (int i = 0; i < n; ++i) {
+    // The first sample of beat b is the first one at or after b * perBeat.
+    const int64_t f = frame + i, beat = int64_t(std::floor(double(f) / perBeat + 1e-9));
+    const double since = double(f) - std::ceil(double(beat) * perBeat - 1e-6);
+    if (since < 0 || since > 1440) continue;
+    const bool first = ((beat % bar) + bar) % bar == 0;
+    const double hz = first ? 1760.0 : 1175.0;
+    const float v = gain * float(std::cos(2 * 3.14159265358979 * hz * since / kRate) * std::exp(-since / 260.0));
+    out[2 * i] += v; out[2 * i + 1] += v;
   }
 }
 
@@ -233,6 +258,7 @@ void Session::block(const float* in, float* out, int n) noexcept {
   const float targetMaster = ctl.masterGain.load(std::memory_order_relaxed);
   if (first_) master_ = targetMaster;
   const bool fading = fadeRequested_.load(std::memory_order_relaxed);
+  const int64_t at = position_.load(std::memory_order_relaxed);
   float peak = 0;
   for (int i = 0; i < n; ++i) {
     master_ += 0.005f * (targetMaster - master_);
@@ -241,8 +267,10 @@ void Session::block(const float* in, float* out, int n) noexcept {
     peak = std::max({peak, std::fabs(out[2 * i]), std::fabs(out[2 * i + 1])});
   }
   raisePeak(ctl.masterPeak, peak);
+  const float click = ctl.click.load(std::memory_order_relaxed);
+  if (click > 0 && !fading) clicks(at, out, n, click);
   first_ = false;
-  const int64_t now = position_.load(std::memory_order_relaxed) + n;
+  const int64_t now = at + n;
   position_.store(now, std::memory_order_relaxed);
   if (fading && fade_ <= 0) faded_.store(true);
   if (!runPastEnd && now >= end_) ended_.store(true);

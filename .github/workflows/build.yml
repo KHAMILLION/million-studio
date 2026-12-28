@@ -31,6 +31,9 @@ jobs:
           cmake -S native/million-core -B build/core -DCMAKE_BUILD_TYPE=Release
           cmake --build build/core -j4
           build/core/core_tests
+          cmake -S native/mp3-lame -B build/mp3 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/mp3 -j4
+          build/mp3/mp3_tests
       - name: Tests with memory checks
         run: |
           cmake -S native/million-core -B build/asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSANITIZE=address,undefined
@@ -152,19 +155,24 @@ jobs:
         with: { name: apk, path: out }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: licence-report, path: report }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with: { name: emulator-result, path: screens }
       - name: Create a release with a direct download
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: test-${{ github.run_number }}
         run: |
           {
-            echo "Test build. It proves the audio engine and is not the finished app."
+            echo "Test build. Not the finished app: pitch correction is still missing."
             echo
             echo "- Android build and its checks: ${{ needs.android.result }}"
             echo "- Self test on a virtual phone: ${{ needs.emulator.result }}"
             echo "- Tested on a real phone: see docs/STATUS.md"
             echo
+            echo "MP3 export uses LAME (https://lame.sourceforge.io) under the LGPL, as a separate library. Its source is in third_party/lame of the same tree."
+            echo
             echo "Source code of this exact version, under MPL-2.0: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA"
           } > notes.md
-          gh release create "$TAG" out/*.apk out/SHA256SUMS.txt report/THIRD_PARTY_NOTICES.txt \
+          gh release create "$TAG" out/*.apk out/SHA256SUMS.txt report/THIRD_PARTY_NOTICES.txt $(find screens -name "*.png") \
             --target "$GITHUB_SHA" --prerelease --title "Test build ${{ github.run_number }}" --notes-file notes.md

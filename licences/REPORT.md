@@ -6,10 +6,10 @@ Made by `tools/licence_audit.py`. Do not edit by hand.
 
 | Part | Items | Status |
 | --- | --- | --- |
-| npm packages, direct and indirect | 448 | checked |
-| of those, inside the app | 31 | checked |
-| Our source files carrying the MPL notice | 45 | checked |
-| Vendored native code | 2 | checked |
+| npm packages, direct and indirect | 460 | checked |
+| of those, inside the app | 32 | checked |
+| Our source files carrying the MPL notice | 68 | checked |
+| Vendored native code | 3 | checked |
 | Components inside ready-made Android binaries | 16 | versions and texts recorded by hand |
 | Android libraries, direct and indirect |  | NOT CHECKED in this run |
 | Binaries, fonts and sounds in the APK |  | NOT CHECKED in this run |
@@ -17,23 +17,33 @@ Made by `tools/licence_audit.py`. Do not edit by hand.
 | Sound libraries bundled | 0 | checked |
 | Own icons, samples and test files | 6 | origin recorded |
 
-Versions are fixed by `app/package-lock.json`, SHA-256 `51e418c37b7bfab2f4baa3e20edcd08581a57957b796dedd59e370bedf534920`. Every npm package with its exact version is in `licences/npm-packages.csv`.
+Versions are fixed by `app/package-lock.json`, SHA-256 `328c1ca6e1321b381f8a955debd6d418aab1c930ecfa4b138e3bb6c5f1048220`. Every npm package with its exact version is in `licences/npm-packages.csv`.
+
+## Exceptions to the licence policy
+
+**LAME**, LGPL-2.0-or-later. By the owner on 2026-12-28, for MP3 export on Android.
+
+- Stays a separate library (libmp3lame.so) that anyone can replace
+- Its complete source, unchanged, is in third_party/lame, and the app's download page points to it
+- The LGPL text and credit to LAME with a link are inside the app
+- Needs a new decision before an iPhone version, because the App Store may not allow replacing a library
 
 ## npm licences
 
 | Licence | Packages |
 | --- | --- |
-| MIT | 403 |
-| ISC | 22 |
+| MIT | 406 |
+| ISC | 23 |
+| BSD-2-Clause | 9 |
 | BSD-3-Clause | 5 |
 | Apache-2.0 | 5 |
 | BlueOak-1.0.0 | 3 |
 | MPL-2.0 | 3 |
 | Unlicense | 2 |
-| BSD-2-Clause | 2 |
 | Python-2.0 | 1 |
 | CC-BY-4.0 | 1 |
 | 0BSD | 1 |
+| CC0-1.0 | 1 |
 
 ## npm packages inside the app
 
@@ -65,6 +75,7 @@ Versions are fixed by `app/package-lock.json`, SHA-256 `51e418c37b7bfab2f4baa3e2
 | react | 19.3.0 | MIT |
 | react-native | 0.88.2 | MIT |
 | react-native-safe-area-context | 5.11.1 | MIT |
+| react-native-svg | 15.16.0 | MIT |
 | regenerator-runtime | 0.13.11 | MIT |
 | scheduler | 0.28.0 | MIT |
 | stacktrace-parser | 0.1.11 | MIT |
@@ -83,6 +94,7 @@ Versions are fixed by `app/package-lock.json`, SHA-256 `51e418c37b7bfab2f4baa3e2
 | --- | --- | --- | --- |
 | [Oboe](https://github.com/google/oboe) | 1.11.2, commit `a36d098e379b` | Apache-2.0 | third_party/oboe |
 | [dr_mp3 (dr_libs)](https://github.com/mackron/dr_libs) | 0.7.5, commit `dfbebc36e7a1` | MIT-0 | third_party/dr_libs |
+| [LAME](https://github.com/lameproject/lame) | 3.100.1, commit `1f5cc9487284` | LGPL-2.0-or-later | third_party/lame |
 | [React Native, native part](https://github.com/facebook/react-native) | 0.88.2 | MIT | ready-made Android binaries |
 | [Hermes](https://github.com/facebook/hermes) | 260318099.0.5 | MIT | ready-made Android binaries |
 | [Yoga](https://github.com/facebook/yoga) | as shipped in React Native 0.88.2 | MIT | ready-made Android binaries |

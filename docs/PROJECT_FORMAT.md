@@ -1,4 +1,4 @@
-# Million Studio project format, version 0.2.0
+# Million Studio project format, version 0.3.0
 
 This document may be used by anyone, for any program, under CC BY 4.0. The reference implementation is `app/src/format.ts`.
 
@@ -10,6 +10,7 @@ A project is a folder. For sharing it will be packed as a zip file ending in `.m
 | `project.json.bak` | The save before it |
 | `audio/` | Imported beats and recordings, as WAV at 48 kHz |
 | `exports/` | Finished songs. Not part of the project itself |
+| `versions/` | Earlier versions of `project.json`, each as `{ at, note, project }` |
 | `cache/` | Anything that can be rebuilt. Always safe to delete |
 
 ## project.json
@@ -26,19 +27,28 @@ A project is a folder. For sharing it will be packed as a zip file ending in `.m
 | `master` | `{ gainDb, effects, automation }` for the whole song |
 | `assets` | Audio files: `{ id, file, kind, name, channels, frames, sampleRate }`. `kind` is `import` or `recording` |
 | `tracks` | See below |
+| `lyrics` | List of `{ id, kind, name, text }`, in song order |
 | `settings` | Song settings such as the metronome. Settings of one phone do not belong here |
 
 ### Track
 
-`{ id, type, name, gainDb, pan, mute, solo, instrument?, effects, automation, clips }`
+`{ id, type, role, name, gainDb, pan, mute, solo, instrument?, effects, automation, clips, takeGroups }`
 
-`type` is `audio` or `midi`. `pan` runs from -1 (left) to 1 (right).
+`type` is `audio` or `midi`. `role` is `voice`, `beat` or `other`, and decides what belongs in an instrumental or an acapella. `pan` runs from -1 (left) to 1 (right).
 
 ### Audio clip
 
-`{ id, type: "audio", asset, startFrame, sourceStartFrame, lengthFrames, gainDb, fadeInFrames, fadeOutFrames }`
+`{ id, type: "audio", asset, startFrame, sourceStartFrame, lengthFrames, gainDb, fadeInFrames, fadeOutFrames, group? }`
 
 `startFrame` is the position in the song. `sourceStartFrame` is where playing begins inside the audio file.
+
+### Take group
+
+`{ id, startFrame, lengthFrames, gainDb, fadeInFrames, fadeOutFrames, takes, parts }`
+
+Several recordings of the same part. A take is `{ id, name, asset, atFrame }`, where `atFrame` is the place in the song of the first sample of its file, and may be negative. A part is `{ startFrame, take }`: from there on, that take is heard until the next part. An empty `take` is silence.
+
+The clips that carry the group's id in `group` are made from it, with a 10 ms crossfade where one take follows another. **A program that does not know take groups can ignore them and still plays the right sound.** A program that changes a group must write its clips again.
 
 ### MIDI clip
 
@@ -81,3 +91,4 @@ Sound is placed in frames and notes in ticks. A vocal must stay exactly where it
 | --- | --- |
 | 0.1.0 | Draft in the planning document. Upgraded automatically |
 | 0.2.0 | MIDI, automation, master, settings, ids everywhere, frames for audio positions |
+| 0.3.0 | Take groups, lyrics and track roles |

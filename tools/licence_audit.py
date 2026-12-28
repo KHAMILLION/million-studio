@@ -36,6 +36,7 @@ def judge(expr, name):
     for d in POLICY["decisions"]:
         if d["package"] == name and d["licence"] == expr:
             expr = d["choose"]
+    if any(e["component"] == name and e["licence"] == expr for e in POLICY.get("exceptions", [])): return "exception", expr
     ok = set(POLICY["allowed"])
     copyleft, content = set(POLICY["fileCopyleft"]["licences"]), set(POLICY["contentOnly"]["licences"])
     if expr in ok: return "allowed", expr
@@ -156,6 +157,9 @@ def apk(path):
                 known = own.get(hashlib.sha256(z.read(n)).hexdigest())
                 rows.append((n, z.getinfo(n).file_size, f"{known['path']} ({known['licence']})" if known else "UNKNOWN SOUND"))
                 if not known: problems.append(f"APK contains a sound that nobody has checked: {n}")
+    # A library allowed only as a separate one must really be separate.
+    for e in POLICY.get("exceptions", []):
+        if not any(n.endswith("/" + e["binary"]) for n, _, _ in rows): problems.append(f"{e['component']} must be a library of its own, but {e['binary']} is not in the APK")
     return rows
 
 
@@ -234,6 +238,7 @@ def main():
              f"| Fonts bundled | {len(NATIVE['fonts']['bundled'])} | checked |", f"| Sound libraries bundled | {len(NATIVE['soundLibraries']['bundled'])} | checked |",
              f"| Own icons, samples and test files | {len(NATIVE['ownAssets'])} | origin recorded |", "",
              f"Versions are fixed by `app/package-lock.json`, SHA-256 `{hashlib.sha256(open(at('app', 'package-lock.json'), 'rb').read()).hexdigest()}`. Every npm package with its exact version is in `licences/npm-packages.csv`.", ""]
+    if POLICY.get("exceptions"): lines += ["## Exceptions to the licence policy", ""] + [line for e in POLICY["exceptions"] for line in [f"**{e['component']}**, {e['licence']}. {e['approved']}.", "", *[f"- {c}" for c in e["conditions"]], ""]]
     if problems: lines += ["## Problems", ""] + [f"- {p}" for p in problems] + [""]
     if notes: lines += ["## Notes", ""] + [f"- {n}" for n in notes] + [""]
     lines += ["## npm licences", "", "| Licence | Packages |", "| --- | --- |"] + [f"| {k} | {v} |" for k, v in sorted(tally.items(), key=lambda x: -x[1])]

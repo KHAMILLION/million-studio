@@ -68,7 +68,8 @@ class Engine : private AudioCallback {
   Result setPerformance(const Performance& p);  // only while stopped
   Result setSong(const SongSpec& song);         // only while stopped
   Result play(int64_t fromFrame);               // while playing, this seeks
-  Result record(const std::string& path, int64_t fromFrame);
+  // countInBars clicks first, then the song and the recording start together.
+  Result record(const std::string& path, int64_t fromFrame, int countInBars = 0);
   TakeResult stop();  // path is empty unless a take was recorded
   Status status();
 
@@ -78,6 +79,7 @@ class Engine : private AudioCallback {
   bool setTrackSolo(int track, bool on);
   bool setEffectEnabled(int track, int effect, bool on);
   bool setMasterGain(float gain);
+  bool setClick(float volume);  // metronome, 0 is off
 
   LatencyResult measureDelay();  // blocks for about five seconds
 
@@ -90,7 +92,7 @@ class Engine : private AudioCallback {
   void process(const float* in, float* out, int frames) noexcept override;
   void deviceLost() noexcept override { lost_.store(true); }
   void diskLoop();
-  Result start(int64_t fromFrame, std::unique_ptr<Recorder> recorder);
+  Result start(int64_t fromFrame, std::unique_ptr<Recorder> recorder, int countInBars = 0);
   void publish(std::unique_ptr<Session> session);
   void retireOld();
   void resetMeters();

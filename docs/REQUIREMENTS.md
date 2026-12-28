@@ -1,6 +1,6 @@
 # Project requirements
 
-Set by the project owner on 23 December 2026. A change that breaks one of these is not accepted, whatever else it improves.
+Set by the project owner on 23 and 28 December 2026. A change that breaks one of these is not accepted, whatever else it improves.
 
 | # | Requirement | How it is kept |
 | --- | --- | --- |
@@ -12,6 +12,13 @@ Set by the project owner on 23 December 2026. A change that breaks one of these 
 | 6 | MP3 and M4A are their own pipeline, separate from Oboe, and are tested by content | [ARCHITECTURE.md](ARCHITECTURE.md), engine tests, self test |
 | 7 | First import, record, play together, save, reopen and export WAV on the owner's phone. Nothing beyond that starts before it works | [STATUS.md](STATUS.md) |
 | 8 | No paid dependency, subscription, cloud service, hardware or commercial licence without the owner's explicit approval | `tools/check_rules.py`, `licences/policy.json`, review |
+| 9 | The interface has the same sections in the same places as BandLab, one thing per screen, never everything on one page. Icons, colours, names and artwork are our own | The owner's screenshots, checked screen by screen |
+| 10 | Pitch black, no gradients, one brand colour `#66FF00` used the way BandLab uses red. Bright, never washed out. Small controls, so the tracks get the screen | `app/src/ui/theme.ts` |
+| 11 | Takes of the same part lie in one group. One is heard, the others are kept and muted | `app/src/edit.ts`, `edit.test.ts` |
+| 12 | Press and hold moves a clip: from beat to beat with snap, freely without it. In the mixer it moves a track up or down | `app/src/screens` |
+| 13 | A lyrics page with a writing guide | `app/src/guide.ts` |
+| 14 | Export in several industry formats, plus stems. No video | Engine tests, self test |
+| 15 | If Android closes the app, it opens again where the user stopped, even in the middle of a recording and without saving | `storage.test.ts`, and a test that kills the app on a virtual phone |
 
 Also standing: the first release works offline and has no accounts; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 

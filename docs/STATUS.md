@@ -1,77 +1,66 @@
 # Status
 
-Last updated: 23 December 2026, version 0.1.0.
+Last updated: 28 December 2026, version 0.2.0.
 
-**Nothing has been tested on a real device yet.** The first installable app, [test-3](https://github.com/KHAMILLION/million-studio/releases/tag/test-3), was built on 23 December 2026. It has passed its own test on a virtual Android 11 phone. A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
+A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
 
 ## 1. Tested on a real device
 
-Nothing yet.
+| Date | Phone | Build | What was tested | Result |
+| --- | --- | --- | --- | --- |
+| 28 December 2026 | Infinix X6728B, the owner's | test-3 (0.1.0) | Installing, opening, importing an M4A file | Works, seen in a screenshot |
+| 28 December 2026 | Infinix X6728B, the owner's | test-3 (0.1.0) | Recording | Works, reported by the owner. No measurements yet |
 
-| Date | Phone | Android | Level | What was tested | Result |
-| --- | --- | --- | --- | --- | --- |
-| | | | | | |
+Everything new in 0.2.0 has not been on a real phone yet.
 
 ## 2. Implemented, and tested on a computer only
 
 | Feature | Evidence |
 | --- | --- |
-| Playing 8 tracks in sync | Engine tests |
-| Recording while playing, with the take placed on the beat | Exact to the sample for known delays of 15, 90 and 300 ms, and over ten minutes |
-| Measuring a phone's delay | Correct through noise and an echo |
-| Keeping time after storage stalls | Engine tests, for playing and recording |
-| Keeping a take when a headset is unplugged | Engine test |
-| Putting a take back after a crash | Storage test |
+| Playing 8 tracks in sync, recording on the beat, keeping time after storage stalls | Engine tests |
+| Metronome and count-in, made inside the engine | Ticks exact to the sample. Never in an export |
 | EQ, compressor, delay, reverb | Measured with test signals |
-| Volume, pan, mute, solo | Engine tests. The test screen shows only volume |
+| Volume, pan, mute, solo | Engine tests |
 | WAV export | Identical to playback, sample for sample |
-| MP3 import, with our own decoder | Five real kinds of MP3 match the original sound. Broken files are handled |
-| WAV import, and changing the sample rate | Engine tests |
-| Project format, with MIDI, effects, automation and settings | Format tests |
+| MP3 export with LAME | Read back with no shift, match above 0.999 |
+| AIFF export | Header and samples checked byte by byte |
+| Loudness and peak measurement | Matches the reference values of ITU-R BS.1770 |
+| MP3 and WAV import | Five real kinds of MP3 match the original sound |
+| Takes in groups, picking takes by part, split, trim, copy, move, fades | Editing tests, and 10,000 random edits that always leave a song that can be saved |
+| Project format 0.3, with an upgrade from 0.2 and 0.1 | Format tests |
+| Last session, deleted songs, earlier versions | Storage tests |
+| The screens and gestures | A computer preview with a pretend engine: hold and drag, snap, trim, mixer order, undo, and being killed during a recording and while writing |
 
-## 3. Implemented, and also run on a virtual phone
+## 3. Also run on a virtual phone
 
-Two runs in a row passed all 11 checks.
-
-| Feature | Result |
-| --- | --- |
-| Oboe sound input and output | 8 tracks with 32 effects, no missed audio |
-| Sound while the screen is frozen for 2 seconds | No missed audio |
-| Recording while playing | No lost audio |
-| Saving, reopening, and putting a take back after a crash | Works |
-| M4A import, and sound from video | The same music: 99% match or better |
-| M4A export | The same music. Read back, it starts 42.7 ms late, see below |
-| Building the app on GitHub | Works, with a direct download |
-| Licence audit of the real app | 448 npm packages, 108 Android libraries and all 35 binaries and sounds. No problems |
+See the newest release for the result of its own run. The self test covers import, playing, recording, count-in, saving, crash rescue, effects and export to WAV, M4A and MP3. A second test kills the app in the middle of a recording and checks that the session and the take come back.
 
 ## 4. Incomplete
 
 | Feature | What is missing |
 | --- | --- |
-| Everything above on a real phone | Not tested |
-| M4A export | Adds about 43 ms of silence at the start, which the AAC format normally causes. WAV has none. To be improved in the finishing stage |
-| Pressing the buttons by hand | Only the automatic test has run |
+| Everything in 0.2.0 on a real phone | Not tested |
+| M4A export | Adds about 43 ms of silence at the start, which the AAC format normally causes. WAV, AIFF and MP3 have none |
+| Files picked while Android closes the app | The song comes back, but the file has to be picked again |
+| Recording with the screen off or the app in the background | The take is finished and kept, because Android silences the microphone |
 | Stopping for a phone call | Never run |
 | Performance levels | The numbers are guesses until phones are measured |
+| Undo history | Lost when the app closes. The song and its earlier versions are not |
 | Signing key | Test builds use the public test key. A private key is needed before the beta |
 | MIDI and automation | Saved and preserved, but not heard |
 
 ## 5. Planned, not started
 
-**Pitch correction, required for the first release.** Applied to a recorded take by key, scale, amount and speed. The original recording is kept. It comes straight after proper recording and before the timeline.
+**Pitch correction, required for the first release.** Applied to a recorded take by key, scale, amount and speed. The original recording is kept. It is the next piece of work. The Pitch panel says that it is not there yet.
 
-Also planned: the studio timeline with trim, split, move and undo · choosing between takes · countdown and metronome · recording with the screen off · looping · time-stretch and noise reduction · MIDI playback and instruments · iPhone · desktop and web.
-
-**None of this starts before the first proof below has passed.**
-
-MP3 export is not planned. The free MP3 encoders we know of use the LGPL, which our licence rules refuse. M4A does the same job. The owner can change that rule.
+Also planned: FLAC and Opus export · rhymes in the writing guide · looping · time-stretch and noise reduction · hearing yourself while recording · drum pads and instruments · iPhone · desktop and web.
 
 ## The first proof
 
 On the owner's own Android phone, by hand:
 
-- [ ] Import an instrumental
-- [ ] Record vocals over it
+- [x] Import an instrumental
+- [x] Record vocals over it
 - [ ] Hear both together, in time
 - [ ] Save, close the app, reopen the project and play it
 - [ ] Export a WAV and play it in another app
@@ -86,6 +75,7 @@ And with the app's own test:
 | 8 tracks with 4 effects each | Under 70% of the time available |
 | Screen frozen for 2 seconds | No missed audio, because JavaScript plays no part in the sound |
 | M4A in and out, and sound from video | The same music comes back: a match above 95% |
+| MP3 out and in | A match above 99%, with no shift |
 | Call, unplugged headset, full storage | No crash, and the take is kept. Tested by hand |
 
 These marks were set before testing, so the result cannot be argued afterwards.

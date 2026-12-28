@@ -113,7 +113,7 @@ Result Engine::setSong(const SongSpec& song) {
   return {};
 }
 
-Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder) {
+Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int countInBars) {
   auto session = std::make_unique<Session>(song_, controls_, std::max<int64_t>(0, from),
                                            perf_.prefetchMs * kRate / 1000);
   Result r;
@@ -137,6 +137,7 @@ Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder) {
     takeStart_ = session->startFrame();
     session->recorder = recorder.get();
     session->runPastEnd = true;
+    session->setCountIn(int64_t(countInBars * std::max(1, song_.beatsPerBar) * kRate * 60.0 / std::clamp(song_.bpm, 20.0, 400.0)));
     std::lock_guard<std::mutex> lock(sessionMutex_);
     recorder_ = std::move(recorder);
   }
@@ -150,12 +151,12 @@ Result Engine::play(int64_t from) {
   return start(from, nullptr);
 }
 
-Result Engine::record(const std::string& path, int64_t from) {
+Result Engine::record(const std::string& path, int64_t from, int countInBars) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (open_) stopLocked();
   auto recorder = std::make_unique<Recorder>();
   if (!recorder->open(path, perf_.recordBits)) return Result::fail("Cannot create the recording file. Is storage full?");
-  Result r = start(from, std::move(recorder));
+  Result r = start(from, std::move(recorder), std::clamp(countInBars, 0, 4));
   if (r.ok) takePath_ = path;
   else std::remove(path.c_str());
   return r;
@@ -272,6 +273,13 @@ bool Engine::setMasterGain(float g) {
   return true;
 }
 
+bool Engine::setClick(float v) {
+  std::lock_guard<std::mutex> l(mutex_);
+  if (!std::isfinite(v)) return false;
+  controls_->click = song_.click = std::clamp(v, 0.0f, 1.0f);
+  return true;
+}
+
 LatencyResult Engine::measureDelay() {
   std::lock_guard<std::mutex> lock(mutex_);
   LatencyResult r;
@@ -296,6 +304,7 @@ ExportResult Engine::exportWav(const SongSpec& song, const std::string& path, in
                                const std::function<bool(float)>& progress) {
   ExportResult r;
   auto controls = std::make_shared<MixControls>(song);
+  controls->click = 0;
   Session session(song, controls, 0, kMaxBlock * 8);
   auto fail = [&](std::string e) { r.ok = false; r.error = std::move(e); return r; };
   if (!session.open(r.error)) { r.ok = false; return r; }

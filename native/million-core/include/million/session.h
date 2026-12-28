@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -43,6 +44,9 @@ struct TrackSpec {
 
 struct SongSpec {
   float masterGain = 1.0f;
+  double bpm = 120;
+  int beatsPerBar = 4;
+  float click = 0.0f;  // metronome volume, 0 is off. Never part of an export
   std::vector<TrackSpec> tracks;
   int64_t endFrame() const;
 };
@@ -65,6 +69,7 @@ struct MixControls {
   std::vector<std::unique_ptr<TrackControls>> tracks;
   std::atomic<float> masterGain{1.0f};
   std::atomic<float> masterPeak{0.0f};
+  std::atomic<float> click{0.0f};
 };
 
 // Writes the microphone to disk while the song plays.
@@ -110,6 +115,8 @@ class Session {
 
   Recorder* recorder = nullptr;  // set before the session is published
   bool runPastEnd = false;       // recording continues after the last clip
+  // Clicks heard before the song and the recording start. Set before publishing.
+  void setCountIn(int64_t frames) { countIn_ = std::max<int64_t>(0, frames); position_.store(start_ - countIn_); }
 
  private:
   struct Clip { ClipSpec spec; WavReader reader; };
@@ -124,6 +131,7 @@ class Session {
   };
   void readTrack(Track& t, int64_t frame, float* stereo, int frames);
   void block(const float* in, float* out, int frames) noexcept;
+  void clicks(int64_t frame, float* out, int frames, float gain) noexcept;
 
   SongSpec song_;
   std::shared_ptr<MixControls> controls_;
@@ -132,6 +140,7 @@ class Session {
   std::vector<float> diskMix_, diskMono_;
   std::vector<float> scratch_, dry_;
   float master_ = 0, fade_ = 1;
+  int64_t countIn_ = 0;  // audio thread only, once published
   bool first_ = true;
   std::atomic<int64_t> position_, missed_{0};
   std::atomic<bool> ended_{false}, fadeRequested_{false}, faded_{false};

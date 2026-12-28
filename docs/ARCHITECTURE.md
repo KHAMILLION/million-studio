@@ -8,7 +8,8 @@ A second rule follows from it: **JavaScript is never part of the sound.** React 
 
 | Layer | Language | Knows about |
 | --- | --- | --- |
-| Screen (`app/src/App.tsx`) | TypeScript | Editing steps and the engine wrapper |
+| Screens (`app/src/screens`, `app/src/ui`) | TypeScript | The studio |
+| Studio (`studio.ts`) | TypeScript | Songs, undo, autosave, and commands to the engine |
 | Project (`format.ts`, `edit.ts`) | TypeScript | Nothing else. No Android, no engine |
 | Android module (`app/modules/million-engine`) | Kotlin, C++ | Android's media tools, files, passing calls on |
 | Million Core (`native/million-core`) | C++17 | Nothing else. No Android, no React |
@@ -51,6 +52,9 @@ Oboe plays and records raw sound. It knows nothing about MP3 or M4A. Reading and
 | Read M4A, video sound, Ogg, FLAC | Android's decoder | No | Self test on each phone |
 | Convert to 48 kHz | Our code | Yes | Computer |
 | Mix the song to WAV | Million Core | Yes | Computer, identical to playback |
+| Write MP3 | LAME, a separate LGPL library, from the finished WAV | Yes | Computer, and self test |
+| Write AIFF | Our code, from the finished WAV | Yes | Computer |
+| Measure loudness | Our code, after ITU-R BS.1770 | Yes | Computer, against the standard's reference values |
 | Write M4A | Android's encoder, from the finished WAV | No | Self test on each phone |
 
 Where Android does the work, we do not assume it is right. The self test decodes a known beat, encodes a song and reads it back, then compares the sound itself with the original. A file of the right length with the wrong sound would fail.
@@ -62,6 +66,10 @@ MP3 files that do not state their padding start up to a few hundredths of a seco
 ## After a crash
 
 Before a take starts, the project is saved and a small note is written beside it. The recording's header is refreshed every second. If the app dies, opening the project finds the note, reads the audio that reached storage, and puts the take back.
+
+The same goes for the whole session. While the studio is open, a small file (`session.json`) says which song is open, where in it the user is, and which tab, panel and track they were using. It is written at most once a second, and at once when the app leaves the screen. Leaving the studio with the back button removes it. If it is still there at the next start, Android closed the app, and the studio opens at that place. If opening it fails twice, the app starts normally and the song waits in the list.
+
+Every edit saves the song at once. Text is saved half a second after the last letter.
 
 ## Adding iPhone later
 

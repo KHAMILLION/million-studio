@@ -7,7 +7,7 @@
 // nothing about React Native, Android or the audio engine.
 
 export const FORMAT = 'million-studio-project';
-export const FORMAT_VERSION = '0.2.0';
+export const FORMAT_VERSION = '0.3.0';
 export const SAMPLE_RATE = 48000;
 export const TICKS_PER_BEAT = 960;
 
@@ -30,7 +30,28 @@ export interface AudioClip {
   gainDb: number;
   fadeInFrames: number;
   fadeOutFrames: number;
+  group?: string; // the take group this clip was made from
 }
+/** One recording of a part. `atFrame` is where the first sample of its file lies in the song; it can be negative. */
+export interface Take { id: string; name: string; asset: string; atFrame: number }
+/** From `startFrame` on, this take is heard, until the next part begins. An empty `take` is silence. */
+export interface Part { startFrame: number; take: string }
+/**
+ * Several takes of the same part, one under the other. Only the chosen ones
+ * are heard. The track's clips with this group's id are made from it, so a
+ * program that knows nothing about takes still plays the right sound.
+ */
+export interface TakeGroup {
+  id: string;
+  startFrame: number;
+  lengthFrames: number;
+  gainDb: number;
+  fadeInFrames: number;
+  fadeOutFrames: number;
+  takes: Take[];
+  parts: Part[];
+}
+export interface LyricSection { id: string; kind: string; name: string; text: string }
 export interface Note { tick: number; lengthTicks: number; pitch: number; velocity: number } // pitch 0-127, velocity 1-127
 export interface MidiClip {
   id: string;
@@ -43,6 +64,7 @@ export interface MidiClip {
 export interface Track {
   id: string;
   type: 'audio' | 'midi';
+  role: 'voice' | 'beat' | 'other'; // tells an instrumental from an acapella
   name: string;
   gainDb: number;
   pan: number;
@@ -52,6 +74,7 @@ export interface Track {
   effects: Effect[];
   automation: AutomationLane[];
   clips: (AudioClip | MidiClip)[];
+  takeGroups: TakeGroup[];
 }
 export interface Asset {
   id: string;
@@ -76,6 +99,7 @@ export interface Project {
   master: { gainDb: number; effects: Effect[]; automation: AutomationLane[] };
   assets: Asset[];
   tracks: Track[];
+  lyrics: LyricSection[];
   settings: Record<string, unknown>;
 }
 
@@ -94,12 +118,12 @@ export function createProject(title: string, now = new Date()): Project {
     sampleRate: SAMPLE_RATE, ticksPerBeat: TICKS_PER_BEAT,
     tempoMap: [{ tick: 0, bpm: 120 }], timeSignatures: [{ tick: 0, numerator: 4, denominator: 4 }],
     master: { gainDb: 0, effects: [], automation: [] },
-    assets: [], tracks: [], settings: {},
+    assets: [], tracks: [], lyrics: [], settings: {},
   };
 }
 
-export function newTrack(name: string, type: Track['type'] = 'audio'): Track {
-  return { id: newId('t'), type, name, gainDb: 0, pan: 0, mute: false, solo: false, effects: [], automation: [], clips: [] };
+export function newTrack(name: string, type: Track['type'] = 'audio', role: Track['role'] = 'other'): Track {
+  return { id: newId('t'), type, role, name, gainDb: 0, pan: 0, mute: false, solo: false, effects: [], automation: [], clips: [], takeGroups: [] };
 }
 
 // ---- Reading ----
@@ -138,6 +162,19 @@ const MIGRATIONS: { from: string; to: string; run: (p: Json) => void }[] = [
           c.fadeOutFrames = Math.round(((c.fadeOutMs ?? 0) * p.sampleRate) / 1000); delete c.fadeOutMs;
           c.gainDb ??= 0;
         }
+      }
+    },
+  },
+  {
+    from: '0.2.0', to: '0.3.0',
+    run(p) {
+      // 0.3 adds lyrics, take groups and what a track is for.
+      p.lyrics ??= [];
+      const kinds = new Map((p.assets ?? []).map((a: Json) => [a.id, a.kind]));
+      for (const t of p.tracks ?? []) {
+        t.takeGroups ??= [];
+        const used = (t.clips ?? []).map((c: Json) => kinds.get(c.asset));
+        t.role ??= used.includes('recording') ? 'voice' : used.includes('import') ? 'beat' : 'other';
       }
     },
   },
@@ -220,12 +257,22 @@ function validate(p: Json): void {
     int(a.frames, 'asset length'); int(a.channels, 'asset channels', 1);
     assets.set(a.id, a);
   }
+  for (const l of list(p.lyrics, 'lyrics')) if (typeof l.id !== 'string' || typeof l.kind !== 'string' || typeof l.name !== 'string' || typeof l.text !== 'string') bad('lyrics');
   const trackIds = new Set<string>(), clipIds = new Set<string>();
   for (const t of list(p.tracks, 'tracks')) {
     unique(trackIds, t.id, 'track id');
+    if (!['voice', 'beat', 'other'].includes(t.role)) bad('track role');
     if (typeof t.name !== 'string' || typeof t.mute !== 'boolean' || typeof t.solo !== 'boolean') bad('track');
     num(t.gainDb, 'track volume', -200, 24); num(t.pan, 'pan', -1, 1);
     effects(t.effects, 'track'); lanes(t.automation, 'track');
+    for (const g of list(t.takeGroups, 'take groups')) {
+      unique(clipIds, g.id, 'take group id');
+      int(g.startFrame, 'take group start'); int(g.lengthFrames, 'take group length'); num(g.gainDb, 'take group volume', -200, 24); int(g.fadeInFrames, 'fade in'); int(g.fadeOutFrames, 'fade out');
+      const takes = new Set<string>();
+      for (const k of list(g.takes, 'takes')) { unique(takes, k.id, 'take id'); if (typeof k.name !== 'string' || !assets.has(k.asset)) bad('take refers to missing audio'); int(k.atFrame, 'take position', Number.MIN_SAFE_INTEGER); }
+      let last = -1;
+      for (const q of list(g.parts, 'take parts')) { int(q.startFrame, 'take part', last + 1); if (q.take !== '' && !takes.has(q.take)) bad('take part'); last = q.startFrame; }
+    }
     for (const c of list(t.clips, 'clips')) {
       unique(clipIds, c.id, 'clip id');
       if (c.type === 'audio') {
@@ -256,12 +303,18 @@ const ENGINE_EFFECTS = new Set(['million.eq', 'million.compressor', 'million.del
 
 export interface EngineSong {
   masterGain: number;
+  bpm: number;
+  beatsPerBar: number;
+  click: number; // metronome volume, 0 is off
   tracks: {
     gain: number; pan: number; mute: boolean; solo: boolean;
     clips: { uri: string; start: number; sourceStart: number; length: number; gain: number; fadeIn: number; fadeOut: number }[];
     effects: { type: string; enabled: boolean; params: Record<string, number> }[];
   }[];
 }
+
+export const tempoOf = (p: Project) => p.tempoMap[0].bpm;
+export const beatsPerBar = (p: Project) => p.timeSignatures[0]?.numerator ?? 4;
 
 /** `skipped` names what is in the project but cannot be heard yet. */
 export function toEngineSong(p: Project, assetUri: (a: Asset) => string): { song: EngineSong; skipped: string[] } {
@@ -283,5 +336,5 @@ export function toEngineSong(p: Project, assetUri: (a: Asset) => string): { song
       }),
     };
   });
-  return { song: { masterGain: dbToGain(p.master.gainDb), tracks }, skipped: [...skipped] };
+  return { song: { masterGain: dbToGain(p.master.gainDb), bpm: tempoOf(p), beatsPerBar: beatsPerBar(p), click: 0, tracks }, skipped: [...skipped] };
 }

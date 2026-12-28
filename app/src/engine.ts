@@ -16,6 +16,7 @@ export interface Encoded extends Reply { frames: number; bytes: number; encoder:
 export interface Alignment extends Reply { match: number; lagFrames: number; framesA: number; framesB: number }
 export interface Exported extends Reply { frames: number; clippedSamples: number; peak: number }
 export interface DelayResult extends Reply { ms: number; spreadMs: number; found: number }
+export interface Loudness extends Reply { lufs: number; peakDb: number }
 export interface WavInfo extends Reply { frames: number; channels: number; sampleRate: number; bits: number }
 export interface Status {
   state: 'stopped' | 'playing' | 'recording' | 'measuring' | 'ended' | 'deviceLost';
@@ -54,17 +55,28 @@ export const engine = {
   setLevel: (l: Level) => read<Reply>(native.setPerformance(LEVELS[l].tracks, LEVELS[l].bursts, LEVELS[l].prefetchMs, LEVELS[l].bits)),
   setSong: (s: EngineSong) => read<Reply>(native.setSong(JSON.stringify(s))),
   play: (from = 0) => read<Reply>(native.play(from)),
-  record: (uri: string, from = 0) => read<Reply>(native.record(uri, from)),
+  /** Counts in first, then the song and the recording start together at `from`. */
+  record: (uri: string, from = 0, countInBars = 0) => read<Reply>(native.record(uri, from, countInBars)),
   // A take can be partly damaged and still worth keeping, so no exception here.
   stop: async (): Promise<Take> => JSON.parse(await native.stop()),
   setEffectEnabled: (track: number, effect: number, on: boolean): boolean => native.setEffectEnabled(track, effect, on),
   setTrackGain: (track: number, gain: number): boolean => native.setTrackGain(track, gain),
   setTrackMute: (track: number, on: boolean): boolean => native.setTrackMute(track, on),
+  setTrackPan: (track: number, pan: number): boolean => native.setTrackPan(track, pan),
+  setTrackSolo: (track: number, on: boolean): boolean => native.setTrackSolo(track, on),
+  setMasterGain: (gain: number): boolean => native.setMasterGain(gain),
+  /** Metronome volume, 0 is off. It is made inside the engine, on the beat. */
+  setClick: (volume: number): boolean => native.setClick(volume),
   measureDelay: async (): Promise<DelayResult> => JSON.parse(await native.measureDelay()),
   importAudio: (source: string, destination: string) => read<Imported>(native.importAudio(source, destination)),
   inspectWav: (uri: string) => read<WavInfo>(native.inspectWav(uri)),
   exportWav: (s: EngineSong, uri: string, bits: 16 | 24) => read<Exported>(native.exportWav(JSON.stringify(s), uri, bits)),
   encodeM4a: (wav: string, uri: string, bitrate = 192000) => read<Encoded>(native.encodeM4a(wav, uri, bitrate)),
+  encodeMp3: (wav: string, uri: string, kbps: number, title: string) => read<Encoded>(native.encodeMp3(wav, uri, kbps, title)),
+  encodeAiff: (wav: string, uri: string, bits: 16 | 24) => read<Reply>(native.encodeAiff(wav, uri, bits)),
+  loudness: (wav: string) => read<Loudness>(native.loudness(wav)),
+  /** Two hex digits for each slice: how loud it gets, 00 to ff. */
+  peaks: async (wav: string, framesPerPeak: number): Promise<string> => (await read<Reply & { peaks: string }>(native.peaks(wav, framesPerPeak))).peaks,
   alignAudio: (a: string, b: string) => read<Alignment>(native.alignAudio(a, b)),
   exportProgress: (): number => native.exportProgress(),
   exportCancel: (): void => native.exportCancel(),

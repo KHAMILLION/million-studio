@@ -37,6 +37,10 @@ class MillionEngineModule : Module() {
     Function("status") { JSONObject(Native.status()).put("interrupted", interrupted).toString() }
     Function("setEffectEnabled") { track: Int, effect: Int, on: Boolean -> Native.setEffectEnabled(track, effect, on) }
     Function("setTrackGain") { track: Int, gain: Float -> Native.setTrackGain(track, gain) }
+    Function("setTrackPan") { track: Int, pan: Float -> Native.setTrackPan(track, pan) }
+    Function("setTrackSolo") { track: Int, on: Boolean -> Native.setTrackSolo(track, on) }
+    Function("setMasterGain") { gain: Float -> Native.setMasterGain(gain) }
+    Function("setClick") { volume: Float -> Native.setClick(volume) }
     Function("setTrackMute") { track: Int, on: Boolean -> Native.setTrackMute(track, on) }
     Function("exportProgress") { Native.exportProgress() }
     Function("exportCancel") { Native.exportCancel() }
@@ -51,8 +55,8 @@ class MillionEngineModule : Module() {
     AsyncFunction("play") Coroutine { from: Double ->
       withContext(Dispatchers.IO) { begin(); Native.play(from.toLong()) }
     }
-    AsyncFunction("record") Coroutine { uri: String, from: Double ->
-      withContext(Dispatchers.IO) { begin(); Native.record(Files.path(uri), from.toLong()) }
+    AsyncFunction("record") Coroutine { uri: String, from: Double, countInBars: Int ->
+      withContext(Dispatchers.IO) { begin(); Native.record(Files.path(uri), from.toLong(), countInBars) }
     }
     AsyncFunction("stop") Coroutine { ->
       withContext(Dispatchers.IO) { Native.stop().also { end() } }
@@ -65,6 +69,18 @@ class MillionEngineModule : Module() {
     }
     AsyncFunction("encodeM4a") Coroutine { wav: String, uri: String, bitrate: Int ->
       withContext(Dispatchers.IO) { M4aExporter.encode(Files.path(wav), Files.path(uri), bitrate) }
+    }
+    AsyncFunction("encodeMp3") Coroutine { wav: String, uri: String, kbps: Int, title: String ->
+      withContext(Dispatchers.IO) { Native.encodeMp3(Files.path(wav), Files.path(uri), kbps, title.toByteArray(Charsets.UTF_8)) }
+    }
+    AsyncFunction("encodeAiff") Coroutine { wav: String, uri: String, bits: Int ->
+      withContext(Dispatchers.IO) { Native.encodeAiff(Files.path(wav), Files.path(uri), bits) }
+    }
+    AsyncFunction("peaks") Coroutine { uri: String, framesPerPeak: Int ->
+      withContext(Dispatchers.IO) { Native.peaks(Files.path(uri), framesPerPeak) }
+    }
+    AsyncFunction("loudness") Coroutine { uri: String ->
+      withContext(Dispatchers.IO) { Native.loudness(Files.path(uri)) }
     }
     AsyncFunction("alignAudio") Coroutine { a: String, b: String ->
       withContext(Dispatchers.IO) { Native.alignAudio(Files.path(a), Files.path(b)) }

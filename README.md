@@ -2,7 +2,7 @@
 
 An open-source, offline music studio for Android phones. An iPhone version is planned.
 
-**This is an engine test build, not the finished app.** It is meant to import a beat, record a vocal while the beat plays, save and reopen the project, and export a WAV. None of this has been confirmed on a real phone yet. See [docs/STATUS.md](docs/STATUS.md) for what is implemented, what is tested, and what is only planned.
+**This is a test build, not the finished app.** You can import a beat, record takes over it, arrange, mix, add effects, write lyrics and export. Pitch correction is required for the first release and is not in yet. Very little has been confirmed on a real phone so far. See [docs/STATUS.md](docs/STATUS.md) for what is implemented, what is tested, and what is only planned.
 
 - No account, no subscription, no adverts. The app does not even ask Android for internet access.
 - Built with free, open-source parts. Based on the audited versions, we know of no licence fee for building or releasing it. Versions and terms can change, so the audit is repeated before every release. See [licences/REPORT.md](licences/REPORT.md).
@@ -19,8 +19,8 @@ Google's rules for apps installed this way are changing during 2027. No date is 
 
 ## Test it
 
-1. Unplug earphones, turn the volume up, and tap **Measure recording delay**.
-2. Tap **Run engine test**, wait about a minute, then **Share results**.
+1. Unplug earphones, turn the volume up, then **Settings**, **Delay fix**.
+2. **Settings**, **Test the engine**. Wait about a minute, then **Share results**.
 3. Try the real thing: import a beat, plug in wired earphones, record, listen, export.
 
 ## Folders
@@ -29,10 +29,11 @@ Google's rules for apps installed this way are changing during 2027. No date is 
 | --- | --- |
 | `native/million-core` | The audio engine in C++. Runs on any system, and has its own tests |
 | `native/device-android` | Sound input and output on Android, through Oboe |
+| `native/mp3-lame` | MP3 export, with LAME as a separate library |
 | `app` | The React Native app and its Android module |
 | `docs` | [Requirements](docs/REQUIREMENTS.md), architecture, project format, status, release checklist |
 | `licences` | Rules, audit report and notices |
-| `third_party` | Oboe and dr_mp3, unchanged |
+| `third_party` | Oboe, dr_mp3 and LAME, unchanged |
 | `tools` | Audit, checks and asset generation |
 
 ## Build it yourself
@@ -54,3 +55,5 @@ cd android && ./gradlew :app:assembleRelease
 ## Licence
 
 Our code is under the [Mozilla Public License 2.0](LICENSE). The Million Studio name and logo are not covered by it.
+
+MP3 export uses [LAME](https://lame.sourceforge.io) under the LGPL. It is a separate library, `libmp3lame.so`, which you may replace with your own build. Its unchanged source is in `third_party/lame`.

@@ -26,5 +26,5 @@ At this version the only such package is `lightningcss`. It is a build tool, and
 ## 3. Mixing with other licences
 
 - MIT, BSD, ISC and Apache 2.0 code can sit beside ours. Their notices are included with the app.
-- GPL, AGPL and LGPL code is refused by the audit.
+- GPL, AGPL and LGPL code is refused by the audit. The one exception is LAME, approved by the owner and listed with its conditions in `policy.json`.
 - Never paste code from another project into our files without recording where it came from.

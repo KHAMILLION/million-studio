@@ -5,12 +5,13 @@
 """Installs the app on a running emulator, starts its self test and checks the
 result. An emulator has no real microphone, speaker or audio timing, so only
 "does it work" is judged here. "Is it fast enough" needs a real phone."""
-import json, os, subprocess, sys, time
+import json, os, re, subprocess, sys, time
+import xml.etree.ElementTree as ET
 
 PACKAGE = "studio.million.poc"
 MUST_PASS = {"Import an MP3 beat", "Import an M4A beat", "Take the sound out of a video", "Record while playing",
              "Save, close and reopen the project", "Rescue a take after a crash", "Export the song as WAV",
-             "Export the song as M4A and read it back"}
+             "Export the song as M4A and read it back", "Export the song as MP3 and read it back", "Count in, then record on the beat"}
 
 
 def adb(*args, check=True):
@@ -50,7 +51,57 @@ def main():
         needed = c["name"] in MUST_PASS
         failed += needed and not c["pass"]
         print(f"{'PASS' if c['pass'] else 'FAIL'}  {c['name']}{'' if needed else '  (information only here)'}\n      {c['detail']}")
-    return 1 if failed or not MUST_PASS <= {c["name"] for c in result["checks"]} else 0
+    failed += not MUST_PASS <= {c["name"] for c in result["checks"]}
+    failed += not killed_while_recording()
+    screenshots()
+    return 1 if failed else 0
+
+
+def shot(name):
+    with open(f"build/emulator-{name}.png", "wb") as f:
+        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+
+
+def tap(label):
+    """Presses a button by the name a screen reader would say."""
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+    for node in ET.fromstring(adb("shell", "cat", "/sdcard/ui.xml")).iter("node"):
+        if label in (node.get("content-desc"), node.get("text")):
+            x0, y0, x1, y1 = map(int, re.findall(r"\d+", node.get("bounds")))
+            adb("shell", "input", "tap", str((x0 + x1) // 2), str((y0 + y1) // 2))
+            time.sleep(2)
+            return True
+    print(f"      no button named {label!r}")
+    return False
+
+
+def killed_while_recording():
+    """Kills the app in the middle of a take, as Android does when memory runs
+    out. Opened again, it must bring back the song and the take."""
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "millionstudio-poc://record", PACKAGE)
+    time.sleep(14)
+    shot("1-recording")
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("logcat", "-c", check=False)
+    adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1", check=False)
+    for _ in range(15):
+        time.sleep(2)
+        log = adb("logcat", "-d", "-v", "raw", check=False)
+        found = re.search(r"MILLION_SESSION (\{.*?\})", log)
+        if found: break
+    s = json.loads(found[1]) if found else {}
+    ok = bool(s.get("ok") and s.get("song") and s.get("takes") == 1 and s["frames"][0] > 48000)
+    print(f"{'PASS' if ok else 'FAIL'}  Killed while recording: the session and the take come back\n      {s or 'no session was opened'}")
+    time.sleep(2)
+    shot("2-last-session")
+    return ok
+
+
+def screenshots():
+    """Pictures of the real screens, and a check that the buttons can be found."""
+    for name, label in (("3-effects", "Effects"), ("4-tracks", "Close panel"), ("5-mixer", "Mixer"), ("6-lyrics", "Lyrics"), ("7-settings", "Settings"), ("8-export", "Export"), ("9-back", "Back"), ("10-song", "Leave the studio"), ("11-create", "Create")):
+        if tap(label): shot(name)
 
 
 if __name__ == "__main__":

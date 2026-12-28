@@ -10,7 +10,7 @@ import org.json.JSONObject
 internal object Native {
   init { System.loadLibrary("millionengine") }
 
-  external fun songNew(masterGain: Float): Long
+  external fun songNew(masterGain: Float, bpm: Double, beatsPerBar: Int, click: Float): Long
   external fun songFree(song: Long)
   external fun songTrack(song: Long, gain: Float, pan: Float, mute: Boolean, solo: Boolean)
   external fun songClip(song: Long, path: String, start: Long, sourceStart: Long, length: Long, gain: Float, fadeIn: Long, fadeOut: Long)
@@ -20,11 +20,15 @@ internal object Native {
   external fun setPerformance(tracks: Int, bursts: Int, prefetchMs: Int, bits: Int): String
   external fun setSong(song: Long): String
   external fun play(from: Long): String
-  external fun record(path: String, from: Long): String
+  external fun record(path: String, from: Long, countInBars: Int): String
   external fun stop(): String
   external fun status(): String
   external fun setEffectEnabled(track: Int, effect: Int, on: Boolean): Boolean
   external fun setTrackGain(track: Int, gain: Float): Boolean
+  external fun setTrackPan(track: Int, pan: Float): Boolean
+  external fun setTrackSolo(track: Int, on: Boolean): Boolean
+  external fun setMasterGain(gain: Float): Boolean
+  external fun setClick(volume: Float): Boolean
   external fun setTrackMute(track: Int, on: Boolean): Boolean
   external fun measureDelay(): String
   external fun exportProgress(): Float
@@ -36,6 +40,11 @@ internal object Native {
   external fun importClose(writer: Long): String
   external fun inspectWav(path: String): String
 
+  external fun peaks(path: String, framesPerPeak: Int): String
+  external fun loudness(path: String): String
+  external fun encodeAiff(wav: String, target: String, bits: Int): String
+  external fun encodeMp3(wav: String, target: String, kbps: Int, title: ByteArray): String
+
   external fun importFile(source: String, destination: String): String
   external fun alignAudio(a: String, b: String): String
   external fun wavOpen(path: String): Long
@@ -46,7 +55,9 @@ internal object Native {
   /** Builds the engine's song from the app's JSON, uses it, and frees it. */
   fun <T> withSong(json: String, use: (Long) -> T): T {
     val root = JSONObject(json)
-    val song = songNew(root.getDouble("masterGain").toFloat())
+    val song = songNew(
+      root.getDouble("masterGain").toFloat(), root.optDouble("bpm", 120.0), root.optInt("beatsPerBar", 4), root.optDouble("click", 0.0).toFloat(),
+    )
     try {
       val tracks = root.getJSONArray("tracks")
       for (i in 0 until tracks.length()) {

@@ -14,9 +14,11 @@
 #include <mutex>
 #include <string>
 
+#include "million/analysis.h"
 #include "million/engine.h"
 #include "million/import_writer.h"
 #include "million/media_file.h"
+#include "mp3_export.h"
 #include "oboe_device.h"
 
 using namespace million;
@@ -85,8 +87,9 @@ ImportWriter* writer(jlong p) { return reinterpret_cast<ImportWriter*>(p); }
 #define FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_studio_million_engine_Native_##name
 
 // ---- Building a song ----
-FN(jlong, songNew)(JNIEnv*, jobject, jfloat masterGain) {
-  auto* s = new SongSpec; s->masterGain = masterGain; return reinterpret_cast<jlong>(s);
+FN(jlong, songNew)(JNIEnv*, jobject, jfloat masterGain, jdouble bpm, jint beatsPerBar, jfloat click) {
+  auto* s = new SongSpec; s->masterGain = masterGain; s->bpm = bpm; s->beatsPerBar = beatsPerBar; s->click = click;
+  return reinterpret_cast<jlong>(s);
 }
 FN(void, songFree)(JNIEnv*, jobject, jlong p) { delete song(p); }
 FN(void, songTrack)(JNIEnv*, jobject, jlong p, jfloat gain, jfloat pan, jboolean mute, jboolean solo) {
@@ -111,8 +114,8 @@ FN(jstring, setPerformance)(JNIEnv* env, jobject, jint tracks, jint bursts, jint
 }
 FN(jstring, setSong)(JNIEnv* env, jobject, jlong p) { return result(env, engine().setSong(*song(p))); }
 FN(jstring, play)(JNIEnv* env, jobject, jlong from) { return result(env, engine().play(from)); }
-FN(jstring, record)(JNIEnv* env, jobject, jstring path, jlong from) {
-  return result(env, engine().record(text(env, path), from));
+FN(jstring, record)(JNIEnv* env, jobject, jstring path, jlong from, jint countInBars) {
+  return result(env, engine().record(text(env, path), from, countInBars));
 }
 FN(jstring, stop)(JNIEnv* env, jobject) {
   const TakeResult t = engine().stop();
@@ -131,6 +134,10 @@ FN(jstring, status)(JNIEnv* env, jobject) {
 }
 FN(jboolean, setEffectEnabled)(JNIEnv*, jobject, jint track, jint effect, jboolean on) { return engine().setEffectEnabled(track, effect, on); }
 FN(jboolean, setTrackGain)(JNIEnv*, jobject, jint track, jfloat gain) { return engine().setTrackGain(track, gain); }
+FN(jboolean, setTrackPan)(JNIEnv*, jobject, jint track, jfloat pan) { return engine().setTrackPan(track, pan); }
+FN(jboolean, setTrackSolo)(JNIEnv*, jobject, jint track, jboolean on) { return engine().setTrackSolo(track, on); }
+FN(jboolean, setMasterGain)(JNIEnv*, jobject, jfloat gain) { return engine().setMasterGain(gain); }
+FN(jboolean, setClick)(JNIEnv*, jobject, jfloat volume) { return engine().setClick(volume); }
 FN(jboolean, setTrackMute)(JNIEnv*, jobject, jint track, jboolean on) { return engine().setTrackMute(track, on); }
 
 FN(jstring, measureDelay)(JNIEnv* env, jobject) {
@@ -179,6 +186,29 @@ FN(jint, wavRead)(JNIEnv* env, jobject, jlong p, jlong frame, jobject buffer, ji
   return jint(got);
 }
 FN(void, wavClose)(JNIEnv*, jobject, jlong p) { delete reader(p); }
+
+// ---- Looking at a file, and other export formats ----
+FN(jstring, peaks)(JNIEnv* env, jobject, jstring path, jint framesPerPeak) {
+  std::vector<uint8_t> p; std::string error, hex;
+  const bool ok = wavPeaks(text(env, path), framesPerPeak, p, error);
+  hex.reserve(p.size() * 2);
+  for (uint8_t v : p) { hex += "0123456789abcdef"[v >> 4]; hex += "0123456789abcdef"[v & 15]; }
+  return Json().add("ok", ok).add("error", error).add("peaks", hex).done(env);
+}
+FN(jstring, loudness)(JNIEnv* env, jobject, jstring path) {
+  const Loudness r = measureLoudness(text(env, path));
+  return Json().add("ok", r.ok).add("error", r.error).add("lufs", r.lufs).add("peakDb", r.peakDb).done(env);
+}
+FN(jstring, encodeAiff)(JNIEnv* env, jobject, jstring wav, jstring target, jint bits) {
+  Result r; r.ok = wavToAiff(text(env, wav), text(env, target), bits, r.error);
+  return result(env, r);
+}
+FN(jstring, encodeMp3)(JNIEnv* env, jobject, jstring wav, jstring target, jint kbps, jbyteArray title) {
+  std::string name(size_t(env->GetArrayLength(title)), ' ');
+  env->GetByteArrayRegion(title, 0, jsize(name.size()), reinterpret_cast<jbyte*>(&name[0]));
+  const Mp3Result r = encodeMp3(text(env, wav), text(env, target), kbps, name);
+  return Json().add("ok", r.ok).add("error", r.error).add("frames", r.frames).add("bytes", r.bytes).add("encoder", r.encoder).done(env);
+}
 
 // ---- Import of audio decoded by the platform ----
 FN(jlong, importOpen)(JNIEnv* env, jobject, jstring path, jint rate, jint channels) {
