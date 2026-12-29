@@ -12,7 +12,7 @@ import { Bottom, FullPlayer } from './screens/Bottom';
 import { Create, NewTrack, SongPage, Songs } from './screens/Home';
 import { Export, Guide, Licences, PhoneTest, Settings } from './screens/More';
 import { StudioScreen } from './screens/Studio';
-import { runSelfTest } from './selftest';
+import { runSelfTest, voiceSong } from './selftest';
 import { clearSession, lastSession, saveSession } from './storage';
 import { studio, useStudio } from './studio';
 import { Logo, OPENING_SIZE } from './ui/Logo';
@@ -41,6 +41,7 @@ export default function App() {
       const logoSeen = () => new Promise((r) => setTimeout(r, Math.max(0, 900 - (Date.now() - shownAt))));
       if (scheme === 'millionstudio-poc' && order === 'selftest') { nav.start({ name: 'create' }); return void automaticTest(); }
       if (scheme === 'millionstudio-poc' && order === 'record') { await st.newSong('Automatic test'); nav.start({ name: 'studio' }); await st.record(); return; }
+      if (scheme === 'millionstudio-poc' && order === 'voice') { const p = await voiceSong(); await st.openSong(p.id); st.set({ panel: 'pitch' }); nav.start({ name: 'studio' }); return; }
       const last = await lastSession();
       // If opening it closed the app twice, stop trying: the song is safe in the list.
       if (last && (last.tries ?? 0) < 2) {

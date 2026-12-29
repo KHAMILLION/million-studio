@@ -62,6 +62,7 @@ def main():
     failed += not MUST_PASS <= {c["name"] for c in result["checks"]}
     failed += not killed_while_recording()
     screenshots()
+    pitch()
     return 1 if failed else 0
 
 
@@ -172,6 +173,24 @@ def screenshots():
     step("10-song-menu", "Options for this song")
     for _ in range(2): adb("shell", "input", "keyevent", "BACK"); time.sleep(1.5)
     step("11-create", "Create")
+
+
+def pitch():
+    """A made singer in the note editor: find the key, see the notes, move one."""
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "millionstudio-poc://voice", PACKAGE)
+    time.sleep(8)
+    tap("Hard tune", 5)
+    shot("12-pitch")
+    tap("Edit notes", 3)
+    shot("12-pitch-notes")
+    note("The notes of the made singer are found", bool(tap("8 notes", 0) or tap("9 notes", 0)))
+    # The first note begins at the line. Its place is read from the row of its name.
+    x0, y0, x1, y1 = bounds("C4")
+    adb("shell", "input", "swipe", str(340 + 20), str((y0 + y1) // 2), str(340 + 20), str((y0 + y1) // 2 - 110), "900")
+    time.sleep(3)
+    shot("12-pitch-moved")
+    note("A note can be moved by hand", tap("Reset all notes", 1))
 
 
 def note(name, ok):

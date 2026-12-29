@@ -22,6 +22,14 @@ const TEST_BEAT_BPM = 120;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const percent = (x: number) => `${Math.round(x * 100)}%`;
 
+/** A song with a made singer in it, for the pictures of the automatic test. */
+export async function voiceSong(): Promise<Project> {
+  const p = createProject('Test voice'), target = newAudioFile(p), [file] = await BundledFile.loadAsync(require('../assets/test-voice.mp3'));
+  const r = await engine.importAudio(file.localUri ?? file.uri, target.uri), song = addImport(p, { id: target.id, file: target.file, kind: 'import', name: 'Test voice', channels: r.channels, frames: r.frames, sampleRate: 48000 }, 'voice');
+  await saveProject(song);
+  return song;
+}
+
 export async function runSelfTest(options: { seconds: number; level?: Level; onStep?: (s: string) => void }): Promise<Report> {
   const phone = engine.deviceInfo();
   const level = options.level ?? suggestedLevel(phone);

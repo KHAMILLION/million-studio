@@ -41,10 +41,10 @@ export function KeySheet({ onClose }: { onClose: () => void }) {
   const set = (change: Partial<SongKey>) => { engine.feel(); const { notes: _notes, ...rest } = key; st.setKey({ ...rest, ...change }); };
   const tune = (by: number) => { const to = Math.max(430, Math.min(450, Math.round(hz) + by)), { cents: _cents, ...rest } = key, cents = Math.round(1200 * Math.log2(to / 440) * 10) / 10; engine.feel(); st.setKey(cents ? { ...rest, cents } : rest); };
   return (
-    <Sheet title={keyName(v.project.key)} onClose={onClose}>
+    <Sheet title={v.project.key ? keyName(v.project.key) : 'Key'} onClose={onClose}>
       <View style={{ paddingHorizontal: 20, paddingBottom: 10, gap: 16 }}>
         <View style={s.line}><Txt style={[u.note, u.grow, { marginTop: 0 }]}>{!tracks ? 'For the whole song' : tracks === 1 ? '1 tuned track follows' : `${tracks} tuned tracks follow`}</Txt><Tap label="Find key" onPress={() => { onClose(); void st.findKey(); }} style={s.small}><Icon name="wand" size={14} /><Txt style={{ fontSize: 13, fontWeight: '600' }}>Find key</Txt></Tap></View>
-        <View style={s.wrap}>{NOTES.map((n, i) => <Tap key={n} label={`Key of ${n}`} on={key.root === i} onPress={() => set({ root: i, ...(key.scale === 'own' || !v.project.key ? { scale: 'major' } : {}) })} style={[s.rootChip, key.root === i && !!v.project.key && { backgroundColor: C.brand }]}><Txt style={[s.chipText, key.root === i && !!v.project.key && { color: C.ink }]}>{n}</Txt></Tap>)}</View>
+        <View style={[s.wrap, { columnGap: '2.9%' }]}>{NOTES.map((n, i) => <Tap key={n} label={`Key of ${n}`} on={key.root === i} onPress={() => set({ root: i, ...(key.scale === 'own' || !v.project.key ? { scale: 'major' } : {}) })} style={[s.rootChip, key.root === i && !!v.project.key && { backgroundColor: C.brand }]}><Txt style={[s.chipText, key.root === i && !!v.project.key && { color: C.ink }]}>{n}</Txt></Tap>)}</View>
         <View style={s.wrap}>{Object.entries(SCALES).map(([id, x]) => <Tap key={id} label={x.name} on={key.scale === id} onPress={() => set({ scale: id })} style={[s.chip, key.scale === id && { backgroundColor: C.brand }]}><Txt style={[s.chipText, key.scale === id && { color: C.ink }]}>{x.name}</Txt></Tap>)}</View>
         <Piano value={key} onChange={st.setKey} />
         <View style={s.line}><View style={u.grow}><Txt style={u.rowTitle}>Tuning</Txt><Txt style={u.note}>{hz === 440 ? 'Standard' : 'Follows the beat'}</Txt></View><Bare icon="chev" label="Lower tuning" onPress={() => tune(-1)} /><Txt style={{ width: 86, textAlign: 'center', fontWeight: '600', fontVariant: ['tabular-nums'] }}>A = {Math.round(hz)} Hz</Txt><Bare icon="up" label="Higher tuning" onPress={() => tune(1)} /></View>
@@ -87,7 +87,7 @@ function usePlaced(p: Project, track: Track | undefined, sung: Map<string, SungL
   }), [p.assets, track?.clips, sung]);
 }
 
-const Line = memo(function Line({ lines, which, clip, scale, from, to, high, row, color, width }: { lines: SungLines; which: 'sung' | 'result'; clip: AudioClip; scale: number; from: number; to: number; high: number; row: number; color: string; width: number }) {
+const Line = memo(function Line({ lines, which, clip, scale, from, to, high, row, color, width, height }: { height: number; lines: SungLines; which: 'sung' | 'result'; clip: AudioClip; scale: number; from: number; to: number; high: number; row: number; color: string; width: number }) {
   const d = useMemo(() => {
     const v = lines[which], by = clip.startFrame - clip.sourceStartFrame, step = Math.max(1, Math.floor(1.6 / (480 * scale))), a = Math.max(clip.startFrame, from / scale), b = Math.min(clip.startFrame + clip.lengthFrames, to / scale);
     let out = '', pen = false;
@@ -97,7 +97,7 @@ const Line = memo(function Line({ lines, which, clip, scale, from, to, high, row
     }
     return out;
   }, [lines, which, clip, scale, from, to, high, row]);
-  return <Svg width={to - from} height={'100%'} style={{ position: 'absolute', left: from, top: 0 }} pointerEvents="none"><Path d={d} stroke={color} strokeWidth={width} strokeLinejoin="round" strokeLinecap="round" fill="none" /></Svg>;
+  return <Svg width={to - from} height={height} style={{ position: 'absolute', left: from, top: 0 }} pointerEvents="none"><Path d={d} stroke={color} strokeWidth={width} strokeLinejoin="round" strokeLinecap="round" fill="none" /></Svg>;
 });
 
 const NAMES = 34;
@@ -165,7 +165,7 @@ function NoteLane({ height, chosen, onChoose, onOpen }: { height: number; chosen
           return <View key={n.id} style={[s.note, { left, width: wide, top: y(note) + 1, height: Math.max(4, row - 3), backgroundColor: n.kept ? '#3A3F3A' : n.edited || mine ? C.brand : live ? '#245C0E' : '#2B2F2B' }, chosen === n.id && s.noteOn]} />;
         })}
         {held && notes.filter((n) => n.id === held.id).map((n) => <View key="held" style={[s.heldName, { left: ((n.start + n.end) / 2) * scale - 24, top: Math.max(2, y(held.note) - 40) }]}><Txt style={{ fontSize: 14, fontWeight: '800', color: C.black }}>{midiName(held.note)}</Txt></View>)}
-        {(track?.clips ?? []).map((c) => { const lines = c.type === 'audio' ? sung.get(c.asset) : undefined; if (!lines || c.type !== 'audio' || c.startFrame * scale > m.to || (c.startFrame + c.lengthFrames) * scale < m.from) return null; const all = { lines, clip: c, scale, from: m.from, to: m.to, high: hi + off, row }; return <View key={c.id} style={{ position: 'absolute', left: 0, top: 0, bottom: 0 }}><Line {...all} which="sung" color="rgba(255,255,255,0.55)" width={1.3} />{live && <Line {...all} which="result" color={C.white} width={2.2} />}</View>; })}
+        {(track?.clips ?? []).map((c) => { const lines = c.type === 'audio' ? sung.get(c.asset) : undefined; if (!lines || c.type !== 'audio' || c.startFrame * scale > m.to || (c.startFrame + c.lengthFrames) * scale < m.from) return null; const all = { lines, clip: c, scale, from: m.from, to: m.to, high: hi + off, row, height }; return <View key={c.id} style={{ position: 'absolute', left: 0, top: 0, bottom: 0 }}><Line {...all} which="sung" color="rgba(255,255,255,0.55)" width={1.3} />{live && <Line {...all} which="result" color={C.white} width={2.2} />}</View>; })}
       </Animated.View>
       {edit && <View pointerEvents="none" style={s.names}>{Array.from({ length: hi - lo + 1 }, (_, i) => hi - i).filter((n) => row > 11 || n % 12 === (p.key?.root ?? 0)).map((n) => { const at = ((n % 12) + 12) % 12, inKey = allowed.includes(at); return <Txt key={n} style={[s.name, { top: y(n), height: row, lineHeight: row }, inKey && { color: C.white }, p.key?.root === at && { color: C.brand, fontWeight: '800' }]}>{midiName(n)}</Txt>; })}</View>}
       <View pointerEvents="none" style={[s.playhead, { left: middle - 1 }]} />
@@ -213,7 +213,7 @@ export function PitchPanel() {
         {has && <NoteLane height={Math.round(Math.max(96, Math.min(150, height * 0.17)))} onOpen={() => setNotes(true)} />}
         <View style={s.bar}>
           <Tap label={v.project.key ? `Key of the song: ${keyName(v.project.key)}` : "Set key"} onPress={() => setKeyOpen(true)} style={[s.keyPill, v.project.key && { backgroundColor: C.brandDark }]}><Icon name="note" size={16} color={v.project.key ? C.brand : C.white} /><Txt style={{ fontSize: 14, fontWeight: '700', color: v.project.key ? C.brand : C.white }}>{v.project.key ? keyName(v.project.key) : 'Set key'}</Txt><Icon name="chev" size={14} color={v.project.key ? C.brand : C.white} /></Tap>
-          {!v.project.key && <Tap label="Find key" onPress={st.findKey} style={s.keyPill}><Icon name="wand" size={16} /><Txt style={s.chipText}>Find key</Txt></Tap>}
+          {!v.project.key && <Tap label="Find key" onPress={st.findKey} style={[s.keyPill, { paddingHorizontal: 12 }]}><Icon name="wand" size={17} /></Tap>}
           <View style={u.grow} />
           {has && <Tap label="Edit notes" onPress={() => setNotes(true)} style={s.keyPill}><Icon name="pen" size={16} /><Txt style={s.chipText}>Notes</Txt></Tap>}
         </View>
@@ -269,7 +269,7 @@ function NoteEditor({ track, onClose }: { track: Track; onClose: () => void }) {
 
 const s = StyleSheet.create({
   key: { position: 'absolute', top: 0, borderRadius: 8, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 8 }, root: { width: 5, height: 5, borderRadius: 3, marginTop: 3 }, wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  rootChip: { width: 46, height: 40, borderRadius: 14, backgroundColor: C.chip, alignItems: 'center', justifyContent: 'center', flexGrow: 1 }, chip: { height: 36, borderRadius: 18, paddingHorizontal: 14, backgroundColor: C.chip, justifyContent: 'center' }, chipText: { fontSize: 13, fontWeight: '600' }, line: { flexDirection: 'row', alignItems: 'center' },
+  rootChip: { width: '14.2%', height: 40, borderRadius: 14, backgroundColor: C.chip, alignItems: 'center', justifyContent: 'center' }, chip: { height: 36, borderRadius: 18, paddingHorizontal: 14, backgroundColor: C.chip, justifyContent: 'center' }, chipText: { fontSize: 13, fontWeight: '600' }, line: { flexDirection: 'row', alignItems: 'center' },
   note: { position: 'absolute', borderRadius: 5, paddingHorizontal: 5, justifyContent: 'center', overflow: 'hidden' }, noteOn: { borderWidth: 2, borderColor: C.white }, heldName: { position: 'absolute', width: 48, height: 32, borderRadius: 11, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', zIndex: 4 }, names: { position: 'absolute', left: 0, top: 0, bottom: 0, width: NAMES, backgroundColor: 'rgba(0,0,0,0.72)' }, name: { position: 'absolute', left: 6, fontSize: 10, fontWeight: '600', color: C.faint }, playhead: { position: 'absolute', top: 0, bottom: 0, width: 2, backgroundColor: C.white },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, marginVertical: 14 }, keyPill: { height: 38, borderRadius: 19, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: C.glass }, tile: { height: 64, borderRadius: 16, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }, tileName: { fontSize: 12, fontWeight: '600', color: C.soft, marginTop: 6, textAlign: 'center' }, count: { position: 'absolute', right: 8, top: 6 },
   about: { color: C.soft, fontSize: 13, paddingHorizontal: 20, marginTop: 12 }, knobTop: { flexDirection: 'row', alignItems: 'center' }, value: { borderRadius: 10, paddingHorizontal: 11, paddingVertical: 5, backgroundColor: C.card }, small: { height: 32, borderRadius: 16, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.chip }, more: { height: 44, marginTop: 18, borderRadius: 16, backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
