@@ -113,6 +113,14 @@ FN(void, songEffect)(JNIEnv* env, jobject, jlong p, jstring type, jboolean enabl
 FN(void, songParam)(JNIEnv* env, jobject, jlong p, jstring key, jfloat value) {
   song(p)->tracks.back().effects.back().params.emplace_back(text(env, key), value);
 }
+// Effects on the whole song.
+FN(void, songMaster)(JNIEnv* env, jobject, jlong p, jstring type, jboolean enabled) {
+  EffectSpec e; e.type = text(env, type); e.enabled = enabled;
+  song(p)->master.push_back(std::move(e));
+}
+FN(void, songMasterParam)(JNIEnv* env, jobject, jlong p, jstring key, jfloat value) {
+  song(p)->master.back().params.emplace_back(text(env, key), value);
+}
 // Pitch correction of the last track, and what was sung in its last clip.
 FN(void, songTune)(JNIEnv* env, jobject, jlong p, jstring tune) { song(p)->tracks.back().tune = text(env, tune); }
 FN(void, songSung)(JNIEnv* env, jobject, jlong p, jstring pitch, jstring edits) {
@@ -144,6 +152,22 @@ FN(jstring, status)(JNIEnv* env, jobject) {
       .add("lowLatency", s.device.lowLatency).add("exclusive", s.device.exclusive).add("inputDevice", s.device.inputDevice).done(env);
 }
 FN(jboolean, setEffectEnabled)(JNIEnv*, jobject, jint track, jint effect, jboolean on) { return engine().setEffectEnabled(track, effect, on); }
+// `params` as "name=value;name=value;". Track -1 is the whole song.
+FN(jboolean, setEffectParams)(JNIEnv* env, jobject, jint track, jint effect, jstring params) {
+  std::vector<std::pair<std::string, float>> each; const std::string all = text(env, params);
+  for (size_t at = 0; at < all.size();) {
+    const size_t end = std::min(all.find(';', at), all.size()), eq = all.find('=', at);
+    if (eq == std::string::npos || eq > end) return false;
+    each.emplace_back(all.substr(at, eq - at), std::strtof(all.c_str() + eq + 1, nullptr));
+    at = end + 1;
+  }
+  return engine().setEffectParams(track, effect, each);
+}
+FN(jstring, listenStart)(JNIEnv* env, jobject) { return result(env, engine().listenStart()); }
+FN(jstring, listen)(JNIEnv* env, jobject) {
+  const Heard h = engine().listen();
+  return Json().add("hz", double(h.hz)).add("level", double(h.level)).done(env);
+}
 FN(jboolean, setTrackGain)(JNIEnv*, jobject, jint track, jfloat gain) { return engine().setTrackGain(track, gain); }
 FN(jboolean, setTrackPan)(JNIEnv*, jobject, jint track, jfloat pan) { return engine().setTrackPan(track, pan); }
 FN(jboolean, setTrackSolo)(JNIEnv*, jobject, jint track, jboolean on) { return engine().setTrackSolo(track, on); }
@@ -183,6 +207,11 @@ FN(jstring, exportWav)(JNIEnv* env, jobject, jlong p, jstring path, jint bits) {
   const ExportResult r = Engine::exportWav(*song(p), text(env, path), bits, exportStep);
   return Json().add("ok", r.ok).add("error", r.error).add("frames", r.frames)
       .add("clippedSamples", r.clippedSamples).add("peak", double(r.peak)).done(env);
+}
+
+FN(jstring, measureMix)(JNIEnv* env, jobject, jlong p) {
+  const Loudness r = Engine::measureMix(*song(p), exportStep);
+  return Json().add("ok", r.ok).add("error", r.error).add("lufs", r.lufs).add("peakDb", r.peakDb).done(env);
 }
 
 // ---- Files read by our own code ----

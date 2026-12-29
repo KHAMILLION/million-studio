@@ -18,11 +18,14 @@ class Effect {
   virtual void process(float* stereo, int frames) noexcept = 0;
   // Settings are in real units (dB, Hz, ms). Returns false for unknown names.
   virtual bool set(const std::string& name, float value) = 0;
+  // The same by its place in effectParams(). Safe on the audio thread.
+  virtual void set(size_t place, float value) noexcept = 0;
   // How long sound can continue after the input stops, in seconds.
   virtual float tailSeconds() const { return 0.0f; }
 };
 
-// "million.eq", "million.compressor", "million.delay", "million.reverb".
+// "million.eq", "million.compressor", "million.delay", "million.reverb",
+// "million.limiter". The limiter answers 63 samples late, because it looks ahead.
 // Returns null for a type this version does not know.
 std::unique_ptr<Effect> makeEffect(const std::string& type);
 

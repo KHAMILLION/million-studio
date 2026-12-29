@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "million/meter.h"
+
 namespace million {
 
 // The shape of a sound for drawing: the loudest sample in each slice, 0..255.
@@ -21,6 +23,21 @@ struct Loudness {
   double peakDb = -120; // highest sample
 };
 Loudness measureLoudness(const std::string& path);
+
+// The same for sound that comes in pieces, stereo at 48 kHz.
+class LoudnessOf {
+ public:
+  void add(const float* stereo, int64_t frames);
+  void gap();  // what comes next does not follow what came before
+  Loudness result() const;
+
+ private:
+  KWeight filter_[2];
+  std::vector<double> tenths_, blocks_;
+  double sum_ = 0;
+  int count_ = 0;
+  float top_ = 0;
+};
 
 // The highest sample in a part of a file, 0 to 1 (or above). -1 when it cannot be read.
 float peakBetween(const std::string& path, int64_t from, int64_t length);

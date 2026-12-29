@@ -32,10 +32,26 @@ export const PRESETS: { name: string; about: string; effects: Omit<Effect, 'id'>
 
 /** A starting chain with ordinary, gentle settings, all switched off. */
 export const vocalEffects = (): Effect[] => PRESETS[0].effects.map((e) => ({ ...e, params: { ...e.params, ...(e.type === 'million.reverb' ? { decaySec: 1.6, damping: 0.4, mix: 0.22 } : {}) }, enabled: false, id: newId('fx') }));
+/** An effect turned back towards doing nothing. 1 is the preset as it was made, 0 the voice as it was sung. */
+function less(e: Omit<Effect, 'id'>, x: number): Record<string, number> {
+  if (x === 1) return { ...e.params };
+  const v = e.params;
+  if (e.type === 'million.eq') return { ...v, lowCutHz: 20 * Math.pow(v.lowCutHz / 20, x), lowGainDb: v.lowGainDb * x, midGainDb: v.midGainDb * x, highGainDb: v.highGainDb * x };
+  if (e.type === 'million.compressor') return { ...v, thresholdDb: v.thresholdDb * x, ratio: 1 + (v.ratio - 1) * x, makeupDb: v.makeupDb * x };
+  return { ...v, mix: v.mix * x };
+}
+const withPreset = (t: Track, index: number, amount: number): Track => ({
+  ...t, effectsOff: undefined, preset: { id: PRESETS[index].name, amount },
+  // The same effects keep their names, so a playing song only has to turn them.
+  effects: PRESETS[index].effects.map((e, i) => ({ ...e, params: less(e, amount), id: t.effects[i]?.type === e.type ? t.effects[i].id : newId('fx') })),
+});
 export const applyPreset = (p: Project, trackId: string, index: number | null): Project =>
-  mapTrack(p, trackId, (t) => ({ ...t, effectsOff: undefined, effects: index === null ? t.effects.map((e) => ({ ...e, enabled: false })) : PRESETS[index].effects.map((e) => ({ ...e, params: { ...e.params }, id: newId('fx') })) }));
+  mapTrack(p, trackId, (t) => (index === null ? { ...t, preset: undefined, effectsOff: undefined, effects: t.effects.map((e) => ({ ...e, enabled: false })) } : withPreset(t, index, 1)));
+/** How much of the preset, 0 to 1. */
+export const setAmount = (p: Project, trackId: string, amount: number): Project => mapTrack(p, trackId, (t) => { const i = presetOf(t); return i < 0 ? t : withPreset(t, i, amount); });
+export const amountOf = (t: Track): number => t.preset?.amount ?? 1;
 export const changeEffect = (p: Project, trackId: string, index: number, change: Partial<Pick<Effect, 'enabled' | 'params'>>): Project =>
-  mapTrack(p, trackId, (t) => ({ ...t, effectsOff: undefined, effects: t.effects.map((e, i) => (i === index ? { ...e, ...change } : e)) }));
+  mapTrack(p, trackId, (t) => ({ ...t, preset: undefined, effectsOff: undefined, effects: t.effects.map((e, i) => (i === index ? { ...e, ...change } : e)) }));
 /** Are effects heard on this track? */
 export const fxOn = (t: Track): boolean => !t.effectsOff && t.effects.some((e) => e.enabled);
 /** One switch for all effects. Switched on where none was chosen yet, it starts with the first preset. */
@@ -44,10 +60,10 @@ export const switchEffects = (p: Project, trackId: string, on: boolean): Project
   return !t ? p : on && !t.effects.some((e) => e.enabled) ? applyPreset(p, trackId, 0) : mapTrack(p, trackId, (x) => ({ ...x, effectsOff: on ? undefined : true }));
 };
 /** The preset a track uses, or -1 when it was changed by hand or uses none. */
-export const presetOf = (t: Track): number => PRESETS.findIndex((x) => x.effects.length === t.effects.length && x.effects.every((e, i) => {
+export const presetOf = (t: Track): number => (t.preset ? PRESETS.findIndex((x) => x.name === t.preset!.id) : PRESETS.findIndex((x) => x.effects.length === t.effects.length && x.effects.every((e, i) => {
   const o = t.effects[i];
   return o.type === e.type && o.enabled === e.enabled && Object.keys(e.params).every((k) => o.params[k] === e.params[k]);
-}));
+})));
 
 // ---- Tracks ----
 
@@ -385,4 +401,35 @@ export function songLength(p: Project): number {
 /** The song with only some of its tracks heard, for stems and acapellas. */
 export function onlyTracks(p: Project, keep: (t: Track) => boolean): Project {
   return { ...p, tracks: p.tracks.map((t) => ({ ...t, mute: t.mute || !keep(t), solo: false })) };
+}
+
+// ---- Moving a song over from another app ----
+
+const BEAT_WORDS = /beat|instrumental|\binst\b|drum|kick|snare|hat|808|bass|perc|guitar|piano|keys|synth|pad|strings|melody|loop|sample|music/i, VOICE_WORDS = /vocal|voice|vox|lead|hook|verse|chorus|ad.?lib|harmon|backing|\bbv|double|sing|rap|mic/i;
+/** What a file name says about the sound in it, if anything. */
+export const roleInName = (name: string): Track['role'] | null => (VOICE_WORDS.test(name) ? 'voice' : BEAT_WORDS.test(name) ? 'beat' : null);
+/**
+ * Track names out of file names. What stands in front of all of them is the
+ * song and not the track, and long numbers and endings mean nothing to a singer.
+ */
+export function stemNames(files: string[]): string[] {
+  const bare = files.map((f) => f.replace(/\.[^.]+$/, '').replace(/_+/g, ' ').replace(/\s*\(\d+\)$/, '').replace(/[\s.-]*\d{9,}$/, '').trim());
+  let same = bare.length > 1 ? bare[0].length : 0;
+  for (const b of bare) { let i = 0; while (i < same && i < b.length && b[i].toLowerCase() === bare[0][i].toLowerCase()) i++; same = i; }
+  // Only whole words are left out in front, and a number belongs to the word before it.
+  while (same > 0 && !/[\s-]/.test(bare[0][same - 1])) same--;
+  if (bare.some((b) => /^\d*$/.test(b.slice(same).replace(/^[\s-]+/, '')))) same = Math.max(0, bare[0].slice(0, same).trimEnd().search(/[^\s-]+[\s-]*$/));
+  const used = new Map<string, number>();
+  return bare.map((b, i) => {
+    const name = b.slice(same).replace(/^[\s-]+|[\s-]+$/g, '').slice(0, 40) || b || `Track ${i + 1}`, n = (used.get(name.toLowerCase()) ?? 0) + 1;
+    used.set(name.toLowerCase(), n);
+    return n > 1 ? `${name} ${n}` : name;
+  });
+}
+/** Tracks that belong together: all of them begin at the start of the song and none is moved. */
+export function addStems(p: Project, stems: { asset: Asset; name: string; role: Track['role'] }[]): Project {
+  return stems.reduce((q, x) => {
+    const next = addImport(q, x.asset, x.role), t = next.tracks[next.tracks.length - 1];
+    return { ...next, tracks: next.tracks.map((k) => (k === t ? { ...k, name: x.name, effects: x.role === 'voice' ? vocalEffects() : k.effects } : k)) };
+  }, p);
 }

@@ -11,8 +11,10 @@
 #include <thread>
 #include <vector>
 
+#include "million/analysis.h"
 #include "million/audio_device.h"
 #include "million/latency_probe.h"
+#include "million/pitch.h"
 #include "million/session.h"
 
 namespace million {
@@ -93,11 +95,21 @@ class Engine : private AudioCallback {
   bool setTrackPan(int track, float pan);
   bool setTrackMute(int track, bool on);
   bool setTrackSolo(int track, bool on);
+  // -1 is the whole song.
   bool setEffectEnabled(int track, int effect, bool on);
+  bool setEffectParams(int track, int effect, const std::vector<std::pair<std::string, float>>& params);
   bool setMasterGain(float gain);
   bool setClick(float volume);  // metronome, 0 is off
 
   LatencyResult measureDelay();  // blocks for about five seconds
+
+  // The tuner. Opens the microphone until stop() or play(), and nothing is heard.
+  Result listenStart();
+  Heard listen();  // the note right now
+
+  // How loud the mix is without what lies on the whole song. Listens to a few
+  // places of a long song instead of all of it.
+  static Loudness measureMix(const SongSpec& song, const std::function<bool(float)>& progress = {});
 
   // Renders faster than real time through the same mixer as playback.
   // progress gets 0..1 and may return false to cancel.
@@ -114,6 +126,9 @@ class Engine : private AudioCallback {
   void resetMeters();
   TakeResult stopLocked();
   TrackControls* track(int index);
+  std::vector<EffectSpec>* effectsOf(int index);
+  // The last sound of the microphone, for the tuner.
+  struct Ear { std::array<std::atomic<float>, 8192> sound{}; std::atomic<uint32_t> at{0}; };
 
   std::unique_ptr<AudioDevice> device_;
   Performance perf_;
@@ -139,6 +154,8 @@ class Engine : private AudioCallback {
   // neither current_ nor inUse_.
   std::atomic<Session*> current_{nullptr}, inUse_{nullptr};
   std::atomic<LatencyProbe*> probe_{nullptr};
+  std::unique_ptr<Ear> ear_;
+  std::atomic<Ear*> hearing_{nullptr};
   std::atomic<bool> lost_{false};
   std::atomic<float> inputPeak_{0};
   std::array<std::atomic<uint32_t>, 64> load_{};  // histogram, 1/32 of the budget each

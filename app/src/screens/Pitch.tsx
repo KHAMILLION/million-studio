@@ -4,7 +4,7 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, ScrollView, StyleSheet, useWindowDimensions, View, type GestureResponderEvent, type ScrollViewInstance } from 'react-native';
-import Svg, { Circle, Path } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 
 import { engine } from '../engine';
 import type { Asset, AudioClip, Project, SongKey, Track, Tune } from '../format';
@@ -12,6 +12,7 @@ import { Finger } from '../scroll';
 import { studio, useStudio } from '../studio';
 import { editsText, FIRST_LEVEL, HARMONIES, hasLayers, isAdvanced, levelWord, midiName, MOST_VOICES, nearestNote, NEW_TUNE, NOTES, notesOf, ROOTS, SCALES, stepNote, styleOf, STYLES, toggleNote, toggleVoice, tuned, tuneText, type SungLines, type SungNote } from '../tune';
 import { Icon } from '../ui/icons';
+import { BigKnob } from '../ui/Knob';
 import { Bare, Button, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
 import { C } from '../ui/theme';
 import { RATE } from '../ui/time';
@@ -194,50 +195,10 @@ function moveNote(n: Placed, note: number | null, what = 'Moved a note'): void {
   studio().placeNotes(n.asset.id, n.from, n.to, [{ from: n.from, to: n.to, note }], what, { from: n.start - 7200, to: n.end + 4800 });
 }
 
-// ---- The one knob ----
-
-const TURN = 270, MARKS = 45;
-/** From hardly touched to the hardest tuning. The finger goes up or to the right for more. */
-function BigKnob({ size, value, on, onChange, onDone }: { size: number; value: number; on: boolean; onChange: (v: number) => void; onDone: (v: number) => void }) {
-  const [live, setLive] = useState<number | null>(null), act = useRef({ value, onChange, onDone }), hold = useRef({ from: 0, last: 0, tapped: 0 }), at = live ?? value;
-  act.current = { value, onChange, onDone };
-  const hands = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => true, onMoveShouldSetPanResponder: () => true, onPanResponderTerminationRequest: () => false, onShouldBlockNativeResponder: () => true,
-    onPanResponderGrant: () => { hold.current.from = hold.current.last = act.current.value; setLive(act.current.value); },
-    onPanResponderMove: (_, g) => {
-      const v = Math.round(100 * Math.max(0, Math.min(1, hold.current.from + (g.dx - g.dy) / 260))) / 100;
-      if (v === hold.current.last) return;
-      if (v === 0 || v === 1 || Math.floor(v * 10) !== Math.floor(hold.current.last * 10)) engine.feel();
-      hold.current.last = v; setLive(v); act.current.onChange(v);
-    },
-    onPanResponderRelease: (_, g) => {
-      setLive(null);
-      if (Math.hypot(g.dx, g.dy) > 3) { act.current.onDone(hold.current.last); return; }
-      const now = Date.now(), twice = now - hold.current.tapped < 350; hold.current.tapped = twice ? 0 : now;
-      if (twice) { engine.feel(); act.current.onDone(FIRST_LEVEL); }
-    },
-    onPanResponderTerminate: () => { setLive(null); act.current.onDone(hold.current.last); },
-  }).panHandlers, []);
-  const mid = size / 2, spot = (turn: number, r: number) => { const a = ((turn - 90) * Math.PI) / 180; return `${(mid + r * Math.cos(a)).toFixed(1)} ${(mid + r * Math.sin(a)).toFixed(1)}`; };
-  const marks = (lit: boolean) => Array.from({ length: MARKS }, (_, i) => i).filter((i) => (i / (MARKS - 1) <= at + 1e-6 && at > 0) === lit).map((i) => { const turn = -TURN / 2 + (TURN * i) / (MARKS - 1); return `M${spot(turn, mid - 10 - (4 * i) / MARKS)}L${spot(turn, mid - 2)}`; }).join('');
-  const turn = -TURN / 2 + TURN * at;
-  return (
-    <View style={{ alignItems: 'center' }}>
-      <View {...hands} accessible accessibilityRole="adjustable" accessibilityLabel="Tuning" accessibilityValue={{ text: `${Math.round(at * 100)}%, ${levelWord(at)}` }} accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]} onAccessibilityAction={(e) => onDone(Math.max(0, Math.min(1, Math.round(100 * (at + (e.nativeEvent.actionName === 'increment' ? 0.05 : -0.05))) / 100)))} style={{ width: size, height: size }}>
-        <Svg width={size} height={size} pointerEvents="none">
-          <Path d={marks(false)} stroke="#262A26" strokeWidth={3} fill="none" /><Path d={marks(true)} stroke={on ? C.brand : C.faint} strokeWidth={3} fill="none" />
-          <Circle cx={mid} cy={mid} r={mid - 24} fill={C.clip} /><Path d={`M${spot(turn, mid - 48)}L${spot(turn, mid - 32)}`} stroke={C.white} strokeWidth={4} strokeLinecap="round" fill="none" />
-        </Svg>
-      </View>
-      <View style={s.level}><Txt style={{ fontSize: 17, fontWeight: '800', fontVariant: ['tabular-nums'] }}>{on ? `${Math.round(at * 100)}%` : 'Off'}</Txt>{on && <Txt style={{ fontSize: 14, color: C.soft }}>{levelWord(at)}</Txt>}</View>
-    </View>
-  );
-}
-
 // ---- The panel ----
 
 // A small drawing of what each style does.
-const wave = (f: (x: number) => number, step = 1) => { let d = ''; for (let x = 0; x <= 32; x += step) d += `${d ? 'L' : 'M'}${x + 2} ${f(x / 32).toFixed(1)}`; return d; };
+export const wave = (f: (x: number) => number, step = 1) => { let d = ''; for (let x = 0; x <= 32; x += step) d += `${d ? 'L' : 'M'}${x + 2} ${f(x / 32).toFixed(1)}`; return d; };
 const stairs = (list: number[], w = 32 / list.length) => list.map((y, i) => `${i ? 'V' : 'M2 '}${y}H${(2 + (i + 1) * w).toFixed(1)}`).join('');
 const up = (x: number) => 18 - 7 * Math.sin(x * 6.3), PICTURES: Record<string, string> = {
   classic: wave(up), hard: stairs([24, 24, 12, 12, 28, 28, 18, 8]), deep: wave((x) => 12 - 4 * Math.sin(x * 6.3)) + wave((x) => 27 - 5 * Math.sin(x * 6.3)), duet: wave((x) => up(x) - 5) + wave((x) => up(x) + 5), choir: [-11, -4, 4, 11].map((o) => wave((x) => up(x) * 0.5 + 9 + o)).join(''), robot: stairs([10, 26, 10, 26, 10, 26, 10, 26]), high: wave((x) => 16 - 8 * Math.sin(x * 25)),
@@ -261,7 +222,7 @@ export function PitchPanel() {
       <ScrollView onLayout={(e) => setTall(Math.round(e.nativeEvent.layout.height))} contentContainerStyle={{ flexGrow: 1, paddingBottom: 10 }}>
         <View style={s.keys}><KeyRows /></View>
         <View style={{ flexGrow: 1, justifyContent: 'space-evenly', gap: 10, paddingTop: 10 }}>
-          <View>{tall > 0 && <BigKnob size={Math.max(130, Math.min(216, tall - 298))} value={tune.level} on={on} onChange={(level) => { if (track.tune) st.tune({ level }, true); }} onDone={(level) => start({ level })} />}<View style={s.find}><FindKey /></View></View>
+          <View>{tall > 0 && <BigKnob label="Tuning" word={levelWord} rest={FIRST_LEVEL} size={Math.max(100, Math.min(216, tall - 298))} value={tune.level} on={on} onChange={(level) => { if (track.tune) st.tune({ level }, true); }} onDone={(level) => start({ level })} />}<View style={s.find}><FindKey /></View></View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 10 }}>
             {STYLES.map((x) => { const active = on && x.id === style.id; return <Tap key={x.id} label={x.name} on={active} onPress={() => { engine.feel(); void st.tuneStyle(x.id); }} style={{ width: 74, alignItems: 'center' }}><View style={[s.disc, active && { backgroundColor: C.brand }]}><Svg width={36} height={36}><Path d={PICTURES[x.id]} stroke={active ? C.ink : C.white} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg></View><Txt lines={1} style={[s.discName, active && { color: C.white }]}>{x.name}</Txt></Tap>; })}
           </ScrollView>
@@ -346,7 +307,7 @@ function NoteEditor({ track, onClose }: { track: Track; onClose: () => void }) {
 
 const s = StyleSheet.create({
   key: { position: 'absolute', top: 0, borderRadius: 8, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 8 }, root: { width: 5, height: 5, borderRadius: 3, marginTop: 3 }, wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  choice: { height: 40, minWidth: 44, borderRadius: 12, paddingHorizontal: 13, alignItems: 'center', justifyContent: 'center' }, choiceText: { fontSize: 14, fontWeight: '600', color: C.soft }, keys: { marginHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: C.card, overflow: 'hidden' }, find: { position: 'absolute', right: 14, top: 0 }, level: { flexDirection: 'row', alignItems: 'baseline', gap: 8, height: 24, marginTop: 2 }, disc: { width: 58, height: 58, borderRadius: 29, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }, discName: { fontSize: 12, fontWeight: '600', color: C.soft, marginTop: 6, textAlign: 'center' }, changed: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.brand },
+  choice: { height: 40, minWidth: 44, borderRadius: 12, paddingHorizontal: 13, alignItems: 'center', justifyContent: 'center' }, choiceText: { fontSize: 14, fontWeight: '600', color: C.soft }, keys: { marginHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: C.card, overflow: 'hidden' }, find: { position: 'absolute', right: 14, top: 0 }, disc: { width: 58, height: 58, borderRadius: 29, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }, discName: { fontSize: 12, fontWeight: '600', color: C.soft, marginTop: 6, textAlign: 'center' }, changed: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.brand },
   chip: { height: 36, borderRadius: 18, paddingHorizontal: 14, backgroundColor: C.chip, justifyContent: 'center' }, chipText: { fontSize: 13, fontWeight: '600' }, line: { flexDirection: 'row', alignItems: 'center' },
   note: { position: 'absolute', borderRadius: 5, paddingHorizontal: 5, justifyContent: 'center', overflow: 'hidden' }, noteOn: { borderWidth: 2, borderColor: C.white }, heldName: { position: 'absolute', width: 48, height: 32, borderRadius: 11, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', zIndex: 4 }, names: { position: 'absolute', left: 0, top: 0, bottom: 0, width: NAMES, backgroundColor: 'rgba(0,0,0,0.72)' }, name: { position: 'absolute', left: 6, fontSize: 10, fontWeight: '600', color: C.faint }, playhead: { position: 'absolute', top: 0, bottom: 0, width: 2, backgroundColor: C.white },
   knobTop: { flexDirection: 'row', alignItems: 'center' }, value: { borderRadius: 10, paddingHorizontal: 11, paddingVertical: 5, backgroundColor: C.card }, small: { height: 32, borderRadius: 16, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.chip }, more: { height: 44, marginHorizontal: 16, borderRadius: 22, backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },

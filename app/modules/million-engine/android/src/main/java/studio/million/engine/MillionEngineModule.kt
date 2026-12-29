@@ -43,6 +43,8 @@ class MillionEngineModule : Module() {
     Function("deviceInfo") { deviceInfo() }
     Function("status") { JSONObject(Native.status()).put("interrupted", interrupted).toString() }
     Function("setEffectEnabled") { track: Int, effect: Int, on: Boolean -> Native.setEffectEnabled(track, effect, on) }
+    Function("setEffectParams") { track: Int, effect: Int, params: String -> Native.setEffectParams(track, effect, params) }
+    Function("listen") { Native.listen() }
     Function("setTrackGain") { track: Int, gain: Float -> Native.setTrackGain(track, gain) }
     Function("setTrackPan") { track: Int, pan: Float -> Native.setTrackPan(track, pan) }
     Function("setTrackSolo") { track: Int, on: Boolean -> Native.setTrackSolo(track, on) }
@@ -86,6 +88,12 @@ class MillionEngineModule : Module() {
     }
     AsyncFunction("measureDelay") Coroutine { ->
       withContext(Dispatchers.IO) { begin(); Native.measureDelay().also { end() } }
+    }
+    AsyncFunction("listenStart") Coroutine { ->
+      withContext(Dispatchers.IO) { begin(); Native.listenStart() }
+    }
+    AsyncFunction("measureMix") Coroutine { json: String ->
+      withContext(Dispatchers.IO) { Native.withSong(json) { Native.measureMix(it) } }
     }
     AsyncFunction("exportWav") Coroutine { json: String, uri: String, bits: Int ->
       withContext(Dispatchers.IO) { Native.withSong(json) { Native.exportWav(it, Files.path(uri), bits) } }

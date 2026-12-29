@@ -53,6 +53,12 @@ When a knob is turned while the song plays, the sound that is still ahead is mad
 
 While the song is moved during playing, the screen only says where the finger is. The engine reads the sound around that place ahead of time and plays it as fast as the place moves, both ways, inside the audio thread. The level meter is measured there too: the peak of both sides and the loudness of the last 400 ms (EBU R 128, momentary), of one track after its volume, or of the whole song. The screen reads the numbers twenty times a second.
 
+### The whole song
+
+An equaliser, a compressor and a limiter can lie on the whole song, before its volume. The app works their settings out from one colour, one knob and how loud the mix is, which the engine measures at a few places of the song. The limiter looks 63 samples ahead. While a take is recorded all of this rests, so nothing reaches the singer late.
+
+A turned knob, on a track or on the whole song, goes to the audio thread as plain numbers and gets there in small steps, so it can be heard at once and never clicks.
+
 ### One mixer
 
 Playback and export both use `Session`. A test proves they produce the same samples, so an exported song is the song that was heard.

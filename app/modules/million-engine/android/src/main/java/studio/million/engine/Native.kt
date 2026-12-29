@@ -18,6 +18,8 @@ internal object Native {
   external fun songSung(song: Long, pitch: String, edits: String)
   external fun songEffect(song: Long, type: String, enabled: Boolean)
   external fun songParam(song: Long, key: String, value: Float)
+  external fun songMaster(song: Long, type: String, enabled: Boolean)
+  external fun songMasterParam(song: Long, key: String, value: Float)
 
   external fun setPerformance(tracks: Int, bursts: Int, prefetchMs: Int, bits: Int): String
   external fun setSong(song: Long): String
@@ -26,6 +28,10 @@ internal object Native {
   external fun stop(): String
   external fun status(): String
   external fun setEffectEnabled(track: Int, effect: Int, on: Boolean): Boolean
+  external fun setEffectParams(track: Int, effect: Int, params: String): Boolean
+  external fun listenStart(): String
+  external fun listen(): String
+  external fun measureMix(song: Long): String
   external fun setTrackGain(track: Int, gain: Float): Boolean
   external fun setTrackPan(track: Int, pan: Float): Boolean
   external fun setTrackSolo(track: Int, on: Boolean): Boolean
@@ -101,6 +107,13 @@ internal object Native {
           val params = e.getJSONObject("params")
           for (key in params.keys()) songParam(song, key, params.getDouble(key).toFloat())
         }
+      }
+      val whole = root.optJSONArray("master")
+      for (k in 0 until (whole?.length() ?: 0)) {
+        val e = whole!!.getJSONObject(k)
+        songMaster(song, e.getString("type"), e.getBoolean("enabled"))
+        val params = e.getJSONObject("params")
+        for (key in params.keys()) songMasterParam(song, key, params.getDouble(key).toFloat())
       }
       return use(song)
     } finally {

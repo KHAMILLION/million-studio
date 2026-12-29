@@ -52,25 +52,30 @@ struct SongSpec {
   int beatsPerBar = 4;
   float click = 0.0f;  // metronome volume, 0 is off. Never part of an export
   std::vector<TrackSpec> tracks;
+  std::vector<EffectSpec> master;  // on the whole song, before its volume. Rests while recording
   int64_t endFrame() const;
 };
 
 constexpr int kRate = 48000;
 constexpr int kMaxBlock = 512;
 constexpr int kMaxEffects = 8;
+constexpr size_t kMaxParams = 8;  // of one effect
 
 // ---- Live controls, shared by the screen and the audio thread. ----
 
 struct TrackControls {
+  void take(const std::vector<EffectSpec>& effects);  // their switches and settings
   std::atomic<float> gain{1.0f}, pan{0.0f};
   std::atomic<bool> mute{false}, solo{false};
   std::atomic<bool> effectOn[kMaxEffects] = {};
+  std::atomic<float> param[kMaxEffects][kMaxParams] = {};
   std::atomic<float> peak{0.0f};
 };
 
 struct MixControls {
   explicit MixControls(const SongSpec& song);
   std::vector<std::unique_ptr<TrackControls>> tracks;
+  TrackControls master;  // only its effects
   std::atomic<float> masterGain{1.0f};
   std::atomic<float> masterPeak{0.0f};
   std::atomic<float> click{0.0f};
@@ -138,7 +143,7 @@ class Session {
 
  private:
   struct Clip { ClipSpec spec; WavReader reader; std::shared_ptr<const TunePlan> plan; TuneReader tuner; };
-  struct Slot { std::unique_ptr<Effect> effect; float wet = 0; bool idle = true; };
+  struct Slot { std::unique_ptr<Effect> effect; float wet = 0; bool idle = true; size_t params = 0; float now[kMaxParams] = {}; };
   struct Track {
     explicit Track(size_t size) : rings{std::make_unique<SpscRing>(size), nullptr} {}
     std::vector<std::unique_ptr<Clip>> clips;
@@ -158,6 +163,8 @@ class Session {
   int straight(int64_t at, int frames) const;                    // how many of them come without a jump
   void refresh(Track& t);
   void take(Track& t, int64_t at, int frames) noexcept;
+  static std::vector<Slot> slots(const std::vector<EffectSpec>& effects, float& tail);
+  void run(std::vector<Slot>& effects, const TrackControls& c, float* stereo, int frames) noexcept;
   void block(const float* in, float* out, int frames) noexcept;
   void clicks(int64_t frame, float* out, int frames, float gain) noexcept;
   bool fillAround();                                       // disk thread, while following
@@ -168,6 +175,7 @@ class Session {
   int64_t start_, end_, filled_ = 0;  // `filled_`: frames made in this run
   int64_t loopFrom_ = 0, loopTo_ = 0;  // loopTo_ is 0 without a loop
   std::vector<std::unique_ptr<Track>> tracks_;
+  std::vector<Slot> whole_;  // effects on the whole song
   std::vector<float> diskMix_, diskMono_;
   std::vector<float> scratch_, dry_;
   float master_ = 0, fade_ = 1;

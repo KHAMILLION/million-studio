@@ -35,6 +35,13 @@ void Engine::process(const float* in, float* out, int frames) noexcept {
     p->process(in, out, frames);
     return;
   }
+  if (Ear* e = hearing_.load(std::memory_order_acquire)) {
+    const uint32_t at = e->at.load(std::memory_order_relaxed);
+    for (int i = 0; i < frames; ++i) e->sound[(at + uint32_t(i)) % e->sound.size()].store(in ? in[i] : 0.0f, std::memory_order_relaxed);
+    e->at.store(at + uint32_t(frames), std::memory_order_release);
+    std::fill(out, out + frames * 2, 0.0f);
+    return;
+  }
   // Announce the session before using it, then check it is still the current
   // one. This is what makes it safe for another thread to delete old ones.
   Session* s = current_.load();
@@ -116,6 +123,7 @@ Result Engine::setSong(const SongSpec& song) {
 }
 
 Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int countInBars) {
+  if (ear_) stopLocked();
   auto session = std::make_unique<Session>(song_, controls_, std::max<int64_t>(0, from),
                                            perf_.prefetchMs * kRate / 1000);
   Result r;
@@ -245,6 +253,8 @@ TakeResult Engine::stopLocked() {
   if (recorder_ && !lost_.load()) takeDelay_ = device_->roundTripLatencyMs().value_or(takeDelay_);
   device_->close();  // no callback runs after this
   open_ = false;
+  hearing_.store(nullptr);
+  ear_.reset();
   publish(nullptr);
   std::lock_guard<std::mutex> lock(sessionMutex_);
   retireOld();
@@ -268,7 +278,7 @@ Status Engine::status() {
   st.position = lastPosition_;
   if (open_) {
     std::lock_guard<std::mutex> inner(sessionMutex_);
-    st.state = probe_.load() ? State::Measuring : recorder_ ? State::Recording : State::Playing;
+    st.state = probe_.load() || ear_ ? State::Measuring : recorder_ ? State::Recording : State::Playing;
     if (Session* s = current_.load()) {
       st.position = lastPosition_ = s->position();
       if (s->ended()) st.state = State::Ended;
@@ -324,11 +334,29 @@ bool Engine::setTrackSolo(int t, bool on) {
   if (c) c->solo = song_.tracks[size_t(t)].solo = on;
   return c;
 }
+std::vector<EffectSpec>* Engine::effectsOf(int t) {
+  return t == -1 ? &song_.master : track(t) ? &song_.tracks[size_t(t)].effects : nullptr;
+}
 bool Engine::setEffectEnabled(int t, int e, bool on) {
   std::lock_guard<std::mutex> l(mutex_);
-  auto* c = track(t);
-  if (!c || e < 0 || e >= kMaxEffects || size_t(e) >= song_.tracks[size_t(t)].effects.size()) return false;
-  c->effectOn[e] = song_.tracks[size_t(t)].effects[size_t(e)].enabled = on;
+  auto* list = effectsOf(t);
+  if (!list || e < 0 || e >= kMaxEffects || size_t(e) >= list->size()) return false;
+  (t == -1 ? controls_->master : *track(t)).effectOn[e] = (*list)[size_t(e)].enabled = on;
+  return true;
+}
+bool Engine::setEffectParams(int t, int e, const std::vector<std::pair<std::string, float>>& params) {
+  std::lock_guard<std::mutex> l(mutex_);
+  auto* list = effectsOf(t);
+  if (!list || e < 0 || e >= kMaxEffects || size_t(e) >= list->size()) return false;
+  EffectSpec& spec = (*list)[size_t(e)];
+  TrackControls& c = t == -1 ? controls_->master : *track(t);
+  const auto info = effectParams(spec.type);
+  for (const auto& [name, value] : params) {
+    if (!std::isfinite(value)) return false;
+    auto old = std::find_if(spec.params.begin(), spec.params.end(), [&](const auto& x) { return x.first == name; });
+    if (old == spec.params.end()) spec.params.emplace_back(name, value); else old->second = value;
+    for (size_t k = 0; k < info.size() && k < kMaxParams; ++k) if (name == info[k].name) c.param[e][k] = std::clamp(value, info[k].min, info[k].max);
+  }
   return true;
 }
 bool Engine::setMasterGain(float g) {
@@ -343,6 +371,59 @@ bool Engine::setClick(float v) {
   if (!std::isfinite(v)) return false;
   controls_->click = song_.click = std::clamp(v, 0.0f, 1.0f);
   return true;
+}
+
+Result Engine::listenStart() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (recorder_) return Result::fail("Stop recording first");
+  if (open_) stopLocked();
+  resetMeters();
+  lost_.store(false);
+  ear_ = std::make_unique<Ear>();
+  hearing_.store(ear_.get());
+  DeviceConfig cfg;
+  cfg.input = true;
+  cfg.inputDevice = inputDevice_;
+  cfg.bufferBursts = perf_.bufferBursts;
+  Result r;
+  if (!device_->open(cfg, this, r.error)) { r.ok = false; hearing_.store(nullptr); ear_.reset(); return r; }
+  open_ = true;
+  return r;
+}
+Heard Engine::listen() {
+  std::vector<float> x(4096);
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!ear_) return {};
+    const uint32_t end = ear_->at.load(std::memory_order_acquire);
+    if (end < x.size()) return {};
+    for (size_t i = 0; i < x.size(); ++i) x[i] = ear_->sound[(end - uint32_t(x.size()) + uint32_t(i)) % ear_->sound.size()].load(std::memory_order_relaxed);
+  }
+  return hearPitch(x.data(), int(x.size()));
+}
+
+Loudness Engine::measureMix(const SongSpec& song, const std::function<bool(float)>& progress) {
+  SongSpec bare = song;
+  bare.master.clear(); bare.masterGain = 1; bare.click = 0;
+  Loudness bad;
+  const int64_t end = bare.endFrame(), piece = kRate * 5, settle = kRate / 2;
+  if (end <= 0) { bad.error = "There is nothing to measure yet"; return bad; }
+  const int places = end > piece * 8 ? 7 : 1;
+  LoudnessOf sound;
+  std::vector<float> x(kMaxBlock * 2);
+  for (int k = 0; k < places; ++k) {
+    const int64_t at = places == 1 ? 0 : int64_t((k + 0.5) / places * double(end)) - piece / 2, first = std::max<int64_t>(0, at - settle), last = places == 1 ? end : at + piece;
+    Session session(bare, std::make_shared<MixControls>(bare), first, kMaxBlock * 8);
+    if (!session.open(bad.error)) return bad;
+    for (int64_t f = first; f < last; f += kMaxBlock) {
+      while (session.fill()) {}
+      session.process(nullptr, x.data(), kMaxBlock);
+      if (f >= at) sound.add(x.data(), kMaxBlock);
+    }
+    sound.gap();
+    if (progress && !progress(float(k + 1) / float(places))) { bad.error = "Cancelled"; return bad; }
+  }
+  return sound.result();
 }
 
 LatencyResult Engine::measureDelay() {

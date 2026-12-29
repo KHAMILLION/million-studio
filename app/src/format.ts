@@ -6,10 +6,11 @@
 // implementation of docs/PROJECT_FORMAT.md. It knows nothing about React
 // Native, Android or the audio engine.
 
+import { masterChain } from './master.ts';
 import { editsText, sungUri, tuneText } from './tune.ts';
 
 export const FORMAT = 'million-studio-project';
-export const FORMAT_VERSION = '0.7.0';
+export const FORMAT_VERSION = '0.8.0';
 export const SAMPLE_RATE = 48000;
 export const TICKS_PER_BEAT = 960;
 
@@ -80,6 +81,8 @@ export interface Tune {
   only?: string; // this track is one voice of the style ("lead", "layer0"...) or one harmony, and leaves the others out
   edits: TuneEdit[];
 }
+/** Mastering. `lufs` is how loud the mix was without it, and `mix` the sign of that mix, see mixSign. */
+export interface Finish { on: boolean; color: string; amount: number; lufs: number; mix: string }
 /** The one key of the song. `scale` "own" takes the notes from the list, 0 is C. */
 export interface SongKey { root: number; scale: string; notes?: number[]; cents?: number }
 export interface Track {
@@ -94,7 +97,8 @@ export interface Track {
   instrument?: { type: string; params: Record<string, number> };
   effects: Effect[];
   tune?: Tune;
-  effectsOff?: boolean; // all of them resting at once, each keeping its own switch
+  effectsOff?: boolean;
+  preset?: { id: string; amount: number }; // where the effects come from, until one is changed by hand // all of them resting at once, each keeping its own switch
   automation: AutomationLane[];
   clips: (AudioClip | MidiClip)[];
   takeGroups: TakeGroup[];
@@ -129,7 +133,7 @@ export interface Project {
   tempoMap: { tick: number; bpm: number }[];
   timeSignatures: { tick: number; numerator: number; denominator: number }[];
   key?: SongKey;
-  master: { gainDb: number; effects: Effect[]; automation: AutomationLane[] };
+  master: { gainDb: number; effects: Effect[]; automation: AutomationLane[]; finish?: Finish };
   assets: Asset[];
   tracks: Track[];
   lyrics: LyricSection[];
@@ -234,6 +238,8 @@ const MIGRATIONS: { from: string; to: string; run: (p: Json) => void }[] = [
       }
     },
   },
+  // 0.8 adds mastering and the amount of an effect preset, both of which may be left out.
+  { from: '0.7.0', to: '0.8.0', run() {} },
 ];
 
 export function tickToFrame(tick: number, tempo: { tick: number; bpm: number }[], ticksPerBeat = TICKS_PER_BEAT, rate = SAMPLE_RATE): number {
@@ -310,6 +316,7 @@ function validate(p: Json): void {
   num(p.master.gainDb, 'master volume', -200, 24);
   effects(p.master.effects, 'master');
   lanes(p.master.automation, 'master');
+  if (p.master.finish !== undefined) { const f = p.master.finish ?? bad('mastering'); if (typeof f.on !== 'boolean' || typeof f.color !== 'string' || typeof f.mix !== 'string') bad('mastering'); num(f.amount, 'mastering amount', 0, 1); num(f.lufs, 'mix loudness', -200, 30); }
   // A shared project must never reach outside its own folder.
   const inside = (v: unknown, what: string) => { if (typeof v !== 'string' || !v || /^[/\\]|^[a-z]+:|\\|(^|\/)\.\.?(\/|$)|\0/i.test(v)) bad(what); };
   if (p.cover !== undefined) inside(p.cover, 'cover');
@@ -333,6 +340,7 @@ function validate(p: Json): void {
     if (!['voice', 'beat', 'other'].includes(t.role)) bad('track role');
     if (typeof t.name !== 'string' || typeof t.mute !== 'boolean' || typeof t.solo !== 'boolean') bad('track');
     if (t.effectsOff !== undefined && typeof t.effectsOff !== 'boolean') bad('track effects switch');
+    if (t.preset !== undefined) { if (typeof t.preset?.id !== 'string') bad('effect preset'); num(t.preset.amount, 'effect amount', 0, 1); }
     if (t.tune !== undefined) {
       const x = t.tune ?? bad('pitch correction');
       if (typeof x.on !== 'boolean' || typeof x.style !== 'string' || (x.only !== undefined && typeof x.only !== 'string')) bad('pitch correction');
@@ -377,7 +385,7 @@ export function serialiseProject(p: Project, now: Date | null = new Date()): str
 // ---- Handing a project to the engine ----
 
 export const dbToGain = (db: number) => (db <= -100 ? 0 : Math.pow(10, db / 20));
-const ENGINE_EFFECTS = new Set(['million.eq', 'million.compressor', 'million.delay', 'million.reverb']);
+const ENGINE_EFFECTS = new Set(['million.eq', 'million.compressor', 'million.delay', 'million.reverb', 'million.limiter']);
 
 export interface EngineSong {
   masterGain: number;
@@ -390,6 +398,7 @@ export interface EngineSong {
     clips: { uri: string; start: number; sourceStart: number; length: number; gain: number; fadeIn: number; fadeOut: number; sung: string; edits: string }[];
     effects: { type: string; enabled: boolean; params: Record<string, number> }[];
   }[];
+  master: { type: string; enabled: boolean; params: Record<string, number> }[]; // on the whole song
 }
 
 export const tempoOf = (p: Project) => p.tempoMap[0].bpm;
@@ -415,5 +424,5 @@ export function toEngineSong(p: Project, assetUri: (a: Asset) => string): { song
       }),
     };
   });
-  return { song: { masterGain: dbToGain(p.master.gainDb), bpm: tempoOf(p), beatsPerBar: beatsPerBar(p), click: 0, tracks }, skipped: [...skipped] };
+  return { song: { masterGain: dbToGain(p.master.gainDb), bpm: tempoOf(p), beatsPerBar: beatsPerBar(p), click: 0, tracks, master: masterChain(p.master.finish) }, skipped: [...skipped] };
 }

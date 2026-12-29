@@ -58,7 +58,8 @@ export default function App() {
     })();
   }, [nav, shownAt]);
 
-  const back = useCallback(() => { if (stack.length < 2) return false; nav.back(); return true; }, [stack.length, nav]);
+  // The studio answers the back key by itself: it closes what is open first, and keeps the song when it closes.
+  const inside = stack[stack.length - 1]?.name === 'studio', back = useCallback(() => { if (inside || stack.length < 2) return false; nav.back(); return true; }, [inside, stack.length, nav]);
   useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', back); return () => sub.remove(); }, [back]);
 
   const top = stack[stack.length - 1], home = !!top && ['create', 'songs', 'song', 'settings'].includes(top.name), listening = home || top?.name === 'guide' || top?.name === 'licences';
@@ -74,7 +75,7 @@ export default function App() {
         <NavContext.Provider value={nav}>
           <View style={{ flex: 1 }}>
           {!top ? null : top.name === 'create' ? <Create /> : top.name === 'songs' ? <Songs /> : top.name === 'song' ? <SongPage id={top.id} /> : top.name === 'newTrack' ? <NewTrack /> : top.name === 'studio' ? <StudioScreen />
-            : top.name === 'export' ? <Export /> : top.name === 'settings' ? <Settings /> : top.name === 'phoneTest' ? <PhoneTest /> : top.name === 'guide' ? <Guide kind={top.kind} /> : <Licences />}
+            : top.name === 'export' ? <Export parts={top.name === 'export' ? top.parts : undefined} /> : top.name === 'settings' ? <Settings /> : top.name === 'phoneTest' ? <PhoneTest /> : top.name === 'guide' ? <Guide kind={top.kind} /> : <Licences />}
           {home && !keys && <Bottom on={top.name} />}
           {top && <Notice low={top.name === 'studio' ? 128 : home ? 84 : 24} />}
           </View>

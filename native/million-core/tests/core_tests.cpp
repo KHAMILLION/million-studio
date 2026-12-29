@@ -759,6 +759,71 @@ TEST(keySung, "Key: a voice alone gives its key when it sings a melody, and none
   CHECK(right >= 17); CHECK(wrong <= 2); CHECK(falsely <= 3);
   CHECK(findSungKey(PitchTrack{}).clarity == 0);
 }
+// ---- The whole song ----
+
+static void scaleWav(const std::string& name, float g) { auto x = loadWav(tmp(name)); for (float& v : x) v *= g; saveWav(tmp(name), x, 2); }
+// A beat with kick, snare, hats, bass and chords, and a voice over it.
+static std::vector<float> madeSong(int seconds) {
+  const size_t n = size_t(seconds) * 48000; std::vector<float> x(n * 2); uint32_t seed = 9; std::vector<double> tune; const int notes[8] = {57, 60, 62, 64, 62, 60, 57, 55};
+  for (size_t i = 0; i < n; ++i) tune.push_back(i / 24000 % 8 == 7 ? 0 : notes[i / 24000 % 8]); const auto voice = sing(tune, 0.03); double low = 0;
+  for (size_t i = 0; i < n; ++i) {
+    const double t = double(i) / 48000, beat = std::fmod(t, 0.5), bar = std::fmod(t, 2.0), hat = std::fmod(t, 0.25); seed = seed * 1664525u + 1013904223u; const double noise = double(seed) / 2147483648.0 - 1;
+    const bool snare = int(t / 0.5) % 2 == 1; double v = snare ? 0 : 0.8 * std::sin(2 * M_PI * (45 * beat + 6 * (1 - std::exp(-beat * 30)))) * std::exp(-beat * 9); low += 0.3 * (noise - low);
+    if (snare) v += 0.5 * low * std::exp(-beat * 18) + 0.3 * std::sin(2 * M_PI * 190 * beat) * std::exp(-beat * 22); v += 0.12 * (noise - low) * std::exp(-hat * 60); v += 0.25 * std::sin(2 * M_PI * 55 * t) * (0.6 + 0.4 * std::exp(-bar * 2));
+    double c = 0; for (double hz : {220.0, 261.6, 329.6}) c += 0.06 * (std::sin(2 * M_PI * hz * t) + 0.4 * std::sin(4 * M_PI * hz * t)); x[2 * i] = float(v + c + 0.9 * voice[i]); x[2 * i + 1] = float(v + 0.8 * c + 0.9 * voice[i]);
+  }
+  return x;
+}
+static std::vector<EffectSpec> readChain(const std::string& text) {
+  std::vector<EffectSpec> out;
+  for (size_t at = 0; at < text.size();) { const size_t end = std::min(text.find(';', at), text.size()); const std::string one = text.substr(at, end - at); const size_t colon = one.find(':'); EffectSpec e; e.type = one.substr(0, colon);
+    for (size_t k = colon + 1; k < one.size();) { const size_t stop = std::min(one.find(',', k), one.size()), eq = one.find('=', k); e.params.emplace_back(one.substr(k, eq - k), std::stof(one.substr(eq + 1, stop - eq - 1))); k = stop + 1; } out.push_back(e); at = end + 1; }
+  return out;
+}
+TEST(limiter, "Limiter: nothing passes the ceiling, nothing is cut off, and quiet sound goes through untouched") {
+  auto fx = makeEffect("million.limiter"); fx->prepare(48000); CHECK(fx->set("gainDb", 12)); fx->set("ceilingDb", -1); const float top = std::pow(10.0f, -1 / 20.0f);
+  std::vector<float> x(48000 * 4), y; uint32_t s = 3; for (size_t i = 0; i < x.size(); ++i) { s = s * 1664525u + 1013904223u; const double t = double(i / 2) / 48000; x[i] = float(0.7 * std::sin(2 * M_PI * 110 * t) * (0.2 + 0.8 * (int(t * 4) % 2)) + 0.3 * (double(s) / 2147483648.0 - 1) * (i / 2 % 9000 < 200)); }
+  y = x; for (size_t i = 0; i < y.size(); i += 256) fx->process(&y[i], 128); double worst = 0, cut = 0; for (size_t i = 0; i < y.size(); ++i) { worst = std::max(worst, std::fabs(double(y[i]))); if (i > 4) cut = std::max(cut, std::fabs(double(y[i]) - 2 * y[i - 2] + y[i - 4])); } CHECK(worst <= top + 1e-6); CHECK(worst > top * 0.98);
+  // The same bass alone stays round: hardly anything appears between its overtones' places.
+  std::vector<float> z(48000 * 2), l(48000); for (size_t i = 0; i < z.size(); ++i) z[i] = float(0.7 * std::sin(2 * M_PI * 110 * double(i / 2) / 48000)); fx->reset(); fx->process(z.data(), 48000); for (size_t i = 0; i < l.size(); ++i) l[i] = z[2 * i]; CHECK(strength(l, 330, 24000, 20000) < 0.012 * strength(l, 110, 24000, 20000));
+  fx = makeEffect("million.limiter"); fx->prepare(48000); y.assign(x.size(), 0); for (size_t i = 0; i < x.size(); ++i) y[i] = x[i] * 0.5f; auto w = y; fx->process(w.data(), int(w.size() / 2)); worst = 0; for (size_t i = 126; i < w.size(); ++i) worst = std::max(worst, std::fabs(double(w[i]) - y[i - 126])); CHECK(worst < 1e-5);
+}
+TEST(master, "Mastering: every colour and amount lands near its loudness, below -1 dB, and the colours differ") {
+  saveWav(tmp("ms.wav"), madeSong(12), 2); auto song = oneClip(tmp("ms.wav"), 48000 * 12); const double was = Engine::measureMix(song).lufs; scaleWav("ms.wav", float(std::pow(10, (-20 - was) / 20))); NEAR(Engine::measureMix(song).lufs, -20, 0.05);
+  CHECK(Engine::exportWav(song, tmp("mr.wav"), 24).ok); NEAR(measureLoudness(tmp("mr.wav")).lufs, -20, 0.05);
+  std::string at = __FILE__; at = at.substr(0, at.rfind("native")) + "app/tests/master.txt"; std::ifstream file(at); CHECK(file.good()); int count = 0; double before = 0; std::vector<std::vector<double>> seen;
+  for (std::string line; std::getline(file, line); ++count) {
+    const size_t a = line.find(' '), b = line.find(' ', a + 1); const double want = std::stod(line.substr(a + 1, b - a - 1)); song.master = readChain(line.substr(b + 1)); CHECK(song.master.size() == 3); const auto r = Engine::exportWav(song, tmp("mo.wav"), 24); CHECK(r.ok); CHECK(r.clippedSamples == 0);
+    const auto l = measureLoudness(tmp("mo.wav")); std::cout << "    " << line.substr(0, a) << ": wanted " << want << ", got " << l.lufs << " LUFS, peak " << l.peakDb << " dB\n"; CHECK(l.peakDb < -0.99); if (want < -13) NEAR(l.lufs, want, 1.2); else NEAR(l.lufs, want - 1, 1.6);  // the limiter takes some of it back
+    if (count % 4) CHECK(l.lufs > before + 0.8); before = l.lufs;
+    if (count % 4 == 1) { std::vector<float> m; const auto y = loadWav(tmp("mo.wav")); for (size_t i = 0; i < y.size(); i += 2) m.push_back(y[i]); std::vector<double> bands; for (double hz : {55.0, 440.0, 3300.0, 9000.0}) { double e = 0; for (int k = -3; k <= 3; ++k) e += std::pow(strength(m, hz * (1 + 0.02 * k), 48000, 240000), 2); bands.push_back(10 * std::log10(e)); } seen.push_back(bands); }
+  }
+  CHECK(count == 16); for (size_t i = 0; i < seen.size(); ++i) for (size_t k = 0; k < i; ++k) { double d = 0; for (size_t b = 0; b < 4; ++b) d = std::max(d, std::fabs(seen[i][b] - seen[k][b])); CHECK(d > 1.2); }
+}
+TEST(measureLong, "Mastering: a long song is judged from a few places, close to all of it, and can be stopped") {
+  auto x = madeSong(90); for (size_t i = 0; i < x.size(); ++i) if (i / 96000 < 12) x[i] *= 0.15f; saveWav(tmp("ml.wav"), x, 2); auto song = oneClip(tmp("ml.wav"), 48000 * 90); song.masterGain = 0.1f; song.master = {{"million.limiter", true, {{"gainDb", 20.0f}}}};
+  NEAR(Engine::measureMix(song).lufs, measureLoudness(tmp("ml.wav")).lufs, 0.7); CHECK(!Engine::measureMix(song, [](float) { return false; }).ok); CHECK(!Engine::measureMix(SongSpec{}).ok);
+}
+TEST(turning, "Effects: a turned knob is heard within a moment, on a track and on the whole song, without a click") {
+  std::vector<float> x(48000 * 12); for (size_t i = 0; i < x.size(); ++i) x[i] = float(0.2 * std::sin(2 * M_PI * 220 * double(i) / 48000)); saveWav(tmp("tk.wav"), x, 1);
+  SimDevice::Options o; o.speed = 2; auto sim = std::make_unique<SimDevice>(o); SimDevice* d = sim.get(); Engine e(std::move(sim)); auto song = oneClip(tmp("tk.wav"), int64_t(x.size()));
+  song.tracks[0].effects = {{"million.eq", true, {{"lowCutHz", 20.0f}}}, {"million.compressor", true, {{"thresholdDb", 0.0f}, {"makeupDb", 0.0f}}}}; song.master = {{"million.limiter", true, {{"gainDb", 0.0f}}}}; CHECK(e.setSong(song).ok); CHECK(e.play(0).ok);
+  auto pass = [&](double s) { const int64_t until = d->played + int64_t(s * 48000); waitUntil([&] { return d->played > until; }); return size_t(d->played.load()); };
+  pass(1); const size_t a = size_t(d->played.load()); CHECK(e.setEffectParams(0, 1, {{"makeupDb", 6.0f}})); const size_t b = pass(1); CHECK(e.setEffectParams(-1, 0, {{"gainDb", 6.0f}})); const size_t c = pass(1); CHECK(e.setEffectEnabled(-1, 0, false)); const size_t f = pass(1);
+  CHECK(!e.setEffectParams(0, 5, {})); CHECK(!e.setEffectParams(3, 0, {})); CHECK(!e.setEffectParams(-1, 0, {{"gainDb", NAN}})); e.stop(); const auto& y = d->captured; auto level = [&](size_t end) { double t = 0; for (size_t i = end - 9600; i < end - 1000; ++i) t = std::max(t, std::fabs(double(y[2 * i]))); return 20 * std::log10(t / 0.2); };
+  NEAR(level(a), 0, 0.1); NEAR(level(b), 6, 0.1); NEAR(level(c), 12, 0.1); NEAR(level(f), 6, 0.1); double jump = 0; for (size_t i = 9600; i + 4800 < f; ++i) jump = std::max(jump, std::fabs(double(y[2 * i + 2]) - y[2 * i])); CHECK(jump < 0.8 * 2 * M_PI * 220 / 48000 * 1.25);
+}
+TEST(dryTake, "Mastering: rests while a take is recorded, so the singer hears nothing late") {
+  std::vector<float> x(48000 * 3); for (size_t i = 0; i < x.size(); ++i) x[i] = i % 4800 == 0 ? 0.5f : 0; saveWav(tmp("dt.wav"), x, 1); auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); SimDevice* d = sim.get(); Engine e(std::move(sim)); auto song = oneClip(tmp("dt.wav"), 48000 * 3); song.master = {{"million.limiter", true, {{"gainDb", 6.0f}}}}; CHECK(e.setSong(song).ok);
+  auto beat = [&] { size_t i = 0; while (i < d->captured.size() && std::fabs(d->captured[i]) < 0.2f) i += 2; size_t k = i + 200; while (k < d->captured.size() && std::fabs(d->captured[k]) < 0.2f) k += 2; return k < d->captured.size() ? d->captured[k] : 0.0f; };
+  CHECK(e.record(tmp("dk.wav"), 0).ok); const int64_t begun = d->played; waitUntil([&] { return d->played > begun + 48000; }); e.stop(); NEAR(beat(), 0.5, 0.01); CHECK(e.play(0).ok); waitUntil([&] { return d->played > 48000; }); e.stop(); CHECK(beat() > 0.85f);
+}
+TEST(tuner, "Tuner: hears the note, deep and high, gives nothing for noise, and gives the microphone back") {
+  for (double midi : {38.0, 45.2, 57.0, 64.7, 76.0}) { const auto x = sing(std::vector<double>(9600, midi), 0.01); const Heard h = hearPitch(&x[4800], 4096); CHECK(h.hz > 0); if (h.hz > 0) NEAR(midiOf(h.hz), midi, 0.05); }
+  std::vector<float> hiss(4096); uint32_t s = 5; for (float& v : hiss) { s = s * 1664525u + 1013904223u; v = 0.2f * float(double(s) / 4294967296.0 - 0.5); } CHECK(hearPitch(hiss.data(), 4096).hz == 0); CHECK(hearPitch(hiss.data(), 900).hz == 0);
+  SimDevice::Options o; o.noise = 0.1f; auto sim = std::make_unique<SimDevice>(o); SimDevice* d = sim.get(); Engine e(std::move(sim)); CHECK(e.listen().level == 0); CHECK(e.listenStart().ok); CHECK(d->config.input); waitUntil([&] { return d->played > 9600; }); const Heard h = e.listen(); CHECK(h.level > 0.03f); CHECK(h.hz == 0); CHECK(e.status().state == State::Measuring);
+  std::vector<float> x(48000, 0.1f); saveWav(tmp("tn.wav"), x, 1); CHECK(e.setSong(oneClip(tmp("tn.wav"), 48000)).ok == false); e.stop(); CHECK(e.listen().level == 0); CHECK(e.setSong(oneClip(tmp("tn.wav"), 48000)).ok); CHECK(e.listenStart().ok); CHECK(e.play(0).ok); CHECK(!d->config.input); waitUntil([&] { return d->played > 4800; }); CHECK(e.status().state == State::Playing); e.stop();
+}
 TEST(speed, "Speed: how much faster than real time 8 tracks with 17 effects render") {
   auto song = eightTracks(60, true); auto a = std::chrono::steady_clock::now(); CHECK(Engine::exportWav(song, tmp("s.wav"), 16).ok);
   const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count(); std::cout << "    " << int(60 / s) << " times real time on this computer\n";

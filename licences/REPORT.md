@@ -8,7 +8,7 @@ Made by `tools/licence_audit.py`. Do not edit by hand.
 | --- | --- | --- |
 | npm packages, direct and indirect | 461 | checked |
 | of those, inside the app | 33 | checked |
-| Our source files carrying the MPL notice | 97 | checked |
+| Our source files carrying the MPL notice | 101 | checked |
 | Vendored native code | 5 | checked |
 | Components inside ready-made Android binaries | 16 | versions and texts recorded by hand |
 | Android libraries, direct and indirect |  | NOT CHECKED in this run |
@@ -17,7 +17,7 @@ Made by `tools/licence_audit.py`. Do not edit by hand.
 | Sound libraries bundled | 0 | checked |
 | Own icons, samples and test files | 9 | origin recorded |
 
-Versions are fixed by `app/package-lock.json`, SHA-256 `8e8891baac063045cd6db5d8e2c602db20344b571e7f7e665268f655295f05de`. Every npm package with its exact version is in `licences/npm-packages.csv`.
+Versions are fixed by `app/package-lock.json`, SHA-256 `3af673912fb03cfcb3c1359d2f388e7ce57a6d396036de6a69204727919d9e80`. Every npm package with its exact version is in `licences/npm-packages.csv`.
 
 ## Exceptions to the licence policy
 

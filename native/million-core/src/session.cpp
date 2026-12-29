@@ -51,8 +51,20 @@ MixControls::MixControls(const SongSpec& song) : masterGain(song.masterGain), cl
   for (auto& t : song.tracks) {
     auto c = std::make_unique<TrackControls>();
     c->gain = t.gain; c->pan = t.pan; c->mute = t.mute; c->solo = t.solo;
-    for (size_t i = 0; i < t.effects.size() && i < kMaxEffects; ++i) c->effectOn[i] = t.effects[i].enabled;
+    c->take(t.effects);
     tracks.push_back(std::move(c));
+  }
+  master.take(song.master);
+}
+void TrackControls::take(const std::vector<EffectSpec>& effects) {
+  for (size_t i = 0; i < effects.size() && i < size_t(kMaxEffects); ++i) {
+    const auto info = effectParams(effects[i].type);
+    for (size_t k = 0; k < info.size() && k < kMaxParams; ++k) {
+      float v = info[k].initial;
+      for (auto& [name, value] : effects[i].params) if (name == info[k].name && std::isfinite(value)) v = std::clamp(value, info[k].min, info[k].max);
+      param[i][k] = v;
+    }
+    effectOn[i] = effects[i].enabled;
   }
 }
 
@@ -89,19 +101,26 @@ Session::Session(const SongSpec& song, std::shared_ptr<MixControls> controls, in
   float tail = 0;
   for (auto& spec : song_.tracks) {
     auto t = std::make_unique<Track>(size_t(std::max(prefetch, kMaxBlock * 2)) * 2);
-    for (size_t i = 0; i < spec.effects.size() && i < kMaxEffects; ++i) {
-      Slot slot;
-      slot.effect = makeEffect(spec.effects[i].type);
-      if (slot.effect) {
-        for (auto& [name, value] : spec.effects[i].params) slot.effect->set(name, value);
-        slot.effect->prepare(kRate);
-        if (spec.effects[i].enabled) tail = std::max(tail, slot.effect->tailSeconds());
-      }
-      t->effects.push_back(std::move(slot));
-    }
+    t->effects = slots(spec.effects, tail);
     tracks_.push_back(std::move(t));
   }
+  whole_ = slots(song_.master, tail);
   end_ += int64_t(tail * kRate);  // let echoes and reverb finish
+}
+std::vector<Session::Slot> Session::slots(const std::vector<EffectSpec>& effects, float& tail) {
+  std::vector<Slot> out;
+  for (size_t i = 0; i < effects.size() && i < size_t(kMaxEffects); ++i) {
+    Slot slot;
+    slot.effect = makeEffect(effects[i].type);
+    if (slot.effect) {
+      for (auto& [name, value] : effects[i].params) slot.effect->set(name, value);
+      slot.effect->prepare(kRate);
+      if (effects[i].enabled) tail = std::max(tail, slot.effect->tailSeconds());
+      slot.params = std::min(kMaxParams, effectParams(effects[i].type).size());
+    }
+    out.push_back(std::move(slot));
+  }
+  return out;
 }
 
 bool Session::open(std::string& error) {
@@ -366,6 +385,54 @@ void Session::take(Track& t, int64_t at, int n) noexcept {
   if (missed) missed_.fetch_add(int64_t(missed) / 2, std::memory_order_relaxed);
 }
 
+// One effect after the other. A switch fades over 10 ms and a turned knob gets
+// to its new place within a tenth of a second, so neither of them clicks.
+void Session::run(std::vector<Slot>& effects, const TrackControls& c, float* x, int n) noexcept {
+  const size_t want = size_t(n) * 2;
+  for (size_t e = 0; e < effects.size(); ++e) {
+    Slot& s = effects[e];
+    if (!s.effect) continue;
+    const bool on = c.effectOn[e].load(std::memory_order_relaxed);
+    if (first_) s.wet = on ? 1.0f : 0.0f;
+    // A turned knob moves in steps too small to be heard.
+    const auto turn = [&](int frames) {
+      bool more = false;
+      const float near = 1 - std::exp(-float(frames) / 1200.0f);
+      for (size_t k = 0; k < s.params; ++k) {
+        const float goal = c.param[e][k].load(std::memory_order_relaxed);
+        if (s.now[k] == goal) continue;
+        const bool there = first_ || s.wet <= 0 || std::fabs(goal - s.now[k]) < 1e-3f * std::max(0.05f, std::fabs(goal));
+        s.now[k] = there ? goal : s.now[k] + near * (goal - s.now[k]);
+        s.effect->set(k, s.now[k]);
+        more |= !there;
+      }
+      return more;
+    };
+    const auto play = [&](float* sound) {
+      for (int at = 0; at < n;) {
+        const int part = std::min(32, n - at);
+        if (!turn(part)) { s.effect->process(sound + 2 * at, n - at); return; }
+        s.effect->process(sound + 2 * at, part);
+        at += part;
+      }
+    };
+    if (!on && s.wet <= 0) {
+      turn(n);
+      if (!s.idle) { s.effect->reset(); s.idle = true; }
+      continue;  // a switched-off effect costs nothing
+    }
+    s.idle = false;
+    if (on && s.wet >= 1) { play(x); continue; }
+    std::copy(x, x + want, dry_.begin());
+    play(x);
+    const float step = (on ? 1.0f : -1.0f) / 480.0f;
+    for (int i = 0; i < n; ++i) {
+      s.wet = std::clamp(s.wet + step, 0.0f, 1.0f);
+      for (int ch = 0; ch < 2; ++ch) { const float d = dry_[size_t(2 * i + ch)]; float& v = x[2 * i + ch]; v = d + s.wet * (v - d); }
+    }
+  }
+}
+
 void Session::block(const float* in, float* out, int n) noexcept {
   std::fill(out, out + n * 2, 0.0f);
   if (faded_.load(std::memory_order_relaxed) || ended_.load(std::memory_order_relaxed)) return;
@@ -381,31 +448,9 @@ void Session::block(const float* in, float* out, int n) noexcept {
   for (size_t k = 0; k < tracks_.size(); ++k) {
     Track& t = *tracks_[k];
     TrackControls& c = *ctl.tracks[k];
-    const size_t want = size_t(n) * 2;
     take(t, run_, n);
 
-    for (size_t e = 0; e < t.effects.size(); ++e) {
-      Slot& s = t.effects[e];
-      if (!s.effect) continue;
-      const bool on = c.effectOn[e].load(std::memory_order_relaxed);
-      if (first_) s.wet = on ? 1.0f : 0.0f;
-      if (!on && s.wet <= 0) {
-        if (!s.idle) { s.effect->reset(); s.idle = true; }
-        continue;  // a switched-off effect costs nothing
-      }
-      s.idle = false;
-      if (on && s.wet >= 1) { s.effect->process(scratch_.data(), n); continue; }
-      std::copy(scratch_.begin(), scratch_.begin() + long(want), dry_.begin());
-      s.effect->process(scratch_.data(), n);
-      const float step = (on ? 1.0f : -1.0f) / 480.0f;  // 10 ms, avoids a click
-      for (int i = 0; i < n; ++i) {
-        s.wet = std::clamp(s.wet + step, 0.0f, 1.0f);
-        for (int ch = 0; ch < 2; ++ch) {
-          float& x = scratch_[size_t(2 * i + ch)];
-          x = dry_[size_t(2 * i + ch)] + s.wet * (x - dry_[size_t(2 * i + ch)]);
-        }
-      }
-    }
+    run(t.effects, c, scratch_.data(), n);
 
     const bool silent = c.mute.load(std::memory_order_relaxed) ||
                         (anySolo && !c.solo.load(std::memory_order_relaxed));
@@ -426,6 +471,9 @@ void Session::block(const float* in, float* out, int n) noexcept {
     raisePeak(c.peak, peak);
     if (int(k) == measure) meter_.run(ctl.meter, measured_.data(), n);
   }
+
+  // While a take is recorded nothing may come late, so the whole song goes without.
+  if (!recorder) run(whole_, ctl.master, out, n);
 
   const float targetMaster = ctl.masterGain.load(std::memory_order_relaxed);
   if (first_) master_ = targetMaster;

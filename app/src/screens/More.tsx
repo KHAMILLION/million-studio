@@ -13,6 +13,7 @@ import { NOTICES } from '../generated/notices';
 import { PROMPTS, SECTIONS, SONG_SHAPES } from '../guide';
 import { useNav } from '../nav';
 import { reportText, runSelfTest, type Report } from '../selftest';
+import { unfinished } from '../master';
 import { findNotes, assetUri, coverUri, deleteFile, exportFile, type ExportType } from '../storage';
 import { studio, useStudio } from '../studio';
 import { Icon } from '../ui/icons';
@@ -43,12 +44,12 @@ function partsOf(p: Project): { key: string; title: string; note: string; files:
   return [
     { key: 'full', title: 'Full song', note: 'The finished mix', files: [{ part: '', song: p }] },
     { key: 'inst', title: 'Instrumental', note: rest.length ? 'Everything except the vocals' : 'There is no beat in this song', files: rest.length ? [{ part: 'Instrumental', song: onlyTracks(p, (t) => t.role !== 'voice') }] : [] },
-    { key: 'aca', title: 'Acapella', note: voices.length ? 'Only the vocals' : 'There is no vocal in this song', files: voices.length ? [{ part: 'Acapella', song: onlyTracks(p, (t) => t.role === 'voice') }] : [] },
-    { key: 'stems', title: 'Stems', note: has.length === 1 ? 'The one track of this song as its own file' : `One file for each of ${has.length} tracks, all lined up`, files: has.map((t) => { const n = (used.get(t.name) ?? 0) + 1; used.set(t.name, n); return { part: n > 1 ? `${t.name} ${n}` : t.name, song: onlyTracks(p, (x) => x.id === t.id) }; }) },
+    { key: 'aca', title: 'Acapella', note: voices.length ? 'Only the vocals' : 'There is no vocal in this song', files: voices.length ? [{ part: 'Acapella', song: onlyTracks(unfinished(p), (t) => t.role === 'voice') }] : [] },
+    { key: 'stems', title: 'Stems', note: has.length === 1 ? 'The one track of this song as its own file' : `One file for each of ${has.length} tracks, all lined up`, files: has.map((t) => { const n = (used.get(t.name) ?? 0) + 1; used.set(t.name, n); return { part: n > 1 ? `${t.name} ${n}` : t.name, song: onlyTracks(unfinished(p), (x) => x.id === t.id) }; }) },
   ];
 }
-export function Export() {
-  const v = useStudio(), st = studio(), p = v.project, parts = partsOf(p), [on, setOn] = useState<Record<string, boolean>>({ full: true }), [format, setFormat] = useState<ExportType>('wav'), [made, setMade] = useState<Made[]>([]), [step, setStep] = useState(''), [share, setShare] = useState(0), [check, setCheck] = useState<Loudness | null>(null), [placed, setPlaced] = useState('');
+export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
+  const v = useStudio(), st = studio(), p = v.project, parts = partsOf(p), [on, setOn] = useState<Record<string, boolean>>(Object.fromEntries(asked.map((x) => [x, true]))), [format, setFormat] = useState<ExportType>('wav'), [made, setMade] = useState<Made[]>([]), [step, setStep] = useState(''), [share, setShare] = useState(0), [check, setCheck] = useState<Loudness | null>(null), [placed, setPlaced] = useState('');
   const list = useRef<ScrollViewInstance>(null);
   const files = parts.filter((x) => on[x.key]).flatMap((x) => x.files), minutes = songLength(p) / 48000 / 60, about = FORMATS.find((f) => f.type === format)!, size = Math.max(1, Math.round(minutes * about.mbPerMinute * files.length));
   // One export is a row of steps (mixing, then encoding, for each file). The bar shows all of them together.
@@ -63,14 +64,17 @@ export function Export() {
     const seen = new Promise((r) => setTimeout(r, 1200)); // never just a flash
     try { await job(); setShare(1); await seen; await new Promise((r) => setTimeout(r, 300)); } catch (e) { if (!work.current.stopped) throw e; st.say('Export cancelled.'); } finally { setStep(''); }
   });
-  const listen = () => busy(1, async () => { setStep('Checking the loudness'); const t = exportFile(p, 'wav', 'check'); try { await mix(p, t.uri); setCheck(await engine.loudness(t.uri)); } finally { deleteFile(t.uri); } });
+  const listen = () => busy(1, async () => { setStep('Checking the loudness'); const q = await st.matchMaster(), t = exportFile(p, 'wav', 'check'); try { await mix(q, t.uri); setCheck(await engine.loudness(t.uri)); } finally { deleteFile(t.uri); } });
   const go = () => busy(files.length * (format === 'wav' ? 1 : 2), async () => {
     const need = Math.max(size, minutes * 17.3) + 50, free = engine.deviceInfo().freeStorageMb, done: Made[] = [];
     if (free < need) throw new Error(`This needs about ${Math.round(need)} MB, and only ${free} MB is free.`);
     setMade([]); setPlaced('');
     try {
-      for (let i = 0; i < files.length; i++) {
-        const { part, song } = files[i];
+      setStep('Full song');
+      // Mastering fits the mix as it is now.
+      const list = partsOf(await st.matchMaster()).filter((x) => on[x.key]).flatMap((x) => x.files);
+      for (let i = 0; i < list.length; i++) {
+        const { part, song } = list[i];
         setStep([files.length > 1 ? `File ${i + 1} of ${files.length}` : '', part || 'Full song'].filter(Boolean).join(': '));
         const wav = exportFile(p, 'wav', part);
         await mix(song, wav.uri);
@@ -86,7 +90,7 @@ export function Export() {
   });
   const place = () => st.run('Saving', async () => { let where = ''; for (const f of made) where = await engine.saveToMusic(f.uri, f.name); setPlaced(where.includes('Music/Million Studio') ? 'Saved in your Music folder, under Million Studio.' : `Saved in ${where}`); });
   const verdict = !check ? '' : check.lufs <= -60 ? 'Silent' : check.peakDb > -1 ? 'Too loud' : check.lufs < -17 ? 'Quiet' : 'Ready';
-  const advice = !check ? 'Measures how loud streaming services will hear your song.' : verdict === 'Silent' ? 'Nothing can be heard in this mix.' : verdict === 'Too loud' ? `The peaks may distort online. Turn the whole song down by ${Math.ceil((check.peakDb + 1) * 10) / 10} dB in the mixer.` : verdict === 'Quiet' ? 'Quieter than most songs. Turn quiet tracks up, or use more compression on the voice.' : 'Loudness and peaks are fine for streaming.';
+  const advice = !check ? 'Measures how loud streaming services will hear your song.' : verdict === 'Silent' ? 'Nothing can be heard in this mix.' : verdict === 'Too loud' ? `The peaks may distort online. Mastering, under Tools, keeps them safe.` : verdict === 'Quiet' ? 'Quieter than most songs. Mastering, under Tools, brings it up.' : 'Loudness and peaks are fine for streaming.';
   return (
     <View style={u.grow}>
       <Top title="Export" />
@@ -124,7 +128,7 @@ export function Settings() {
         <View style={[s.in, s.gap]}><Heading>Recording</Heading></View>
         <Card><Row title="Microphone" note={mic.missing ? 'Not plugged in. Another one is used' : undefined} value={mic.name} onPress={mic.show} /><Line /><Row title="Delay fix" note={v.settings.speakerDelayMs === undefined ? 'Lines your voice up with the beat' : 'Measured. Tap to measure again'} value={v.settings.speakerDelayMs === undefined ? undefined : `${v.settings.speakerDelayMs.toFixed(0)} ms`} onPress={askDelay} /></Card>
         <View style={[s.in, s.gap]}><Heading>About</Heading></View>
-        <Card><Row title="Test the engine" note="Shows whether everything works on this phone" onPress={() => nav.go({ name: 'phoneTest' })} /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /><Line /><Row title="Million Studio" note="Test version 0.7.0. Works without internet, adverts or an account." /></Card>
+        <Card><Row title="Test the engine" note="Shows whether everything works on this phone" onPress={() => nav.go({ name: 'phoneTest' })} /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /><Line /><Row title="Million Studio" note="Test version 0.8.0. Works without internet, adverts or an account." /></Card>
       </ScrollView>
       {mic.menu}
     </View>

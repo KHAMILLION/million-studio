@@ -31,42 +31,46 @@ bool wavPeaks(const std::string& path, int step, std::vector<uint8_t>& peaks, st
   return true;
 }
 
+void LoudnessOf::add(const float* x, int64_t frames) {
+  for (int64_t i = 0; i < frames; ++i) {
+    for (int c = 0; c < 2; ++c) { const float v = x[2 * i + c]; top_ = std::max(top_, std::fabs(v)); const double y = filter_[c].run(double(v)); sum_ += y * y; }
+    if (++count_ < 4800) continue;
+    tenths_.push_back(sum_ / 4800); sum_ = 0; count_ = 0;
+    // Blocks of 400 ms, a new one every 100 ms.
+    if (const size_t n = tenths_.size(); n >= 4) blocks_.push_back((tenths_[n - 4] + tenths_[n - 3] + tenths_[n - 2] + tenths_[n - 1]) / 4);
+  }
+}
+void LoudnessOf::gap() { filter_[0] = filter_[1] = {}; tenths_.clear(); sum_ = 0; count_ = 0; }
+Loudness LoudnessOf::result() const {
+  Loudness r;
+  auto mean = [&](double gate) {
+    double s = 0; size_t n = 0;
+    for (double b : blocks_) if (toLufs(b) > gate) { s += b; ++n; }
+    return n ? s / double(n) : 0.0;
+  };
+  const double first = mean(-70);
+  if (first > 0) r.lufs = std::max(-70.0, toLufs(mean(std::max(-70.0, toLufs(first) - 10))));
+  if (top_ > 0) r.peakDb = 20 * std::log10(double(top_));
+  r.ok = true;
+  return r;
+}
+
 Loudness measureLoudness(const std::string& path) {
   Loudness r;
   WavReader in;
   if (!in.open(path, r.error)) return r;
   if (in.sampleRate() != 48000) { r.error = "Loudness is measured at 48 kHz"; return r; }
   const int ch = in.channels();
-  KWeight filter[2];
-  std::vector<double> tenths;  // power of each 100 ms step
-  std::vector<float> x(size_t(4800 * ch));
-  float top = 0;
+  LoudnessOf sound;
+  std::vector<float> x(size_t(4800 * ch)), both(9600);
   for (int64_t at = 0; at < in.frames(); at += 4800) {
     const int64_t got = in.read(at, x.data(), std::min<int64_t>(4800, in.frames() - at));
     if (got <= 0) break;
-    double sum = 0;
-    for (int64_t i = 0; i < got; ++i)
-      for (int c = 0; c < std::min(ch, 2); ++c) {
-        const float v = x[size_t(i * ch + c)];
-        top = std::max(top, std::fabs(v));
-        const double y = filter[c].run(v);
-        sum += y * y * (ch == 1 ? 2 : 1);  // one channel plays from both speakers
-      }
-    if (got == 4800) tenths.push_back(sum / 4800);
+    // One channel plays from both speakers.
+    for (int64_t i = 0; i < got; ++i) { both[size_t(2 * i)] = x[size_t(i * ch)]; both[size_t(2 * i + 1)] = x[size_t(i * ch + (ch > 1 ? 1 : 0))]; }
+    sound.add(both.data(), got);
   }
-  // Blocks of 400 ms, a new one every 100 ms.
-  std::vector<double> blocks;
-  for (size_t i = 0; i + 4 <= tenths.size(); ++i) blocks.push_back((tenths[i] + tenths[i + 1] + tenths[i + 2] + tenths[i + 3]) / 4);
-  auto mean = [&](double gate) {
-    double s = 0; size_t n = 0;
-    for (double b : blocks) if (toLufs(b) > gate) { s += b; ++n; }
-    return n ? s / double(n) : 0.0;
-  };
-  const double first = mean(-70);
-  if (first > 0) r.lufs = std::max(-70.0, toLufs(mean(std::max(-70.0, toLufs(first) - 10))));
-  if (top > 0) r.peakDb = 20 * std::log10(double(top));
-  r.ok = true;
-  return r;
+  return sound.result();
 }
 
 float peakBetween(const std::string& path, int64_t from, int64_t length) {

@@ -24,8 +24,9 @@ import { Mixer } from './Mixer';
 import { FindKey, KeyRows, PitchPanel } from './Pitch';
 import { EffectsPanel, TakesPanel, useMicMenu, VoicePanel } from './Panels';
 import { Ruler, Tracks } from './Timeline';
+import { Tools } from './Tools';
 
-// The studio: three tabs on top, the song in the middle, the controls below.
+// The studio: four tabs on top, the song in the middle, the controls below.
 
 export function StudioScreen() {
   const v = useStudio(), nav = useNav(), st = studio(), leaving = useRef(false), wide = useRef(0); wide.current = useWindowDimensions().width;
@@ -44,7 +45,7 @@ export function StudioScreen() {
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       const now = st.view;
-      if (now.mode === 'recording') void st.stop(); else if (now.tool) st.closeTool(); else if (now.panel) st.set({ panel: '' }); else if (now.mixer) closeMixer(wide.current); else if (now.regionId) st.set({ regionId: '' }); else if (now.tab !== 'tracks') st.set({ tab: 'tracks' }); else void goBack.current();
+      if (now.mode === 'recording') void st.stop(); else if (now.tool) st.closeTool(); else if (now.panel) st.set({ panel: '' }); else if (now.mixer) closeMixer(wide.current); else if (now.regionId) st.set({ regionId: '' }); else if (now.page) st.set({ page: '' }); else if (now.tab !== 'tracks') st.set({ tab: 'tracks' }); else void goBack.current();
       return true;
     });
     return () => sub.remove();
@@ -54,12 +55,12 @@ export function StudioScreen() {
     <View style={[u.grow, { paddingTop: edge.top ? 0 : 8, paddingBottom: edge.bottom || keys ? 0 : 6 }]}>
       <View style={s.head}>
         <Round icon="back" label="Leave the studio" onPress={leave} />
-        <View style={s.tabs}>{tab('tracks', 'Tracks', 'tracks')}{tab('lyrics', 'Lyrics', 'pen')}{tab('settings', 'Settings', 'gear')}</View>
+        <View style={s.tabs}>{tab('tracks', 'Tracks', 'tracks')}{tab('lyrics', 'Lyrics', 'pen')}{tab('tools', 'Tools', 'wand')}{tab('settings', 'Settings', 'gear')}</View>
         <Round icon="share" label="Export" disabled={recording} onPress={async () => { await st.stop(); nav.go({ name: 'export' }); }} />
       </View>
-      {v.tab !== 'settings' && <Ruler />}
+      {(v.tab === 'tracks' || v.tab === 'lyrics') && <Ruler />}
       <View style={[u.grow, { overflow: 'hidden' }]}>
-        {v.tab === 'lyrics' ? <Lyrics /> : v.tab === 'settings' ? <SongSettings />
+        {v.tab === 'lyrics' ? <Lyrics /> : v.tab === 'settings' ? <SongSettings /> : v.tab === 'tools' ? <Tools />
           : v.panel ? <SlidePanel under={<Tracks />}>{v.panel === 'voice' ? <VoicePanel /> : v.panel === 'effects' ? <EffectsPanel /> : v.panel === 'pitch' ? <PitchPanel /> : <TakesPanel />}</SlidePanel>
           : <><Tracks />{v.mixer && <SlideMixer><Mixer /></SlideMixer>}</>}
       </View>

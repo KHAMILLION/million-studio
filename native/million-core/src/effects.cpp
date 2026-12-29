@@ -24,6 +24,9 @@ const std::vector<ParamInfo> kDelay = {
 const std::vector<ParamInfo> kReverb = {
     {"decaySec", 0.2f, 8, 1.6f}, {"damping", 0, 1, 0.4f}, {"mix", 0, 1, 0.2f}};
 
+const std::vector<ParamInfo> kLimit = {
+    {"gainDb", -24, 24, 0}, {"ceilingDb", -12, 0, -1}, {"releaseMs", 10, 1000, 150}};
+
 struct Params {
   explicit Params(const std::vector<ParamInfo>& i) : info(i) { for (auto& p : info) v.push_back(p.initial); }
   bool set(const std::string& name, float value) {
@@ -34,6 +37,7 @@ struct Params {
       }
     return false;
   }
+  void set(size_t i, float value) noexcept { if (i < info.size() && std::isfinite(value)) v[i] = std::clamp(value, info[i].min, info[i].max); }
   const std::vector<ParamInfo>& info;
   std::vector<float> v;
 };
@@ -75,6 +79,7 @@ class Eq : public Effect {
   void prepare(int rate) override { rate_ = rate; update(); reset(); }
   void reset() override { for (auto& f : f_) f.clear(); }
   bool set(const std::string& n, float v) override { const bool ok = p_.set(n, v); if (ok) update(); return ok; }
+  void set(size_t i, float v) noexcept override { p_.set(i, v); update(); }
   void process(float* s, int frames) noexcept override {
     for (int i = 0; i < frames * 2; ++i) {
       float x = s[i];
@@ -101,6 +106,7 @@ class Compressor : public Effect {
   void prepare(int rate) override { rate_ = float(rate); update(); reset(); }
   void reset() override { gainDb_ = 0; }
   bool set(const std::string& n, float v) override { const bool ok = p_.set(n, v); if (ok) update(); return ok; }
+  void set(size_t i, float v) noexcept override { p_.set(i, v); update(); }
   void process(float* s, int frames) noexcept override {
     const float T = p_.v[0], slope = 1.0f / p_.v[1] - 1.0f, knee = 6.0f, makeup = p_.v[4];
     for (int i = 0; i < frames; ++i) {
@@ -133,6 +139,7 @@ class Delay : public Effect {
   }
   void reset() override { std::fill(line_.begin(), line_.end(), 0.0f); at_ = 0; lp_[0] = lp_[1] = 0; }
   bool set(const std::string& n, float v) override { const bool ok = p_.set(n, v); if (ok) update(); return ok; }
+  void set(size_t i, float v) noexcept override { p_.set(i, v); update(); }
   float tailSeconds() const override {
     const float fb = p_.v[1], t = p_.v[0] * 0.001f;
     return p_.v[2] <= 0 ? 0 : std::min(8.0f, fb < 0.01f ? t : t * (1 + std::log(0.001f) / std::log(fb)));
@@ -174,6 +181,7 @@ class Reverb : public Effect {
     at_.fill(0); lp_.fill(0);
   }
   bool set(const std::string& n, float v) override { const bool ok = p_.set(n, v); if (ok) update(); return ok; }
+  void set(size_t i, float v) noexcept override { p_.set(i, v); update(); }
   float tailSeconds() const override { return p_.v[2] > 0 ? p_.v[0] : 0; }
   void process(float* s, int frames) noexcept override {
     const float damp = 0.7f * p_.v[1], wet = p_.v[2] * 0.5f;
@@ -207,6 +215,41 @@ class Reverb : public Effect {
   std::array<int, 8> at_{};
   std::array<float, 8> lp_{}, g_{};
 };
+
+// Keeps the whole song below a ceiling. It sees a peak 63 samples before it is
+// heard and has turned down by then, evenly, so nothing is ever cut off.
+class Limiter : public Effect {
+ public:
+  void prepare(int rate) override { rate_ = float(rate); update(); reset(); }
+  void reset() override { line_.fill(0); need_.fill(1); way_.fill(1); sum_ = kAhead; env_ = 1; at_ = 0; }
+  bool set(const std::string& n, float v) override { const bool ok = p_.set(n, v); if (ok) update(); return ok; }
+  void set(size_t i, float v) noexcept override { p_.set(i, v); update(); }
+  void process(float* s, int frames) noexcept override {
+    for (int i = 0; i < frames; ++i) {
+      const float l = s[2 * i] * drive_, r = s[2 * i + 1] * drive_, top = std::max(std::fabs(l), std::fabs(r));
+      need_[at_] = top > ceiling_ ? ceiling_ / top : 1.0f;
+      line_[2 * at_] = l; line_[2 * at_ + 1] = r;
+      const float held = *std::min_element(need_.begin(), need_.end());
+      env_ = std::min(held, env_ + release_ * (1 - env_));
+      sum_ += double(env_) - double(way_[at_]); way_[at_] = env_;
+      at_ = (at_ + 1) % kAhead;  // now the oldest one, 63 samples back
+      const float g = float(sum_ / kAhead);
+      s[2 * i] = std::clamp(line_[2 * at_] * g, -ceiling_, ceiling_); s[2 * i + 1] = std::clamp(line_[2 * at_ + 1] * g, -ceiling_, ceiling_);
+    }
+  }
+ private:
+  static constexpr size_t kAhead = 64;
+  void update() {
+    drive_ = std::pow(10.0f, p_.v[0] / 20); ceiling_ = std::pow(10.0f, p_.v[1] / 20);
+    release_ = 1 - std::exp(-1.0f / (rate_ * p_.v[2] * 0.001f));
+  }
+  Params p_{kLimit};
+  float rate_ = 48000, drive_ = 1, ceiling_ = 1, release_ = 0, env_ = 1;
+  std::array<float, kAhead * 2> line_{};
+  std::array<float, kAhead> need_{}, way_{};
+  double sum_ = kAhead;
+  size_t at_ = 0;
+};
 }  // namespace
 
 std::unique_ptr<Effect> makeEffect(const std::string& t) {
@@ -214,6 +257,7 @@ std::unique_ptr<Effect> makeEffect(const std::string& t) {
   if (t == "million.compressor") return std::make_unique<Compressor>();
   if (t == "million.delay") return std::make_unique<Delay>();
   if (t == "million.reverb") return std::make_unique<Reverb>();
+  if (t == "million.limiter") return std::make_unique<Limiter>();
   return nullptr;
 }
 
@@ -222,6 +266,7 @@ std::vector<ParamInfo> effectParams(const std::string& t) {
   if (t == "million.compressor") return kComp;
   if (t == "million.delay") return kDelay;
   if (t == "million.reverb") return kReverb;
+  if (t == "million.limiter") return kLimit;
   return {};
 }
 

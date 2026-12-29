@@ -8,6 +8,7 @@ import { addImport, addTake, regions, setVocalEffect, treatRegion, UNTREATED, so
 import { engine, LEVELS, suggestedLevel, type Level, type Status } from './engine';
 import { createProject, toEngineSong, type Project } from './format';
 import { player } from './player';
+import { masterChain, setFinish } from './master';
 import { changeTune, NOTES, notesOf, readNotes, setKey, sungUri, tuneText } from './tune';
 import { assetUri, findNotes, beginTake, coverUri, deleteFile, deleteProject, setCover, exportFile, newAudioFile, openProject, saveProject } from './storage';
 
@@ -266,6 +267,21 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     return { pass: heardKey.clarity > 0 && [0, 2, 4, 7, 9].every((n) => fits.includes(n)) && major === '60 62 64 67 69 67 64 60' && minor === '60 62 63 67 68 67 63 60' && again.map(Math.round).join(' ') === minor && off < 12 && s.missedFrames === 0, detail: `${seconds.toFixed(0)} seconds of voice listened to in ${listened.toFixed(1)}, tuned in ${made.toFixed(1)}. It hears ${NOTES[heardKey.root]} ${heardKey.minor ? 'minor' : 'major'}. In C major ${major}, in C minor ${minor}, at most ${off.toFixed(0)} cents off, ${s.missedFrames} missed frames` };
   });
 
+  await check('Master the song, and hear a turned knob while it plays', async () => {
+    const plain = toEngineSong({ ...project, tracks: project.tracks.slice(0, 1) }, assetUri(project)).song, begin = Date.now(), before = await engine.measureMix(plain), took = (Date.now() - begin) / 1000;
+    const loud = toEngineSong(setFinish({ ...project, tracks: project.tracks.slice(0, 1) }, { lufs: before.lufs, amount: 0.7, color: 'warm', mix: 'test' }), assetUri(project)).song, out = newAudioFile(project);
+    await engine.exportWav(loud, out.uri, 24);
+    const after = await engine.loudness(out.uri);
+    deleteFile(out.uri);
+    await engine.stop(); await engine.setSong(loud); await engine.play(0); await wait(600);
+    const turned = masterChain({ on: true, color: 'bright', amount: 0.2, lufs: before.lufs, mix: '' }).map((e, i) => engine.setEffectParams(-1, i, e.params)); await wait(900);
+    const s = engine.status();
+    await engine.stop();
+    // The tuner opens the microphone and gives it back. What it hears here does not matter.
+    await engine.listenStart(); await wait(500); const ear = engine.listen(), open = engine.status().state; await engine.stop();
+    return { pass: Math.abs(after.lufs - -11.7) < 2 && after.peakDb <= -0.99 && turned.every(Boolean) && s.missedFrames === 0 && open === 'measuring' && ear.level >= 0 && engine.status().state === 'stopped', detail: `The mix has ${before.lufs.toFixed(1)} LUFS, found in ${took.toFixed(1)} seconds. Mastered ${after.lufs.toFixed(1)} LUFS with peaks at ${after.peakDb.toFixed(1)} dB, ${s.missedFrames} missed frames, load ${percent(s.load95)}` };
+  });
+
   await check('Make a cover and put it inside an MP3', async () => {
     const [picture] = await BundledFile.loadAsync(require('../assets/icon-foreground.png')), at = picture.localUri ?? picture.uri;
     // In a finished app, bundled pictures are Android resources and have only a name.
@@ -290,7 +306,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   deleteProject(project.id);
   return {
-    app: '0.7.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: '0.8.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }

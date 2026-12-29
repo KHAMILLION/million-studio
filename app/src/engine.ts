@@ -37,8 +37,8 @@ export interface DeviceInfo {
 
 export type Level = 'basic' | 'standard' | 'fast';
 export const LEVELS: Record<Level, { tracks: number; bursts: number; prefetchMs: number; bits: number; about: string }> = {
-  basic: { tracks: 8, bursts: 6, prefetchMs: 2000, bits: 16, about: 'Largest buffer. For phones with 2 to 3 GB of memory' },
-  standard: { tracks: 8, bursts: 3, prefetchMs: 1000, bits: 24, about: 'Medium buffer. Right for most phones' },
+  basic: { tracks: 8, bursts: 6, prefetchMs: 2000, bits: 16, about: 'Largest buffer and 8 tracks. For phones with 2 to 3 GB of memory' },
+  standard: { tracks: 16, bursts: 3, prefetchMs: 1000, bits: 24, about: 'Medium buffer and 16 tracks. Right for most phones' },
   fast: { tracks: 16, bursts: 2, prefetchMs: 500, bits: 24, about: 'Smallest buffer and 16 tracks. For strong phones' },
 };
 export function suggestedLevel(d: DeviceInfo): Level {
@@ -67,6 +67,14 @@ export const engine = {
   // A take can be partly damaged and still worth keeping, so no exception here.
   stop: async (): Promise<Take> => JSON.parse(await native.stop()),
   setEffectEnabled: (track: number, effect: number, on: boolean): boolean => native.setEffectEnabled(track, effect, on),
+  /** A turned knob, heard at once while playing. Track -1 is the whole song. */
+  setEffectParams: (track: number, effect: number, params: Record<string, number>): boolean => native.setEffectParams(track, effect, Object.entries(params).map(([k, v]) => `${k}=${v.toFixed(5)};`).join('')),
+  /** The tuner: opens the microphone until stop() or play(). */
+  listenStart: () => read<Reply>(native.listenStart()),
+  /** The note right now, 0 is none. */
+  listen: (): { hz: number; level: number } => JSON.parse(native.listen()),
+  /** How loud the mix is without mastering. */
+  measureMix: (s: EngineSong) => read<Loudness>(native.measureMix(JSON.stringify(s))),
   setTrackGain: (track: number, gain: number): boolean => native.setTrackGain(track, gain),
   setTrackMute: (track: number, on: boolean): boolean => native.setTrackMute(track, on),
   setTrackPan: (track: number, pan: number): boolean => native.setTrackPan(track, pan),

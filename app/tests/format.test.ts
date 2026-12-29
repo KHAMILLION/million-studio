@@ -44,7 +44,7 @@ test('a version 0.1 draft project is upgraded', () => {
     tracks: [{ id: 't1', type: 'audio', name: 'Lead vocal', volumeDb: -3, pan: 0, clips: [{ asset: 'a1', startTick: 3840, sourceStartSample: 12000, lengthSamples: 480000, fadeInMs: 10 }], effects: [{ type: 'million.compressor', version: 1, params: { thresholdDb: -18, ratio: 3 } }] }],
   }));
   const c = project.tracks[0].clips[0] as AudioClip;
-  assert.equal(project.formatVersion, '0.7.0'); assert.equal(c.startFrame, 120000); assert.equal(c.sourceStartFrame, 12000); assert.equal(c.fadeInFrames, 480); assert.equal(project.tracks[0].gainDb, -3);
+  assert.equal(project.formatVersion, '0.8.0'); assert.equal(c.startFrame, 120000); assert.equal(c.sourceStartFrame, 12000); assert.equal(c.fadeInFrames, 480); assert.equal(project.tracks[0].gainDb, -3);
 });
 test('damaged, foreign and too-new files are refused with a clear message', () => {
   const change = (f: (p: any) => void) => { const p = JSON.parse(serialiseProject(full())); f(p); return JSON.stringify(p); };

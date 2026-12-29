@@ -1,4 +1,4 @@
-# Million Studio project format, version 0.7.0
+# Million Studio project format, version 0.8.0
 
 This document may be used by anyone, for any program, under CC BY 4.0. The reference implementation is `app/src/format.ts`.
 
@@ -34,9 +34,17 @@ A project is a folder. For sharing it will be packed as a zip file ending in `.m
 
 ### Track
 
-`{ id, type, role, name, gainDb, pan, mute, solo, instrument?, tune?, effects, effectsOff?, automation, clips, takeGroups }`
+`{ id, type, role, name, gainDb, pan, mute, solo, instrument?, tune?, effects, effectsOff?, preset?, automation, clips, takeGroups }`
 
 `type` is `audio` or `midi`. `role` is `voice`, `beat` or `other`, and decides what belongs in an instrumental or an acapella. `pan` runs from -1 (left) to 1 (right).
+
+### Mastering (`master.finish`)
+
+May be left out. `{ on, color, amount, lufs, mix }`. `color` is `clean`, `warm`, `bright` or `punch`; an unknown one plays as `clean`. `amount` runs from 0 to 1, from gentle to as loud as it goes. `lufs` is how loud the mix was without mastering, and `mix` a sign of that mix, so an app knows when to measure again.
+
+### Effect preset (`preset`)
+
+May be left out. `{ id, amount }`: the name of the preset the effects of this track come from, and how much of it, 0 to 1. The effects themselves always stand in `effects` as they are heard. Changing one by hand takes `preset` away.
 
 ### Pitch correction (`tune`)
 
@@ -104,3 +112,4 @@ Sound is placed in frames and notes in ticks. A vocal must stay exactly where it
 | 0.5.0 | `effectsOff` on a track: all its effects rest, while each keeps its own switch and settings |
 | 0.6.0 | `key` of the song, and `tune` on a track: pitch correction |
 | 0.7.0 | `style` and `level` in `tune`, in place of `speed`. Older settings go to the nearest style |
+| 0.8.0 | `finish` in `master`: mastering. `preset` on a track: where its effects come from and how much of them |

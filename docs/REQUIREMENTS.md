@@ -54,6 +54,12 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 47 | Without a beat, the first recording gives the song its key, quietly. After everything was deleted, the next recording or beat does it again. When it differs, the singer is asked: keep the key or use the new one | `newKey` and `offerKey` in `app/src/studio.ts`, the gesture checks |
 | 48 | With snap on, the song still rests anywhere inside a bar. Only right beside a line it goes onto the line | `app/src/scroll.ts` and its tests |
 | 49 | Volume sliders reach 0.1 dB. A slow finger moves them finely, and nothing holds on at 0 dB | `gentle` in `app/src/scroll.ts`, the gesture checks |
+| 50 | Move a song over from BandLab: pick all its tracks at once, and they stand lined up with names, tempo and key | `importStems` in `app/src/studio.ts`, `stemNames` and `addStems` in `edit.ts` |
+| 51 | Effects stay simple: a preset and one Blend slider as in BandLab, everything else behind Advanced. Heard while the finger moves | `EffectsPanel` in `screens/Panels.tsx`, `Engine::setEffectParams` |
+| 52 | A fourth tab, Tools, for the whole song only: mastering, moving a song over, stems, tuner. What belongs to one voice or clip stays beside it | `screens/Tools.tsx` |
+| 53 | Mastering with one knob and a few colours that really differ | `app/src/master.ts`, `app/tests/master.txt`, engine test "every colour and amount" |
+| 54 | Singers with a ready beat come first. Drums and instruments come later, under the + button, with sounds of our own | Order of work, 29 December 2026 |
+| 55 | Private, for the owner and friends, until it is fully ready | Release plan |
 
 Also standing: the first release works offline and has no accounts; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 

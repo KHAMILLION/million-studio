@@ -6,7 +6,7 @@ import { createContext, useContext } from 'react';
 
 export type Screen =
   | { name: 'create' } | { name: 'songs' } | { name: 'settings' } | { name: 'song'; id: string } | { name: 'newTrack' } | { name: 'studio' }
-  | { name: 'export' } | { name: 'phoneTest' } | { name: 'licences' } | { name: 'guide'; kind: string };
+  | { name: 'export'; parts?: string[] } | { name: 'phoneTest' } | { name: 'licences' } | { name: 'guide'; kind: string };
 export interface Nav { go: (s: Screen) => void; back: () => void; /** Replaces everything under the new screen. */ start: (...s: Screen[]) => void }
 export const NavContext = createContext<Nav>({ go: () => {}, back: () => {}, start: () => {} });
 export const useNav = (): Nav => useContext(NavContext);

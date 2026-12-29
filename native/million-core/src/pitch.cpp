@@ -59,6 +59,38 @@ float apart(const float* a, const float* b, int n) {  // `n` is a multiple of fo
 }
 }  // namespace
 
+Heard hearPitch(const float* mono, int frames) {
+  Heard r;
+  const std::vector<float> x(mono, mono + frames), low = lowered(x);
+  constexpr int kLook = 420;  // 35 ms, calmer than for a recording
+  if (int(low.size()) < kLook + 2 * kLong) return r;
+  double e = 0; for (float v : x) e += double(v) * v;
+  r.level = float(std::sqrt(e / double(frames)));
+  if (r.level < 1e-3f) return r;
+  std::vector<float> n(size_t(kLong + 2), 1.0f);
+  double sum = 0;
+  const int c = int(low.size()) / 2;
+  for (int lag = 1; lag <= kLong + 1; ++lag) {
+    const float* a = &low[size_t(c - (kLook + lag) / 2)];
+    const float s = apart(a, a + lag, kLook);
+    sum += s; n[size_t(lag)] = sum > 0 ? float(s * lag / sum) : 1.0f;
+  }
+  // The first deep place is the note, a later one its octave below.
+  float deepest = 1; for (int lag = kShort; lag <= kLong; ++lag) deepest = std::min(deepest, n[size_t(lag)]);
+  if (deepest > 0.3f) return r;
+  int best = 0;
+  for (int lag = kShort; lag <= kLong && !best; ++lag) if (n[size_t(lag)] < deepest + 0.08f && n[size_t(lag)] <= n[size_t(lag - 1)] && n[size_t(lag)] < n[size_t(lag + 1)]) best = lag;
+  if (!best) return r;
+  // Exactly, at the full rate.
+  const int w = std::min(1900, frames - best * kDown - 12), lo = best * kDown - 6, hi = best * kDown + 6;
+  float score[13] = {}; int top = 0;
+  for (int lag = lo; lag <= hi; ++lag) { const int a = (frames - w - lag) / 2; score[lag - lo] = alike(&x[size_t(a)], &x[size_t(a + lag)], w); if (score[lag - lo] > score[top]) top = lag - lo; }
+  float place = float(lo + top);
+  if (top > 0 && top < 12) { const float l = score[top - 1], m = score[top], q = score[top + 1], bend = l - 2 * m + q; if (bend < -1e-12f) place += std::clamp(0.5f * (l - q) / bend, -0.5f, 0.5f); }
+  r.hz = 48000 / place;
+  return r;
+}
+
 bool analysePitch(const std::string& path, PitchTrack& out, std::string& error, const std::function<bool(float)>& progress) {
   out = {};
   WavReader wav;

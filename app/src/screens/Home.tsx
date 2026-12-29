@@ -53,6 +53,7 @@ export function Create() {
             <Tap label="Import file" onPress={() => start(() => studio().importFile())} style={s.half}><Icon name="note" size={23} /><Txt style={u.rowTitle}>Import file</Txt></Tap>
             <Tap label="Record audio" onPress={() => start(() => studio().set({ panel: 'voice' }))} style={s.half}><Icon name="mic" size={23} /><Txt style={u.rowTitle}>Record audio</Txt></Tap>
           </View>
+          <Tap label="Move from BandLab" onPress={() => start(() => studio().importStems())} style={s.move}><Icon name="down" size={19} /><Txt style={u.rowTitle}>Move from BandLab</Txt></Tap>
         </View>
         {songs && songs.length > 0 && <View><View style={s.pad}><Heading>Recent songs</Heading></View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recent}>
@@ -236,6 +237,7 @@ const s = StyleSheet.create({
   page: { paddingTop: 16, paddingBottom: 30 }, pad: { paddingHorizontal: 20, marginTop: 24 }, title: { fontSize: 30, fontWeight: '800', letterSpacing: -0.6, paddingHorizontal: 20 },
   start: { margin: 16, padding: 14, gap: 10, borderRadius: 28, backgroundColor: '#0D0F0D' }, big: { height: 92, borderRadius: 20, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center', gap: 6 }, bigText: { color: C.ink, fontSize: 16, fontWeight: '700' },
   half: { flex: 1, height: 88, borderRadius: 20, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  move: { height: 52, borderRadius: 20, backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   recent: { paddingHorizontal: 20, gap: 22 }, recentItem: { flexDirection: 'row', alignItems: 'center', gap: 12 }, tools: { flexDirection: 'row', marginHorizontal: -8 }, tool: { flex: 1, alignItems: 'center', gap: 8 }, toolIcon: { width: 60, height: 60, borderRadius: 30, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }, toolText: { fontSize: 13, fontWeight: '500' },
   learn: { minHeight: 62, borderRadius: 20, backgroundColor: C.card, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, minHeight: 50 }, switch: { flexDirection: 'row', gap: 26, paddingHorizontal: 20, marginTop: 8 }, switchItem: { height: 42, justifyContent: 'center', borderBottomWidth: 2, borderColor: 'transparent' }, switchOn: { borderColor: C.white },

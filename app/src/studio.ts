@@ -8,9 +8,10 @@ import { AppState, PermissionsAndroid } from 'react-native';
 
 import { ask, tell } from './ask';
 import * as E from './edit';
-import { engine, suggestedLevel, type DeviceInfo, type Level } from './engine';
+import { engine, LEVELS, suggestedLevel, type DeviceInfo, type Level } from './engine';
 import * as T from './tune';
-import { createProject, dbToGain, toEngineSong, type Project, type Asset, type SongKey, type TakeGroup, type Track, type Tune } from './format';
+import { createProject, dbToGain, toEngineSong, type Finish, type Project, type Asset, type SongKey, type TakeGroup, type Track, type Tune } from './format';
+import { masterChain, mixSign, setFinish } from './master';
 import { player } from './player';
 import { glideCurve, HARD, landing, magnet, restingLine, type Glide } from './scroll';
 import * as S from './storage';
@@ -19,7 +20,8 @@ import * as S from './storage';
 // is here and call these functions. Sound is made only by the C++ engine: this
 // file sends it commands and asks, about twelve times a second, where it is.
 
-export type Tab = 'tracks' | 'lyrics' | 'settings';
+export type Tab = 'tracks' | 'lyrics' | 'tools' | 'settings';
+export type Page = '' | 'master' | 'tuner'; // what is open in the tools
 export type Panel = '' | 'voice' | 'effects' | 'pitch' | 'takes';
 export type Mode = 'stopped' | 'playing' | 'recording';
 /** What can be turned on one clip. While one is open, its sliders stand where the record button was. */
@@ -41,6 +43,7 @@ export interface View {
   tool: Tool | null;
   version: string; // an earlier version is open and still unchanged
   tab: Tab;
+  page: Page;
   panel: Panel;
   mixer: boolean;
   trackId: string;
@@ -62,7 +65,7 @@ const LONG_ENOUGH = 200; // MB that must be free before recording
 export class Studio {
   readonly phone: DeviceInfo = engine.deviceInfo();
   view: View = {
-    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', message: '', good: false, copied: null, spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', panel: '', mixer: false, trackId: '', regionId: '', snap: true, zoom: 48,
+    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', message: '', good: false, copied: null, spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', mixer: false, trackId: '', regionId: '', snap: true, zoom: 48,
     click: false, canUndo: false, canRedo: false, lastTake: '', settings: {},
   };
   clock: Clock = { position: 0, output: 0, input: 0, mode: 'stopped', at: 0, glide: null, hand: false };
@@ -92,6 +95,7 @@ export class Studio {
   onTick = (f: (c: Clock) => void) => { this.ticks.add(f); f(this.clock); return () => { this.ticks.delete(f); }; };
   set(change: Partial<View>): void {
     // A tapped empty place is forgotten as soon as anything else is chosen.
+    if ('tab' in change && !('page' in change)) change = { ...change, page: '' };
     this.view = { ...this.view, ...('regionId' in change || 'panel' in change || 'mixer' in change ? { spot: false } : {}), ...change };
     this.watchers.forEach((f) => f());
     if (this.open && ('tab' in change || 'panel' in change || 'trackId' in change || 'zoom' in change)) this.noteSession();
@@ -282,6 +286,75 @@ export class Studio {
     if (chosen) t.effects.forEach((e, i) => engine.setEffectEnabled(this.index(id), i, on && e.enabled));
     this.edit(E.switchEffects(p, id, on), on ? 'Effects on' : 'Effects off', { sound: !chosen });
   };
+  /** Gives the playing song other settings for the same effects. False when it has other ones and must be loaded again. */
+  private turnFx(p: Project, id: string): boolean {
+    const i = this.index(id), t = p.tracks.find((x) => x.id === id), playing = this.fxTypes.get(id);
+    if (!t || i < 0 || playing !== t.effects.map((e) => e.type).join()) return false;
+    t.effects.forEach((e, k) => { engine.setEffectParams(i, k, e.params); engine.setEffectEnabled(i, k, e.enabled && !t.effectsOff); });
+    return true;
+  }
+  private fxTypes = new Map<string, string>(); // what the engine has on each track
+  /** Changes the effects of the chosen track. `live` while the finger moves: heard, but not saved yet. */
+  fx = (next: Project, what: string, live = false): void => {
+    const heard = this.view.mode === 'stopped' || this.turnFx(next, this.view.trackId);
+    if (!live) this.edit(next, what, { sound: !heard });
+  };
+
+  // ---- Mastering ----
+  private turnMaster(p: Project): void {
+    if (this.view.mode === 'stopped') return;
+    masterChain(p.master.finish).forEach((e, i) => { engine.setEffectParams(-1, i, e.params); engine.setEffectEnabled(-1, i, e.enabled); });
+  }
+  /** Turns the knob or takes another colour. The first time, the mix is listened to. */
+  mastering = (change: Partial<Finish>, live = false): void => {
+    const next = setFinish(this.view.project, change);
+    this.turnMaster(next);
+    if (live) return;
+    this.edit(next, change.on === false ? 'Mastering off' : 'Mastered the song', { sound: false });
+    if (next.master.finish!.on) void this.matchMaster();
+  };
+  private matching: Promise<Project> | null = null;
+  /** Mastering has to know how loud the mix is. When the mix was changed since, it is listened to again. */
+  matchMaster = (): Promise<Project> => { this.matching ??= this.match().finally(() => { this.matching = null; }); return this.matching; };
+  private async match(): Promise<Project> {
+    const p = this.view.project, f = p.master.finish;
+    if (!f?.on || !E.songLength(p)) return p;
+    // A track that is heard alone for a moment does not make it another mix.
+    const song = this.plain({ ...p, tracks: p.tracks.map((t) => ({ ...t, solo: false })) }), mix = mixSign(song);
+    if (mix === f.mix) return p;
+    this.set({ busy: 'Listening to your mix' });
+    try {
+      await S.findNotes(p);
+      const { lufs } = await engine.measureMix(song), now = this.view.project;
+      if (now.id !== p.id || !now.master.finish) return now;
+      const next = setFinish(now, { on: now.master.finish.on, lufs, mix });
+      this.turnMaster(next);
+      this.edit(next, '', { sound: false, undo: false });
+      return next;
+    } finally { this.set({ busy: '' }); }
+  }
+  private plain = (p: Project) => toEngineSong(p, S.assetUri(p)).song;
+
+  // ---- The tuner ----
+  private ears = false;
+  /** Listens to the microphone, or lets go of it. */
+  tuner = async (on: boolean): Promise<void> => {
+    if (!on) { if (this.ears) { this.ears = false; await engine.stop(); } return; }
+    if (this.view.mode !== 'stopped') await this.stop();
+    await this.run('', async () => {
+      if ((await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) !== PermissionsAndroid.RESULTS.GRANTED) throw new Error('The tuner needs the microphone. Please allow it in Android settings.');
+      if (this.view.page !== 'tuner') return;
+      await player().close();
+      const chosen = this.view.settings.input, input = chosen && engine.inputs().find((x) => x.kind === chosen);
+      engine.setInputDevice(input ? input.id : 0);
+      await engine.listenStart();
+      this.ears = true;
+      // Gone again before it was open.
+      if ((this.view.page as Page) !== 'tuner') await this.tuner(false);
+    });
+  };
+  hear = (): { hz: number; level: number } => (this.ears ? engine.listen() : { hz: 0, level: 0 });
+
   /** Points the level meter at a track, or at the whole song with ''. */
   meter = (metered: string): void => { this.set({ metered }); this.applyMeter(); };
   private measured = -2;
@@ -423,7 +496,7 @@ export class Studio {
   };
   /** Each harmony becomes a track of its own. */
   splitVoices = (): void => {
-    const { project, count } = T.splitVoices(this.view.project, this.view.trackId), most = this.level() === 'fast' ? 16 : 8;
+    const { project, count } = T.splitVoices(this.view.project, this.view.trackId), most = LEVELS[this.level()].tracks;
     if (!count) return;
     if (project.tracks.length > most) { this.say(`There is room for ${most} tracks`); return; }
     this.edit(project, 'Split the harmonies');
@@ -431,9 +504,9 @@ export class Studio {
 
   addVoice = (): string => { const t = E.voiceTrack(this.view.project); if (this.full()) return ''; this.edit(E.addTrack(this.view.project, t), 'Added a track'); this.set({ trackId: t.id, regionId: '' }); return t.id; };
   private full(): boolean {
-    const most = this.level() === 'fast' ? 16 : 8;
+    const most = LEVELS[this.level()].tracks;
     if (this.view.project.tracks.length < most) return false;
-    this.say(`This phone is set to ${most} tracks. Settings, Audio performance, Low latency allows 16.`);
+    this.say(`This phone is set to ${most} tracks. Settings, Audio performance, Balanced allows 16.`);
     return true;
   }
   importFile = async (role: Track['role'] = 'beat'): Promise<void> => {
@@ -468,6 +541,43 @@ export class Studio {
     });
   };
 
+  /** All tracks of a song from another app at once. They were made together, so they stay lined up. */
+  importStems = async (): Promise<void> => {
+    if (this.view.mode !== 'stopped') await this.stop();
+    if (this.full()) return;
+    await Promise.all([this.save(), this.writeSession()]);
+    const picked = await DocumentPicker.getDocumentAsync({ type: ['audio/*', 'video/*'], multiple: true, copyToCacheDirectory: false });
+    if (picked.canceled || !picked.assets.length) return;
+    await this.run('Importing', async () => {
+      const p = this.view.project, room = LEVELS[this.level()].tracks - p.tracks.length, files = [...picked.assets].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).slice(0, room), names = E.stemNames(files.map((f) => f.name)), first = !p.tracks.some((t) => t.clips.length);
+      const stems: { asset: Asset; name: string; role: Track['role']; bpm: number; clarity: number }[] = [], lost: string[] = [];
+      for (let i = 0; i < files.length; i++) {
+        this.set({ busy: files.length > 1 ? `Importing ${i + 1} of ${files.length}` : 'Importing' });
+        const target = S.newAudioFile(p);
+        try {
+          const r = await engine.importAudio(files[i].uri, target.uri), beat = await engine.tempo(target.uri).catch(() => null), hint = E.roleInName(names[i]);
+          stems.push({ asset: { id: target.id, file: target.file, kind: 'import', name: files[i].name, channels: r.channels, frames: r.frames, sampleRate: 48000 }, name: names[i], role: hint ?? (beat?.bpm ? 'beat' : 'voice'), bpm: E.tempoInName(files[i].name) ?? beat?.bpm ?? 0, clarity: beat?.clarity ?? 0 });
+        } catch { lost.push(names[i]); S.deleteFile(target.uri); }
+      }
+      if (!stems.length) throw new Error('None of these files could be read');
+      let next = E.addStems(p, stems);
+      const beats = stems.filter((x) => x.role === 'beat'), clear = [...beats].sort((a, b) => b.clarity - a.clarity).find((x) => x.bpm);
+      if (first && clear) next = E.setTempo(next, clear.bpm);
+      if (!next.key) {
+        this.set({ busy: 'Finding the key' });
+        // Drums have no key. The longest answer that says something counts.
+        const drums = (x: { name: string }) => Number(/drum|kick|snare|hat|clap|perc/i.test(x.name));
+        for (const x of [...[...beats].sort((a, b) => drums(a) - drums(b)), ...stems.filter((k) => k.role === 'voice')]) { const key = await this.keyOf(next, x.asset, x.role === 'voice').catch(() => null); if (key) { next = T.setKey(next, key); break; } }
+      }
+      this.edit(next, stems.length > 1 ? 'Brought in tracks' : 'Brought in a track');
+      this.set({ tab: 'tracks', panel: '', mixer: false, trackId: next.tracks[p.tracks.length].id });
+      const facts = [`${stems.length} ${stems.length === 1 ? 'track' : 'tracks'}`, first && clear ? `${clear.bpm} BPM` : '', next.key && !p.key ? T.keyName(next.key) : ''].filter(Boolean).join(', ');
+      if (lost.length) this.say(`${facts}. Not readable: ${lost.join(', ')}`);
+      else if (picked.assets.length > files.length) this.say(`${facts}. There was no room for ${picked.assets.length - files.length} more`);
+      else this.say(facts, null, true);
+    });
+  };
+
   // ---- Sound ----
   private song(p: Project, recordOn = '') {
     const { song, skipped } = toEngineSong(p, S.assetUri(p));
@@ -482,11 +592,14 @@ export class Studio {
   toggleClick = (): void => { this.set({ click: !this.view.click }); this.applyClick(); };
 
   private async load(recordOn = ''): Promise<void> {
+    if (this.ears) await this.tuner(false);
+    if (this.view.page === 'tuner') this.set({ page: '' });
     await player().close();
     await this.listen(this.view.project);
     await engine.setLevel(this.level());
     await engine.setSong(this.song(this.view.project, recordOn));
     this.known = new Set(this.view.project.tracks.filter((t) => t.tune).map((t) => t.id));
+    this.fxTypes = new Map(this.view.project.tracks.map((t) => [t.id, t.effects.map((e) => e.type).join()]));
     this.applyMeter();
   }
   private reloading = false;

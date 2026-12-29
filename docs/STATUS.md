@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 29 December 2026, version 0.7.0.
+Last updated: 29 December 2026, version 0.8.0.
 
 A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
 
@@ -49,6 +49,10 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Finding the key from a voice alone | 24 made melodies out of tune by up to 30 cents: the found key holds every note of all 24. 24 made pieces of speech: none was taken for singing. **Not tried on real songs yet** |
 | Metronome and count-in, made inside the engine | Ticks exact to the sample. Never in an export |
 | EQ, compressor, delay, reverb | Measured with test signals |
+| Turning an effect while the song plays, on a track or the whole song | Heard within a tenth of a second, no click |
+| Limiter and mastering | Peaks never pass -1 dB. Every colour lands within 1.2 dB of its loudness up to streaming level; louder settings give 1 to 2 dB less than asked, on one made song. The four colours differ by more than 1.2 dB somewhere in the sound. Rests while a take is recorded. Adds 1.3 ms to the whole song when it is on |
+| Moving a song over: names, order, roles, all lined up | Tests with made file names. **Not tried with real files from BandLab yet** |
+| Tuner | Made voices within 5 cents, nothing for noise. Needs a real phone to prove |
 | Volume, pan, mute, solo | Engine tests |
 | WAV export | Identical to playback, sample for sample |
 | MP3 export with LAME | Read back with no shift, match above 0.999 |
@@ -56,7 +60,7 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Loudness and peak measurement | Matches the reference values of ITU-R BS.1770 |
 | MP3 and WAV import | Five real kinds of MP3 match the original sound |
 | Takes in groups, picking takes by part, split, trim, copy, move, fades | Editing tests, and 10,000 random edits that always leave a song that can be saved |
-| Project format 0.6, with an upgrade from 0.5, 0.4, 0.3, 0.2 and 0.1 | Format tests |
+| Project format 0.8, with an upgrade from 0.7, 0.6, 0.5, 0.4, 0.3, 0.2 and 0.1 | Format tests |
 | Export progress across all files and steps, and cancelling | Engine tests, and the computer preview |
 | Last session, deleted songs, earlier versions | Storage tests |
 | The screens and gestures | A computer preview with a pretend engine: hold and drag, snap, trim, mixer order, undo, and being killed during a recording and while writing |
@@ -69,7 +73,7 @@ See the newest release for the result of its own run. A release is only made whe
 
 | Feature | What is missing |
 | --- | --- |
-| Everything new in 0.5.0 to 0.7.0 on a real phone | Not measured |
+| Everything new in 0.5.0 to 0.8.0 on a real phone | Not measured |
 | Clip changes, covers and tempo finding from 0.3.0 and 0.4.0 on a real phone | Not measured. The engine test covers them |
 | The song player | Pauses when the app goes to the background. Playing on needs a notification with controls, which is planned |
 | Cover in M4A files | Not there. MP3 has it |
