@@ -130,6 +130,14 @@ TunePlan::TunePlan(std::shared_ptr<const PitchTrack> pitch, const TuneSettings& 
     }
     int m = int(std::min_element(cost.begin(), cost.end()) - cost.begin());
     for (size_t k = e; k-- > h;) { goal[k] = float(first + m); m = back[(k - h) * size_t(kNotes) + size_t(m)]; }
+    // A slide touches notes on its way. Less than 70 ms of one belongs to the
+    // note it leads to, or at the end of a phrase to the one before.
+    for (size_t a = h; a < e;) {
+      size_t b = a; while (b < e && goal[b] == goal[a]) ++b;
+      if (b - a < 14 && b < e) std::fill(goal.begin() + long(a), goal.begin() + long(b), goal[b]);
+      else if (b - a < 14 && a > h) std::fill(goal.begin() + long(a), goal.begin() + long(b), goal[a - 1]);
+      a = b;
+    }
     h = e;
   }
 
