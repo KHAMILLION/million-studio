@@ -89,9 +89,9 @@ export function VoicePanel() {
     <View style={u.grow}>
       <PanelTop title={track?.name ?? 'Voice'} right={recording ? null : <MicChoice />} />
       <View style={s.words}>
-        {last && !recording ? <><Txt style={s.saved}>{last.takes > 1 ? `Take ${last.takes} is saved` : 'Your take is saved'}</Txt><Txt style={s.savedNote}>{last.takes > 1 ? 'It is the one you hear now. The takes before it are kept and muted.' : 'Press play to listen. Record again to add another take of this part.'}</Txt></>
+        {last && !recording ? <Txt style={s.saved}>{last.takes > 1 ? `Take ${last.takes} saved` : 'Take saved'}</Txt>
           : words.length ? <ScrollView showsVerticalScrollIndicator={false} nestedScrollEnabled>{words.map((l) => <View key={l.id} style={{ marginBottom: 14 }}><View style={[s.wordKind, { backgroundColor: shade(l.kind).bg }]}><Txt style={{ fontSize: 12, fontWeight: '700', color: shade(l.kind).ink }}>{l.name}</Txt></View><Txt style={s.word}>{l.text.trim()}</Txt></View>)}</ScrollView>
-          : <><Txt style={s.saved}>{recording ? 'Recording' : 'Ready to record'}</Txt><Txt style={s.savedNote}>{recording ? 'Press the button again when you are done.' : 'Move the song to where you want to start, then press the green button. Lyrics you write show here while you sing.'}</Txt></>}
+          : <Txt style={s.saved}>{recording ? 'Recording' : 'Ready to record'}</Txt>}
       </View>
       <View><BigLane height={lane} />{recording && <LiveTake lane={lane} />}{v.counting > 0 && <View pointerEvents="none" style={s.count}><Txt style={s.countText}>{v.counting}</Txt></View>}</View>
       <View style={s.under}>{recording ? <MicLevel /> : last ? <View style={[u.pair, s.pad]}>{last.takes > 1 && <Button label={`See ${last.takes} takes`} style={u.grow} onPress={() => studio().set({ regionId: last.id, panel: 'takes' })} />}<Button label="Record again" style={u.grow} onPress={() => studio().record()} /></View> : null}</View>

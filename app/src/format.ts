@@ -7,7 +7,7 @@
 // nothing about React Native, Android or the audio engine.
 
 export const FORMAT = 'million-studio-project';
-export const FORMAT_VERSION = '0.4.0';
+export const FORMAT_VERSION = '0.5.0';
 export const SAMPLE_RATE = 48000;
 export const TICKS_PER_BEAT = 960;
 
@@ -72,6 +72,7 @@ export interface Track {
   solo: boolean;
   instrument?: { type: string; params: Record<string, number> };
   effects: Effect[];
+  effectsOff?: boolean; // all of them resting at once, each keeping its own switch
   automation: AutomationLane[];
   clips: (AudioClip | MidiClip)[];
   takeGroups: TakeGroup[];
@@ -189,6 +190,8 @@ const MIGRATIONS: { from: string; to: string; run: (p: Json) => void }[] = [
   },
   // 0.4 adds covers, the tempo of a sound and how a changed sound was made. All of them may be left out.
   { from: '0.3.0', to: '0.4.0', run() {} },
+  // 0.5 adds one switch for all effects of a track, which may be left out.
+  { from: '0.4.0', to: '0.5.0', run() {} },
 ];
 
 export function tickToFrame(tick: number, tempo: { tick: number; bpm: number }[], ticksPerBeat = TICKS_PER_BEAT, rate = SAMPLE_RATE): number {
@@ -282,6 +285,7 @@ function validate(p: Json): void {
     unique(trackIds, t.id, 'track id');
     if (!['voice', 'beat', 'other'].includes(t.role)) bad('track role');
     if (typeof t.name !== 'string' || typeof t.mute !== 'boolean' || typeof t.solo !== 'boolean') bad('track');
+    if (t.effectsOff !== undefined && typeof t.effectsOff !== 'boolean') bad('track effects switch');
     num(t.gainDb, 'track volume', -200, 24); num(t.pan, 'pan', -1, 1);
     effects(t.effects, 'track'); lanes(t.automation, 'track');
     for (const g of list(t.takeGroups, 'take groups')) {
@@ -308,8 +312,9 @@ function validate(p: Json): void {
 
 // ---- Writing ----
 
-export function serialiseProject(p: Project, now = new Date()): string {
-  const out = { ...p, modifiedAt: now.toISOString() };
+/** `now` null: the song did not change, only its name or cover, so it keeps its place among the others. */
+export function serialiseProject(p: Project, now: Date | null = new Date()): string {
+  const out = now ? { ...p, modifiedAt: now.toISOString() } : p;
   const text = JSON.stringify(out, null, 2) + '\n';
   parseProject(text); // never save something that could not be opened again
   return text;
@@ -351,7 +356,7 @@ export function toEngineSong(p: Project, assetUri: (a: Asset) => string): { song
       })),
       effects: t.effects.map((e) => {
         if (!ENGINE_EFFECTS.has(e.type)) skipped.add(`the effect "${e.type}"`);
-        return { type: e.type, enabled: e.enabled, params: e.params };
+        return { type: e.type, enabled: e.enabled && !t.effectsOff, params: e.params };
       }),
     };
   });

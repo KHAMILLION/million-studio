@@ -30,16 +30,17 @@ export async function setCover(p: Project, picture: string): Promise<Project> {
 }
 export async function changeCover(p: Project, cover?: string): Promise<Project> {
   const next = { ...p, cover }, old = p.cover;
-  await saveProject(next);
+  await saveProject(next, true);
   if (old) { const f = new File(folder(p.id), ...old.split('/')); if (f.exists) f.delete(); }
   return next;
 }
 
 export const assetUri = (p: Project) => (a: Asset) => new File(folder(p.id), ...a.file.split('/')).uri;
 
-export async function saveProject(p: Project): Promise<void> {
+/** `quiet`: the music did not change, so the song does not move up in the list. */
+export async function saveProject(p: Project, quiet = false): Promise<void> {
   ensure(folder(p.id));
-  await engine.writeTextSafely(new File(folder(p.id), 'project.json').uri, serialiseProject(p));
+  await engine.writeTextSafely(new File(folder(p.id), 'project.json').uri, serialiseProject(p, quiet ? null : undefined));
 }
 
 // While a take is being recorded, a small note lies beside the project. If the
@@ -147,7 +148,7 @@ export async function keepVersion(p: Project, note: string): Promise<void> {
   const d = ensure(versions(p.id));
   let when = Date.now(), at = '', file: File;
   do { at = new Date(when++).toISOString(); file = new File(d, `${at.replace(/[:.]/g, '-')}.json`); } while (file.exists);
-  await engine.writeTextSafely(file.uri, JSON.stringify({ at, note, project: JSON.parse(serialiseProject(p)) }));
+  await engine.writeTextSafely(file.uri, JSON.stringify({ at, note, project: JSON.parse(serialiseProject(p, null)) }));
   // Versions the user gave a name are never thrown away.
   for (const v of (await listVersions(p.id)).slice(VERSIONS_KEPT)) if (!v.title) deleteVersion(p.id, v.name);
 }
@@ -181,8 +182,8 @@ export async function tidySounds(p: Project): Promise<Project> {
   const others = await Promise.all((await listVersions(p.id)).map((v) => readVersion(p.id, v.name))), gone = unusedSounds(p, others);
   if (!gone.length) return p;
   const next = { ...p, assets: p.assets.filter((a) => !gone.includes(a)) };
-  await saveProject(next);
-  for (const a of gone) for (const f of [new File(folder(p.id), ...a.file.split('/')), new File(folder(p.id), 'cache', `${a.id}.peaks`)]) if (f.exists) f.delete();
+  await saveProject(next, true);
+  for (const a of gone) for (const f of [new File(folder(p.id), ...a.file.split('/')), new File(folder(p.id), 'cache', `${a.id}.shape`)]) if (f.exists) f.delete();
   return next;
 }
 export async function readVersion(id: string, name: string): Promise<Project> {
@@ -191,16 +192,18 @@ export async function readVersion(id: string, name: string): Promise<Project> {
 
 // ---- The shape of each sound, for drawing. Worked out once by the engine. ----
 
-export const FRAMES_PER_PEAK = 480;
+export const FRAMES_PER_PEAK = 240;
 const shapes = new Map<string, Promise<string>>();
 export function soundShape(p: Project, a: Asset): Promise<string> {
   const uri = assetUri(p)(a), known = shapes.get(uri);
   if (known) return known;
   const work = (async () => {
-    const saved = new File(ensure(new Directory(folder(p.id), 'cache')), `${a.id}.peaks`);
+    const saved = new File(ensure(new Directory(folder(p.id), 'cache')), `${a.id}.shape`);
     if (saved.exists) { const t = await saved.text(); if (t.length >= 2 * Math.floor(a.frames / FRAMES_PER_PEAK)) return t; }
     const t = await engine.peaks(uri, FRAMES_PER_PEAK);
     await engine.writeTextSafely(saved.uri, t);
+    const old = new File(folder(p.id), 'cache', `${a.id}.peaks`); // from versions before 0.5
+    if (old.exists) old.delete();
     return t;
   })();
   work.catch(() => shapes.delete(uri));

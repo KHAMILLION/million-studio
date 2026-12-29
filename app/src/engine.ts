@@ -72,6 +72,14 @@ export const engine = {
   setClick: (volume: number): boolean => native.setClick(volume),
   /** Repeats this part while playing, from the next play() on. 0, 0 is off. */
   setLoop: (from: number, to: number): void => native.setLoop(Math.round(from), Math.round(to)),
+  /** While playing: from here on the song sounds as fast as `scrubTo` moves, both ways. play() ends it. */
+  scrubStart: (from: number) => read<Reply>(native.scrubStart(Math.round(from))),
+  scrubTo: (frame: number): void => native.scrubTo(Math.max(0, Math.round(frame))),
+  /** Which track the meter listens to, -1 is the whole song. */
+  setMeter: (track: number): void => native.setMeter(track),
+  /** The highest levels since the last call, 0 to 1 and above, and the loudness of the last 400 ms in LUFS. */
+  levels: (): { left: number; right: number; loudness: number; over: boolean } => JSON.parse(native.levels()),
+  clearOver: (): void => native.clearOver(),
   /** The microphones that can be used right now. */
   inputs: (): Input[] => JSON.parse(native.inputs()),
   /** 0 lets Android choose. */

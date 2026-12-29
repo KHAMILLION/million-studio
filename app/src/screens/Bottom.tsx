@@ -59,7 +59,7 @@ function MiniPlayer() {
 function Times() {
   const now = usePlayer(), [at, setAt] = useState(0);
   useEffect(() => player().onTick(setAt), []);
-  return <View><Slider big label="Place in the song" value={Math.min(at, now.length)} max={Math.max(1, now.length)} text={`${lengthText(at)} of ${lengthText(now.length)}`} onChange={player().hold} onDone={player().seek} /><View style={s.times}><Txt style={s.time}>{lengthText(at)}</Txt><Txt style={s.time}>{lengthText(now.length)}</Txt></View></View>;
+  return <View><Slider big calm label="Place in the song" value={Math.min(at, now.length)} max={Math.max(1, now.length)} text={`${lengthText(at)} of ${lengthText(now.length)}`} onChange={player().hold} onDone={player().seek} /><View style={s.times}><Txt style={s.time}>{lengthText(at)}</Txt><Txt style={s.time}>{lengthText(now.length)}</Txt></View></View>;
 }
 /** The whole-screen player. Swipe down, the arrow or Back make it small again. */
 export function FullPlayer() {
@@ -71,6 +71,7 @@ function Full() {
   const go = (to: number, done?: () => void) => Animated.timing(y, { toValue: to, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(({ finished }) => { if (finished) done?.(); });
   const away = useRef(() => {}); away.current = () => go(height, () => player().setFull(false));
   useEffect(() => { go(0); const sub = BackHandler.addEventListener('hardwareBackPress', () => { away.current(); return true; }); return () => sub.remove(); }, []);
+  // Only the top line and the cover pull the player down. Everywhere else a finger scrolls the page, wherever it lands.
   const hands = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) => g.dy > 10 && g.dy > Math.abs(g.dx) * 1.4 && scrolled.current <= 0, onPanResponderTerminationRequest: () => false,
     onPanResponderMove: (_, g) => y.setValue(Math.max(0, g.dy)),
@@ -79,10 +80,10 @@ function Full() {
   const playing = now.state !== 'paused', size = Math.min(width - 56, height * 0.42);
   const leave = (to: 'studio' | 'export') => async () => { const { id, version } = now; await player().close(); if (version ? await studio().openVersion(id, version) : await studio().openSong(id)) nav.go({ name: to }); };
   return (
-    <Animated.View {...hands} style={[StyleSheet.absoluteFill, { backgroundColor: C.black, paddingTop: edge.top, paddingBottom: edge.bottom, transform: [{ translateY: y }] }]}>
-      <View style={s.fullTop}><Bare icon="chev" size={24} label="Make the player small" onPress={() => away.current()} /><Txt style={s.from}>{now.version ? 'Earlier version' : 'Your songs'}</Txt><Dots label="Options for this song" onPress={() => setMenu(true)} /></View>
+    <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: C.black, paddingTop: edge.top, paddingBottom: edge.bottom, transform: [{ translateY: y }] }]}>
+      <View {...hands} style={s.fullTop}><Bare icon="chev" size={24} label="Make the player small" onPress={() => away.current()} /><Txt style={s.from}>{now.version ? 'Earlier version' : 'Your songs'}</Txt><Dots label="Options for this song" onPress={() => setMenu(true)} /></View>
       <ScrollView showsVerticalScrollIndicator={false} scrollEventThrottle={32} onScroll={(e) => { scrolled.current = e.nativeEvent.contentOffset.y; }} contentContainerStyle={{ paddingHorizontal: 28, paddingBottom: 40 }}>
-        <View style={{ alignItems: 'center', marginTop: Math.max(8, height * 0.03) }}><Cover seed={now.seed} uri={now.cover} size={size} /></View>
+        <View {...hands} style={{ alignItems: 'center', marginTop: Math.max(8, height * 0.03) }}><Cover seed={now.seed} uri={now.cover} size={size} /></View>
         <Txt lines={2} style={s.fullTitle}>{now.title}</Txt><Txt style={{ color: now.message ? C.warn : C.soft, marginTop: 4, marginBottom: 14 }}>{now.message || now.about}</Txt>
         <Times />
         <View style={s.controls}>
@@ -93,6 +94,7 @@ function Full() {
           <Bare icon="mixer" size={22} label="Open in studio" onPress={leave('studio')} />
         </View>
         {now.lyrics.length > 0 && <View style={s.words}><Txt style={{ fontSize: 16, fontWeight: '700', marginBottom: 14 }}>Lyrics</Txt>{now.lyrics.map((l) => <View key={l.id} style={{ marginBottom: 18 }}><View style={[s.kind, { backgroundColor: shade(l.kind).bg }]}><Txt style={{ fontSize: 12, fontWeight: '700', color: shade(l.kind).ink }}>{l.name}</Txt></View><Txt style={s.line}>{l.text.trim()}</Txt></View>)}</View>}
+        {now.details.length > 0 && <View style={[s.words, { marginTop: now.lyrics.length ? 12 : 32, gap: 12 }]}><Txt style={{ fontSize: 16, fontWeight: '700', marginBottom: 2 }}>Details</Txt>{now.details.map((d) => <View key={d.label} style={{ flexDirection: 'row', gap: 14 }}><Txt style={{ width: 104, fontSize: 14, color: C.soft }}>{d.label}</Txt><Txt style={[u.grow, { fontSize: 14, fontWeight: '600' }]}>{d.value}</Txt></View>)}</View>}
       </ScrollView>
       <Menu pop title={now.title} onClose={() => setMenu(false)} items={menu ? [
         { label: 'Open in studio', icon: 'mixer', onPress: leave('studio') }, { label: 'Export', icon: 'down', onPress: leave('export') },

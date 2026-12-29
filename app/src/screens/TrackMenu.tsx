@@ -18,7 +18,7 @@ export function TrackMenu({ trackId, onClose }: { trackId: string; onClose: () =
       { label: 'Copy track', icon: 'dup', onPress: () => st.edit(copyTrack(p, t.id), 'Copied a track') },
       { label: t.mute ? 'Unmute' : 'Mute', icon: 'gain', on: t.mute, onPress: () => st.mix(t.id, { mute: !t.mute }) },
       { label: t.role === 'voice' ? 'This is part of the beat' : 'This is a voice', icon: t.role === 'voice' ? 'note' : 'mic', note: 'For instrumental and acapella', onPress: () => st.edit(setTrack(p, t.id, { role: t.role === 'voice' ? 'beat' : 'voice' }), 'Changed a track', { sound: false }) },
-      { label: 'Delete track', icon: 'trash', danger: true, line: true, onPress: () => { st.edit(removeTrack(p, t.id), 'Deleted a track'); st.say(`"${t.name}" deleted`, { label: 'Undo', run: st.undo }); } },
+      { label: 'Delete track', icon: 'trash', danger: true, line: true, onPress: () => st.edit(removeTrack(p, t.id), 'Deleted a track') },
     ] : null} />
     <AskName title="Rename track" action="Save" value={rename?.name ?? null} onClose={() => setRename(null)} onDone={(name) => st.edit(setTrack(p, rename!.id, { name }), 'Renamed a track', { sound: false })} />
   </>;

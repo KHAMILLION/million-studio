@@ -10,7 +10,7 @@ import { onlyTracks, songLength } from '../edit';
 import { engine, LEVELS, suggestedLevel, type Level, type Loudness } from '../engine';
 import { toEngineSong, type Project } from '../format';
 import { NOTICES } from '../generated/notices';
-import { SECTIONS } from '../guide';
+import { PROMPTS, SECTIONS, SONG_SHAPES } from '../guide';
 import { useNav } from '../nav';
 import { reportText, runSelfTest, type Report } from '../selftest';
 import { assetUri, coverUri, deleteFile, exportFile, type ExportType } from '../storage';
@@ -124,7 +124,7 @@ export function Settings() {
         <View style={[s.in, s.gap]}><Heading>Recording</Heading></View>
         <Card><Row title="Microphone" note={mic.missing ? 'Not plugged in. Another one is used' : undefined} value={mic.name} onPress={mic.show} /><Line /><Row title="Delay fix" note={v.settings.speakerDelayMs === undefined ? 'Lines your voice up with the beat' : 'Measured. Tap to measure again'} value={v.settings.speakerDelayMs === undefined ? undefined : `${v.settings.speakerDelayMs.toFixed(0)} ms`} onPress={askDelay} /></Card>
         <View style={[s.in, s.gap]}><Heading>About</Heading></View>
-        <Card><Row title="Test the engine" note="Shows whether everything works on this phone" onPress={() => nav.go({ name: 'phoneTest' })} /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /><Line /><Row title="Million Studio" note="Test version 0.4.0. Works without internet, adverts or an account." /></Card>
+        <Card><Row title="Test the engine" note="Shows whether everything works on this phone" onPress={() => nav.go({ name: 'phoneTest' })} /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /><Line /><Row title="Million Studio" note="Test version 0.5.0. Works without internet, adverts or an account." /></Card>
       </ScrollView>
       {mic.menu}
     </View>
@@ -145,8 +145,9 @@ export function PhoneTest() {
 }
 
 export function Guide({ kind }: { kind: string }) {
-  const g = SECTIONS.find((x) => x.kind === kind) ?? SECTIONS[0];
-  return <View style={u.grow}><Top title={`How to write a ${g.kind.toLowerCase()}`} /><ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}><Txt style={{ fontSize: 24, fontWeight: '700', lineHeight: 31 }}>{g.job}</Txt>{g.tips.map((t) => <Txt key={t} style={{ fontSize: 17, lineHeight: 26 }}>{t}</Txt>)}</ScrollView></View>;
+  const g = kind === 'Ideas' ? { title: 'Ideas', job: 'Stuck? Try one of these.', tips: PROMPTS } : kind === 'Shapes' ? { title: 'Song shapes', job: 'Shapes that work.', tips: [...SONG_SHAPES, 'The number beside each line of your lyrics is about how many syllables it has. Lines that match are easier to sing.'] }
+    : { title: `How to write a ${kind.toLowerCase()}`, ...(SECTIONS.find((x) => x.kind === kind) ?? SECTIONS[0]) };
+  return <View style={u.grow}><Top title={g.title} /><ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}><Txt style={{ fontSize: 24, fontWeight: '700', lineHeight: 31 }}>{g.job}</Txt>{g.tips.map((t) => <Txt key={t} style={{ fontSize: 17, lineHeight: 26 }}>{t}</Txt>)}</ScrollView></View>;
 }
 
 const PIECES = NOTICES.split(/\n(?==)/);

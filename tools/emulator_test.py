@@ -12,7 +12,8 @@ PACKAGE = "studio.million.poc"
 MUST_PASS = {"Import an MP3 beat", "Import an M4A beat", "Take the sound out of a video", "Record while playing",
              "Save, close and reopen the project", "Rescue a take after a crash", "Export the song as WAV",
              "Export the song as M4A and read it back", "Export the song as MP3 and read it back", "Count in, then record on the beat", "Find the tempo of a beat",
-             "Change a clip: pitch, speed, reverse and noise", "Make a cover and put it inside an MP3"}
+             "Change a clip: pitch, speed, reverse and noise", "Make a cover and put it inside an MP3",
+             "Follow a finger while playing, and measure the level"}
 
 
 def adb(*args, check=True):
@@ -31,6 +32,11 @@ def find_result(log):
 
 def main():
     os.makedirs("build", exist_ok=True)
+    # As tall and narrow as the phones people use, with a camera cut into the screen.
+    adb("shell", "wm", "size", "720x1600", check=False)
+    adb("shell", "wm", "density", "320", check=False)
+    print(adb("shell", "cmd", "overlay", "enable", "com.android.internal.display.cutout.emulation.tall", check=False))
+    time.sleep(5)
     adb("install", "-r", "-g", sys.argv[1])
     adb("logcat", "-c", check=False)
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "millionstudio-poc://selftest", PACKAGE)
@@ -118,16 +124,39 @@ def screenshots():
     time.sleep(3)
     adb("shell", "input", "tap", str((x0 + x1) // 2 - 40), str(y0 + 60))
     time.sleep(1)
-    for name, label in (("3-clip-menu", "More for this clip"), ("3-clip-gain", "Gain"), ("3-tracks", "Done"), ("4-effects", "Effects"), ("4-tracks", "Close panel"), ("5-mixer", "Mixer"), ("6-lyrics-empty", "Lyrics"), ("6-lyrics", "Verse"), ("7-settings", "Settings"), ("8-export", "Export"), ("8-exporting", "MP3, 320 kbps"), ("9-back", "Back"), ("10-song", "Leave the studio"), ("10-song-playing", "Play"), ("10-player", "Open the player. Automatic test"), ("10-song-menu", "Options for this song"), ("11-create", "Create")):
-        if name == "8-exporting":
-            if tap(label) and tap("Export", 0.4, last=True): shot(name)
-            time.sleep(4)
-        elif name == "11-create":
-            for _ in range(2): adb("shell", "input", "keyevent", "BACK"); time.sleep(1.5)
-            if tap(label): shot(name)
-        elif tap(label):
-            shot(name)
-            if name == "6-lyrics": adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
+    def step(name, label, wait=2, last=False):
+        done = tap(label, wait, last)
+        if done: shot(name)
+        return done
+    step("3-clip-menu", "More for this clip"); step("3-clip-gain", "Gain"); step("3-tracks", "Done")
+    step("4-effects", "Effects"); step("4-tracks", "Close panel")
+    step("5-mixer", "Mixer"); step("5-mixer-playing", "Play"); tap("Stop")
+    step("6-lyrics-empty", "Lyrics"); step("6-lyrics", "Add Verse"); adb("shell", "input", "text", "City%slights"); time.sleep(1)
+    step("6-lyrics-second", "Add Chorus")
+    note("The keyboard stays open for a new section", "mInputShown=true" in adb("shell", "dumpsys", "input_method", check=False))
+    adb("shell", "input", "text", "Carry%sme"); time.sleep(1); shot("6-lyrics-typed")
+    step("6-lyrics-label", "Verse 1. Change the label"); tap("Hook", last=True)
+    adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
+    step("7-settings", "Settings"); step("8-export", "Export")
+    if tap("MP3, 320 kbps") and tap("Export", 0.4, last=True): shot("8-exporting")
+    time.sleep(4)
+    step("9-back", "Back"); step("10-song", "Leave the studio", 0.5); time.sleep(2)
+    step("10-song-playing", "Play"); step("10-player", "Open the player. Automatic test")
+    # A finger may land on anything in the player and still scroll it.
+    for name, label in (("the play button", "Pause"), ("the place in the song", "Place in the song"), ("the lyrics", "Lyrics")):
+        x0, y0, x1, y1 = bounds(label); x, y = (x0 + x1) // 2, (y0 + y1) // 2; before = bounds("Lyrics")[1]
+        adb("shell", "input", "swipe", str(x), str(y), str(x), str(max(120, y - 420)), "250"); time.sleep(1.5); up = bounds("Lyrics")[1]
+        note(f"The player scrolls from {name}", up < before - 40)
+        if label == "Lyrics": shot("10-player-lyrics")
+        adb("shell", "input", "swipe", "360", str(max(240, up + 60)), "360", "1500", "250"); time.sleep(1.5)
+        note(f"And back again from the lyrics after {name}", bounds("Lyrics")[1] > up + 40)
+    step("10-song-menu", "Options for this song")
+    for _ in range(2): adb("shell", "input", "keyevent", "BACK"); time.sleep(1.5)
+    step("11-create", "Create")
+
+
+def note(name, ok):
+    print(f"{'PASS' if ok else 'FAIL'}  {name}  (information only here)")
 
 
 if __name__ == "__main__":

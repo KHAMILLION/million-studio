@@ -6,7 +6,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, PanResponder, ScrollView, StyleSheet, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
-import { copyRegion, deleteRegion, framesPerBar, framesPerBeat, gridSteps, loopOf, moveRegion, moveRegionTo, regions, snapFrame, splitRegion, treatmentOf, trimRegion, type Loop, type Region } from '../edit';
+import { deleteRegion, framesPerBar, framesPerBeat, fxOn, gridSteps, loopOf, moveRegion, moveRegionTo, regions, snapFrame, splitRegion, treatmentOf, trimRegion, type Loop, type Region } from '../edit';
 import { beatsPerBar, type Project } from '../format';
 import { engine } from '../engine';
 import { useNav } from '../nav';
@@ -30,28 +30,34 @@ const RULER_LEFT = 60;
 const EDGE = 22; // how close to the edge of a selected clip a finger trims it
 const HOLD = 320; // ms before a clip is lifted
 
-/** The song's movement, driven by the phone's graphics side between two looks at the engine. */
+const FAR = 1e9;
+/**
+ * The song's movement, driven by the phone's graphics side between two looks at
+ * the engine. The moving value counts frames, not points, so zooming changes the
+ * picture and its place in the same moment and nothing jumps.
+ */
 export function useSongMotion(scale: number, width: number) {
-  const x = useRef(new Animated.Value(0)).current, [bucket, setBucket] = useState(0), last = useRef(0), gliding = useRef<Clock['glide']>(null);
+  const at = useRef(new Animated.Value(0)).current, [centre, setCentre] = useState(0), seen = useRef({ last: 0, centre: 0, glide: null as Clock['glide'] });
+  const x = useMemo(() => at.interpolate({ inputRange: [0, FAR], outputRange: [0, -FAR * scale] }), [at, scale]);
   useEffect(() => studio().onTick((c: Clock) => {
-    const to = -c.position * scale;
+    const now = seen.current, to = c.position;
+    // What is drawn reaches a whole screen further on both sides, and is renewed long before it runs out.
+    if (Math.abs(to - now.centre) * scale > width / 2) { now.centre = (Math.round((to * scale) / (width / 2)) * (width / 2)) / scale; setCentre(now.centre); }
     if (c.glide) {
       // One long movement, handed to the graphics side as a whole, so it stays smooth on any phone.
-      if (c.glide !== gliding.current) { gliding.current = c.glide; x.stopAnimation(); x.setValue(to); Animated.timing(x, { toValue: -c.glide.to * scale, duration: c.glide.ms, easing: glideCurve, useNativeDriver: true }).start(); }
-      last.current = to;
-      setBucket(Math.floor((c.position * scale) / (width / 2)));
+      if (c.glide !== now.glide) { const { ms, k } = c.glide; now.glide = c.glide; at.stopAnimation(); at.setValue(to); Animated.timing(at, { toValue: c.glide.to, duration: ms, easing: (t) => glideCurve(t, k), useNativeDriver: true }).start(); }
+      now.last = to;
       return;
     }
-    gliding.current = null;
+    now.glide = null;
     // While running, aim a little ahead, so the movement never waits.
     // Going back, as at the end of a loop, is a jump and never a slide.
-    if (c.mode === 'stopped' || c.hand || to > last.current + 1 || Math.abs(to - last.current) > width) { x.stopAnimation(); x.setValue(to); }
-    else Animated.timing(x, { toValue: to - 0.08 * RATE * scale, duration: 100, easing: Easing.linear, useNativeDriver: true }).start();
-    last.current = to;
-    setBucket(Math.floor((c.position * scale) / (width / 2)));
-  }), [scale, width, x]);
+    if (c.mode === 'stopped' || c.hand || to < now.last - 480 || (to - now.last) * scale > width) { at.stopAnimation(); at.setValue(to); }
+    else Animated.timing(at, { toValue: to + 0.08 * RATE, duration: 100, easing: Easing.linear, useNativeDriver: true }).start();
+    now.last = to;
+  }), [scale, width, at]);
   // Points from the start of the song that are worth drawing right now.
-  return { x, from: bucket * (width / 2) - width, to: bucket * (width / 2) + width * 2 };
+  return { x, from: centre * scale - width * 1.5, to: centre * scale + width * 1.5 };
 }
 
 export function ClockText() {
@@ -63,13 +69,16 @@ export function ClockText() {
 /** Bars and beats above the tracks, and the loop: a bar to tap on or off, move and stretch. */
 export function Ruler() {
   const v = useStudio(), { width } = useWindowDimensions(), scale = v.zoom / RATE, m = useSongMotion(scale, width), middle = width / 2, p = v.project;
-  const beat = framesPerBeat(p) * scale, bar = beat * beatsPerBar(p), every = bar >= 44 ? 1 : bar >= 22 ? 2 : bar >= 11 ? 4 : bar >= 5.5 ? 8 : 16;
-  const steps = gridSteps(p, scale), [held, setHeld] = useState<Loop | null>(null), loop = held ?? loopOf(p);
-  const marks = [], first = loop.start * scale, last = loop.end * scale;
-  for (let b = Math.max(0, Math.floor(m.from / bar)); b * bar < m.to; b++) {
-    if (b % every) continue;
-    marks.push(<View key={b} style={[s.bar, { left: b * bar }]}><Txt style={s.barText}>{b + 1}</Txt></View>);
-    if (every === 1) for (let k = 1; k < beatsPerBar(p) * steps; k++) { const x = b * bar + (k * beat) / steps; marks.push(<View key={`${b}.${k}`} style={[s.beat, { left: x, height: k % steps ? 6 : 10 }, loop.on && x > first && x < last && { borderColor: 'rgba(4,16,2,0.35)' }]} />); }
+  const beat = framesPerBeat(p) * scale, bar = beat * beatsPerBar(p), every = [1, 2, 4, 8, 16, 32, 64].find((n) => n * bar >= 44) ?? 128;
+  // There are always small lines between the numbers: parts of a beat close up, whole bars from far away.
+  const steps = gridSteps(p, scale), small = [beat / steps, beat, bar, bar * 2, bar * 4, bar * 8, bar * 16].find((n) => n >= 5.5) ?? bar * every, [held, setHeld] = useState<Loop | null>(null), loop = held ?? loopOf(p);
+  const marks = [], first = loop.start * scale, last = loop.end * scale, wide = last - first;
+  for (let b = Math.max(0, Math.floor(m.from / bar / every) * every); b * bar < m.to; b += every) marks.push(<View key={b} style={[s.bar, { left: b * bar }]}><Txt style={s.barText}>{b + 1}</Txt></View>);
+  for (let i = Math.max(1, Math.floor(m.from / small)); i * small < m.to; i++) {
+    const x = i * small, inBars = x / bar;
+    if (Math.abs(inBars / every - Math.round(inBars / every)) < 1e-6) continue;
+    const strong = Math.abs(small >= beat - 1e-6 ? inBars - Math.round(inBars) : x / beat - Math.round(x / beat)) < 1e-6;
+    marks.push(<View key={`s${i}`} style={[s.beat, { left: x, height: strong ? 10 : 6 }, loop.on && x > first && x < last && { borderColor: 'rgba(4,16,2,0.35)' }]} />);
   }
   const now = useRef({ p, scale, middle }); now.current = { p, scale, middle };
   const hands = useMemo(() => {
@@ -95,13 +104,13 @@ export function Ruler() {
       onPanResponderMove: (_, g) => {
         finger.add(g.dx);
         if (Math.abs(g.dx) < 5) return;
-        if (mode === 'scrub') studio().drag(from - g.dx / now.current.scale); else setHeld(next(g.dx));
+        if (mode === 'scrub') studio().drag(from - g.dx / now.current.scale, finger.speed()); else setHeld(next(g.dx));
       },
       onPanResponderRelease: (_, g) => {
         const st = studio(), q = now.current.p;
         setHeld(null);
-        if (Math.abs(g.dx) >= 5) { if (mode === 'scrub') st.fling(finger.speed(), g.dx, now.current.middle * 2); else { st.settle(); st.loop(next(g.dx)); } return; }
-        st.settle();
+        if (Math.abs(g.dx) >= 5) { if (mode === 'scrub') st.fling(finger.speed()); else { st.letGo(); st.loop(next(g.dx)); } return; }
+        st.letGo();
         if (gliding) return;
         if (Math.abs(g.dy) > 14 || st.view.mode === 'recording') return;
         // A tap on the loop switches it. A tap anywhere else puts a loop of the same length there.
@@ -109,7 +118,7 @@ export function Ruler() {
         if (at >= was.start - slack && at <= was.end + slack) st.loop({ ...was, on: !was.on });
         else if (at >= 0) { const start = Math.floor(at / one) * one; st.loop({ on: true, start, end: start + was.end - was.start }); }
       },
-      onPanResponderTerminate: () => { studio().settle(); setHeld(null); },
+      onPanResponderTerminate: () => { studio().letGo(); setHeld(null); },
     }).panHandlers;
   }, []);
   return (
@@ -117,14 +126,15 @@ export function Ruler() {
       <View style={s.rulerLane} {...hands} accessible accessibilityRole="button" accessibilityLabel={loop.on ? 'Loop is on' : 'Loop is off'} accessibilityActions={[{ name: 'activate' }]} onAccessibilityAction={() => studio().loop({ ...loopOf(p), on: !loopOf(p).on })}>
         <Animated.View style={{ position: 'absolute', left: middle - RULER_LEFT, top: 0, bottom: 0, transform: [{ translateX: m.x }] }} pointerEvents="none">
           <View style={[s.loop, { left: first, width: Math.max(4, last - first) }, loop.on && s.loopOn]}>
-            {last - first > 46 && <View style={s.loopIcon}><Icon name="loop" size={13} color={loop.on ? C.ink : C.soft} /></View>}
-            {loop.on && <><View style={[s.grip, { left: 3 }]} /><View style={[s.grip, { right: 3 }]} /></>}
+            {/* However short the loop looks, its sign stays: inside when there is room, otherwise right behind it. */}
+            <View style={[s.loopIcon, wide <= 46 && { left: wide >= 17 ? (wide - 13) / 2 : wide + 3 }]}><Icon name="loop" size={13} color={loop.on ? (wide >= 17 ? C.ink : C.brand) : C.soft} /></View>
+            {loop.on && wide > 30 && <><View style={[s.grip, { left: 3 }]} /><View style={[s.grip, { right: 3 }]} /></>}
           </View>
           {marks}
         </Animated.View>
       </View>
       <View style={s.clockBox}><ClockText /></View>
-      <View style={s.magnet}><Round icon="magnet" label={v.snap ? 'Snap to beat is on' : 'Snap to beat is off'} size={36} color={v.snap ? C.brand : C.soft} onPress={() => { studio().set({ snap: !v.snap }); studio().say(v.snap ? 'Snap off: clips move freely' : 'Snap on: clips jump to the beat'); }} /></View>
+      <View style={s.magnet}><Round icon="magnet" label={v.snap ? 'Snap to beat is on' : 'Snap to beat is off'} size={36} color={v.snap ? C.brand : C.soft} onPress={() => { engine.feel(); studio().set({ snap: !v.snap }); }} /></View>
     </View>
   );
 }
@@ -135,8 +145,8 @@ function useScrub(scale: number) {
     const finger = new Finger();
     return PanResponder.create({
       onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 5 && Math.abs(g.dx) > Math.abs(g.dy), onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: (_, g) => { studio().grab(); finger.reset(); from = studio().clock.position; begin = g.dx; }, onPanResponderMove: (_, g) => { finger.add(g.dx); studio().drag(from - (g.dx - begin) / now.current); },
-      onPanResponderRelease: (_, g) => studio().fling(finger.speed(), g.dx, 360), onPanResponderTerminate: () => studio().settle(),
+      onPanResponderGrant: (_, g) => { studio().grab(); finger.reset(); from = studio().clock.position; begin = g.dx; }, onPanResponderMove: (_, g) => { finger.add(g.dx); studio().drag(from - (g.dx - begin) / now.current, finger.speed()); },
+      onPanResponderRelease: () => studio().fling(finger.speed()), onPanResponderTerminate: () => studio().letGo(),
     }).panHandlers;
   }, []);
 }
@@ -177,8 +187,8 @@ export function Tracks() {
       cancel(); setAcross(false);
       if (mode === 'mixer') { pullMixer.end(cancelled ? 0 : dx, vx, act.current.middle * 2); mode = 'done'; return; }
       const { v: now, held: h, scale: k } = act.current, st = studio();
-      if (mode === 'scrub') { st.fling(finger.speed(), dx, act.current.middle * 2); mode = 'done'; return; }
-      st.settle();
+      if (mode === 'scrub') { st.fling(finger.speed()); mode = 'done'; return; }
+      st.letGo();
       if (mode === 'drag' && h && !cancelled) { const t = now.project.tracks[h.row]; st.edit(t ? moveRegionTo(now.project, h.id, t.id, h.start) : moveRegion(now.project, h.id, h.start), 'Moved a clip'); }
       else if ((mode === 'left' || mode === 'right') && h && !cancelled) st.edit(trimRegion(now.project, h.id, h.start, h.end), 'Trimmed a clip');
       else if (mode === '' && !cancelled && !gliding && Math.abs(dx) + Math.abs(dy) < 12) {
@@ -190,7 +200,7 @@ export function Tracks() {
         else {
           // The label under the name opens the effects, as its look promises.
           const at = st.clock.position + (x0 - act.current.middle) / k, name = 40 - st.clock.position * k;
-          st.set({ trackId: track.id, regionId: '', ...(at < 0 && y0 - row * ROW > ROW / 2 && x0 > name && track.role !== 'other' ? { panel: 'effects' as const } : {}) });
+          st.set({ trackId: track.id, regionId: '', spot: at >= 0, ...(at < 0 && y0 - row * ROW > ROW / 2 && x0 > name && track.role !== 'other' ? { panel: 'effects' as const } : {}) });
         }
       }
       mode = 'done';
@@ -214,22 +224,22 @@ export function Tracks() {
         if (mode && region) { setHeld({ id: region.id, start: region.start, end: region.end, row }); return; }
         const track = now.v.project.tracks[row];
         if (region && x0 > 34) { const r = region; timer = setTimeout(() => { if (mode === '') { mode = 'drag'; engine.feel('lift'); studio().set({ trackId: track.id, regionId: r.id }); setHeld({ id: r.id, start: r.start, end: r.end, row }); } }, HOLD); }
-        else if (track) timer = setTimeout(() => { if (mode === '') { mode = 'done'; engine.feel('lift'); anchorAt(pageX, pageY); studio().settle(); studio().set({ trackId: track.id, regionId: '' }); setTrackMenu(track.id); } }, HOLD + 60);
+        else if (track) timer = setTimeout(() => { if (mode === '') { mode = 'done'; engine.feel('lift'); anchorAt(pageX, pageY); studio().letGo(); studio().set({ trackId: track.id, regionId: '' }); setTrackMenu(track.id); } }, HOLD + 60);
       },
       onPanResponderMove: (e, g) => {
         const now = act.current, gap = fingers(e);
-        if (gap && (mode === '' || mode === 'scrub')) { cancel(); mode = 'pinch'; setAcross(true); studio().settle(); spread = gap; zoom0 = now.v.zoom; return; }
+        if (gap && (mode === '' || mode === 'scrub')) { cancel(); mode = 'pinch'; setAcross(true); studio().letGo(); spread = gap; zoom0 = now.v.zoom; return; }
         if (mode === 'pinch') { if (gap && Date.now() - zoomed > 28) { zoomed = Date.now(); studio().set({ zoom: Math.max(6, Math.min(400, (zoom0 * gap) / spread)) }); } return; }
         if (mode === '' && Math.abs(g.dx) > 5 && Math.abs(g.dx) > Math.abs(g.dy)) {
           cancel();
           // To the right from the left side, or at the very start of the song where there is nothing to go back to, brings in the mixer.
-          mode = g.dx > 0 && now.v.mode !== 'recording' && !now.v.tool && (x0 < 48 || from <= 0) ? 'mixer' : 'scrub';
+          mode = g.dx > 0 && now.v.mode !== 'recording' && !now.v.tool && (x0 < 28 || from <= 0) ? 'mixer' : 'scrub';
           begin = g.dx; setAcross(true);
           if (mode === 'mixer') pullMixer.start(now.middle * 2);
         }
         if (mode === 'mixer') { pullMixer.move(g.dx, now.middle * 2); return; }
         if (mode === '' && Math.abs(g.dy) > 8) cancel();
-        if (mode === 'scrub') { finger.add(g.dx); studio().drag(from - (g.dx - begin) / now.scale); return; }
+        if (mode === 'scrub') { finger.add(g.dx); studio().drag(from - (g.dx - begin) / now.scale, finger.speed()); return; }
         if (!region) return;
         const by = g.dx / now.scale;
         if (mode === 'drag') { const start = Math.round(snap(region.start + by)), to = Math.max(0, Math.min(now.v.project.tracks.length - 1, row + Math.round(g.dy / ROW))); setHeld({ id: region.id, start, end: start + region.end - region.start, row: to }); }
@@ -243,9 +253,10 @@ export function Tracks() {
 
   const p = v.project, chosenRow = rows.findIndex((r) => r.some((x) => x.id === v.regionId)), chosen = chosenRow >= 0 ? rows[chosenRow].find((x) => x.id === v.regionId)! : null;
   const st = studio(), need = p.tracks.length * ROW + 130, high = Math.max(tall, need), empty = rows.every((r) => !r.length) && v.mode === 'stopped';
-  let toolsTop = (chosenRow + 1) * ROW - scroll + 6;
-  if (toolsTop > tall - 50) toolsTop = chosenRow * ROW - scroll - 48;
-  const remove = (id: string) => { st.edit(deleteRegion(p, id), 'Deleted a clip'); st.say('Clip deleted', { label: 'Undo', run: st.undo }); };
+  // The tools stand under the chosen clip, or under the empty place where a copied clip can go.
+  const toolRow = chosen ? chosenRow : v.spot && v.copied && v.mode !== 'recording' ? p.tracks.findIndex((t) => t.id === v.trackId) : -1;
+  let toolsTop = (toolRow + 1) * ROW - scroll + 6;
+  if (toolsTop > tall - 50) toolsTop = toolRow * ROW - scroll - 48;
   return (
     <View style={s.area} onLayout={(e) => setTall(e.nativeEvent.layout.height)}>
       <ScrollView scrollEnabled={!held && !across && need > tall} onScroll={(e) => setScroll(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} showsVerticalScrollIndicator={false} contentContainerStyle={{ height: high }}>
@@ -255,7 +266,7 @@ export function Tracks() {
             {m.from < 0 && p.tracks.map((t, i) => (
               <View key={t.id} style={[s.name, { top: i * ROW, left: 40 - middle, width: middle - 46 }]}>
                 <Txt lines={1} style={[s.nameText, t.id === v.trackId && { color: C.brand }]}>{t.name}</Txt>
-                <View style={[s.fx, t.id === v.trackId && t.effects.some((e) => e.enabled) && { backgroundColor: C.brand }]}><Txt style={[s.fxText, t.id === v.trackId && t.effects.some((e) => e.enabled) && { color: C.ink }]}>{t.mute ? 'Muted' : t.effects.some((e) => e.enabled) ? 'FX on' : '+ FX'}</Txt></View>
+                <View style={[s.fx, t.id === v.trackId && fxOn(t) && { backgroundColor: C.brand }]}><Txt style={[s.fxText, t.id === v.trackId && fxOn(t) && { color: C.ink }]}>{t.mute ? 'Muted' : fxOn(t) ? 'FX on' : t.effectsOff ? 'FX off' : '+ FX'}</Txt></View>
               </View>
             ))}
             {rows.map((list, i) => list.map((r) => {
@@ -264,21 +275,23 @@ export function Tracks() {
             }))}
             {chosen && !held && !v.tool && [chosen.start, chosen.end].map((f, k) => <View key={k} style={[s.handle, { left: f * scale - 7, top: chosenRow * ROW + ROW / 2 - 8 }]} />)}
           </Animated.View>
-          {p.tracks.map((t, i) => <View key={t.id} pointerEvents="none" style={[s.icon, { top: i * ROW }, t.id === v.trackId && { backgroundColor: C.brandRow }]}><Icon name={t.role === 'voice' ? 'mic' : 'note'} size={18} color={t.id === v.trackId ? C.brand : t.mute ? C.faint : C.white} />{t.effects.some((e) => e.enabled) && <Txt style={[s.iconFx, t.id === v.trackId && { color: C.brand }]}>FX</Txt>}</View>)}
+          {p.tracks.map((t, i) => <View key={t.id} pointerEvents="none" style={[s.icon, { top: i * ROW }, t.id === v.trackId && { backgroundColor: C.brandRow }]}><Icon name={t.role === 'voice' ? 'mic' : 'note'} size={18} color={t.id === v.trackId ? C.brand : t.mute ? C.faint : C.white} />{fxOn(t) && <Txt style={[s.iconFx, t.id === v.trackId && { color: C.brand }]}>FX</Txt>}</View>)}
           <View style={[s.add, { top: p.tracks.length * ROW + 7 }]}><Tap label="Add track" onPress={() => nav.go({ name: 'newTrack' })} style={s.addButton}><Icon name="plus" size={21} /></Tap></View>
         </View>
       </ScrollView>
       <View pointerEvents="none" style={[s.playhead, { left: middle - 1 }]}><View style={s.dot} /></View>
-      {empty && <View pointerEvents="box-none" style={[s.empty, { top: Math.min(tall - 170, p.tracks.length * ROW + 90) }]}><Txt style={{ fontSize: 17, fontWeight: '700', backgroundColor: C.black, paddingVertical: 4 }}>{p.tracks.some((t) => t.role === 'voice') ? 'Your track is ready' : 'Start with a beat or your voice'}</Txt><View style={u.pair}><Button label="Import a beat" icon="note" onPress={() => st.importFile()} /><Button label="Record" icon="mic" onPress={() => { if (!p.tracks.some((t) => t.role === 'voice')) st.addVoice(); st.set({ panel: 'voice' }); }} /></View></View>}
+      {empty && <View pointerEvents="box-none" style={[s.empty, { top: Math.min(tall - 170, p.tracks.length * ROW + 90) }]}><View style={u.pair}><Button label="Import a beat" icon="note" onPress={() => st.importFile()} /><Button label="Record" icon="mic" onPress={() => { if (!p.tracks.some((t) => t.role === 'voice')) st.addVoice(); st.set({ panel: 'voice' }); }} /></View></View>}
       {chosen && !held && !v.tool && (
         <View style={[s.tools, { top: Math.max(4, toolsTop) }]}>
-          <Bare icon="split" label="Split at the line" onPress={() => { const r = splitRegion(p, chosen.id, st.clock.position); if (r) { st.edit(r.project, 'Split a clip'); st.set({ regionId: r.right }); } else st.say('Move the song until the line is where you want to cut.'); }} />
-          <Bare icon="trash" label="Delete clip" onPress={() => remove(chosen.id)} />
-          <Bare icon="dup" label="Copy clip" onPress={() => { const r = copyRegion(p, chosen.id); if (r) { st.edit(r.project, 'Copied a clip'); st.set({ regionId: r.copy }); } }} />
+          <Bare icon="split" label="Split at the line" onPress={() => { const r = splitRegion(p, chosen.id, st.clock.position); if (r) { st.edit(r.project, 'Split a clip'); st.set({ regionId: r.right }); } else st.say('The line is not on this clip'); }} />
+          <Bare icon="trash" label="Delete clip" onPress={() => st.edit(deleteRegion(p, chosen.id), 'Deleted a clip')} />
+          {v.copied?.id !== chosen.id && <Bare icon="dup" label="Copy clip" onPress={st.copyClip} />}
+          {v.copied && <Bare icon="paste" label="Paste at the line" color={C.brand} onPress={st.paste} />}
           <Bare icon="loop" label="Loop this clip" onPress={() => st.loop({ on: true, start: chosen.start, end: chosen.end })} />
           <MenuButton label="More for this clip" onPress={() => setMore(true)} style={[u.bare, { backgroundColor: C.chip, width: 38, height: 38, marginHorizontal: 2 }]}><Icon name="chev" /></MenuButton>
         </View>
       )}
+      {!chosen && toolRow >= 0 && !held && !v.tool && <View style={[s.tools, { top: Math.max(4, toolsTop) }]}><Tap label="Paste at the line" onPress={st.paste} style={s.paste}><Icon name="paste" color={C.brand} /><Txt style={{ fontWeight: '600', fontSize: 14 }}>Paste</Txt></Tap></View>}
       {!empty && !v.tool && <View style={s.bring}><Round icon="note" label="Import a sound" size={46} onPress={() => st.importFile()} /></View>}
       <Menu pop onClose={() => setMore(false)} items={more && chosen ? clipMenu(p, chosen) : null} />
       <TrackMenu trackId={trackMenu} onClose={() => setTrackMenu('')} />
@@ -330,5 +343,5 @@ const s = StyleSheet.create({
   badges: { position: 'absolute', bottom: 3, flexDirection: 'row', gap: 4 }, takes: { borderRadius: 8, paddingHorizontal: 7, paddingVertical: 1, backgroundColor: C.brand }, takesText: { color: C.ink, fontSize: 11, fontWeight: '700' }, handle: { position: 'absolute', width: 15, height: 15, borderRadius: 8, backgroundColor: C.white },
   add: { position: 'absolute', left: 12 }, addButton: { width: 48, height: 48, borderRadius: 14, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
   playhead: { position: 'absolute', top: 0, bottom: 0, width: 2, backgroundColor: C.white }, dot: { position: 'absolute', left: -4, top: 0, width: 10, height: 10, borderRadius: 5, backgroundColor: C.white }, base: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: C.brand, opacity: 0.45 },
-  tools: { position: 'absolute', right: 10, flexDirection: 'row', borderRadius: 22, backgroundColor: C.glass, paddingHorizontal: 4, height: 44, alignItems: 'center' }, empty: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 14 }, bring: { position: 'absolute', right: 14, bottom: 12 },
+  tools: { position: 'absolute', right: 10, flexDirection: 'row', borderRadius: 22, backgroundColor: C.glass, paddingHorizontal: 4, height: 44, alignItems: 'center' }, paste: { height: 44, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 }, empty: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 14 }, bring: { position: 'absolute', right: 14, bottom: 12 },
 });

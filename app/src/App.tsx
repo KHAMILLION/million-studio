@@ -17,6 +17,7 @@ import { clearSession, lastSession, saveSession } from './storage';
 import { studio, useStudio } from './studio';
 import { Logo, OPENING_SIZE } from './ui/Logo';
 import { Asking } from './ui/Asking';
+import { Icon } from './ui/icons';
 import { useKeyboard } from './ui/keyboard';
 import { LayerHost } from './ui/layer';
 import { Tap, Txt } from './ui/parts';
@@ -89,9 +90,9 @@ export default function App() {
 
 /** A short message, and a sign that something is being worked on. */
 function Notice({ low }: { low: number }) {
-  const { message, busy, action, tool } = useStudio(), mini = !!usePlayer().id && low === 84;
+  const { message, busy, action, tool, good } = useStudio(), mini = !!usePlayer().id && low === 84;
   if (!message && !busy) return null;
-  return <View pointerEvents="box-none" style={[s.notice, { bottom: low + (tool ? 60 : 0) + (mini ? 70 : 0) }]}><View style={s.noticeBox} accessibilityLiveRegion="polite">{busy ? <ActivityIndicator size="small" color={C.brand} /> : null}<Txt style={{ flexShrink: 1, lineHeight: 20 }}>{busy ? `${busy}...` : message}</Txt>{action && !busy ? <Tap label={action.label} onPress={() => { studio().hush(); action.run(); }} style={s.noticeAction}><Txt style={{ color: C.brand, fontWeight: '700' }}>{action.label}</Txt></Tap> : null}</View></View>;
+  return <View pointerEvents="box-none" style={[s.notice, { bottom: low + (tool ? 60 : 0) + (mini ? 70 : 0) }]}><View style={s.noticeBox} accessibilityLiveRegion="polite">{busy ? <ActivityIndicator size="small" color={C.brand} /> : null}{good && !busy ? <Icon name="check" size={17} color={C.brand} /> : null}<Txt style={[{ flexShrink: 1, lineHeight: 20 }, good && !busy && { color: C.brand, fontWeight: '700' }]}>{busy ? `${busy}...` : message}</Txt>{action && !busy ? <Tap label={action.label} onPress={() => { studio().hush(); action.run(); }} style={s.noticeAction}><Txt style={{ color: C.brand, fontWeight: '700' }}>{action.label}</Txt></Tap> : null}</View></View>;
 }
 
 // Lets the automatic build test start without a finger on the screen.

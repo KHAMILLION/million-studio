@@ -110,6 +110,7 @@ Result Engine::setSong(const SongSpec& song) {
     return Result::fail("This performance level allows " + std::to_string(perf_.maxTracks) + " tracks");
   song_ = song;
   controls_ = std::make_shared<MixControls>(song_);
+  controls_->meter.track = meter_;
   return {};
 }
 
@@ -161,6 +162,35 @@ Result Engine::play(int64_t from) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (recorder_) return Result::fail("Stop recording first");
   return start(from, nullptr);
+}
+
+Result Engine::scrubStart(int64_t from) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (!open_ || recorder_) return Result::fail("Only a playing song can follow a finger");
+  auto session = std::make_unique<Session>(song_, controls_, std::max<int64_t>(0, from), kMaxBlock * 2);
+  scrub_.store(std::max<int64_t>(0, from));
+  session->follow(&scrub_);
+  Result r;
+  if (!session->open(r.error)) { r.ok = false; return r; }
+  for (int i = 0; i < 6; ++i) session->fill();  // the first half second, so it answers at once
+  publish(std::move(session));
+  return r;
+}
+
+void Engine::setMeter(int track) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  meter_ = track;
+  Meter& m = controls_->meter;
+  m.track = track; m.left = 0; m.right = 0; m.loudness = -120; m.over = false;
+}
+Engine::Levels Engine::levels() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  Meter& m = controls_->meter;
+  return {m.left.exchange(0), m.right.exchange(0), m.loudness.load(), m.over.load()};
+}
+void Engine::clearOver() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  controls_->meter.over = false;
 }
 
 Result Engine::record(const std::string& path, int64_t from, int countInBars) {

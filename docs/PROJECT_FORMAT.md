@@ -1,4 +1,4 @@
-# Million Studio project format, version 0.4.0
+# Million Studio project format, version 0.5.0
 
 This document may be used by anyone, for any program, under CC BY 4.0. The reference implementation is `app/src/format.ts`.
 
@@ -33,7 +33,7 @@ A project is a folder. For sharing it will be packed as a zip file ending in `.m
 
 ### Track
 
-`{ id, type, role, name, gainDb, pan, mute, solo, instrument?, effects, automation, clips, takeGroups }`
+`{ id, type, role, name, gainDb, pan, mute, solo, instrument?, effects, effectsOff?, automation, clips, takeGroups }`
 
 `type` is `audio` or `midi`. `role` is `voice`, `beat` or `other`, and decides what belongs in an instrumental or an acapella. `pan` runs from -1 (left) to 1 (right).
 
@@ -94,3 +94,4 @@ Sound is placed in frames and notes in ticks. A vocal must stay exactly where it
 | 0.2.0 | MIDI, automation, master, settings, ids everywhere, frames for audio positions |
 | 0.3.0 | Take groups, lyrics and track roles |
 | 0.4.0 | Covers, the tempo of a sound, and how a changed sound was made |
+| 0.5.0 | `effectsOff` on a track: all its effects rest, while each keeps its own switch and settings |

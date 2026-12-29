@@ -162,6 +162,27 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     return { pass: s.missedFrames === 0 && s.load95 < 0.7, detail: `32 effects running: ${describe(s)} (limit 70%)` };
   });
 
+  await check('Follow a finger while playing, and measure the level', async () => {
+    await load(project);
+    engine.setMeter(-1);
+    await engine.play(0);
+    await wait(1200);
+    const l = engine.levels(), from = engine.status().position;
+    await engine.scrubStart(from);
+    // Twice as fast as the song for a second and a half, then back again.
+    const begun = Date.now();
+    for (let ms = 0; ms < 1500; ms = Date.now() - begun) { engine.scrubTo(from + ms * 96); await wait(16); }
+    const far = engine.status().position, turned = Date.now();
+    for (let ms = 0; ms < 1000; ms = Date.now() - turned) { engine.scrubTo(from + 144000 - ms * 96); await wait(16); }
+    await wait(150);
+    const back = engine.status().position;
+    await engine.play(back);
+    await wait(700);
+    const on = engine.status();
+    await engine.stop();
+    return { pass: Math.max(l.left, l.right) > 0.01 && l.loudness > -60 && far - from > 72000 && far - back > 36000 && on.state === 'playing' && on.position > back, detail: `Level ${(20 * Math.log10(Math.max(l.left, l.right, 1e-6))).toFixed(1)} dB, ${l.loudness.toFixed(1)} LUFS. Followed ${((far - from) / 48000).toFixed(1)} seconds forwards and ${((far - back) / 48000).toFixed(1)} back` };
+  });
+
   await check('Export the song as WAV', async () => {
     const out = exportFile(project), begin = Date.now();
     const r = await engine.exportWav(toEngineSong(project, assetUri(project)).song, out.uri, 16);
@@ -233,7 +254,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   deleteProject(project.id);
   return {
-    app: '0.4.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: '0.5.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }

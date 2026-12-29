@@ -70,6 +70,7 @@ export function Create() {
           {SECTIONS.filter((x) => ['Chorus', 'Verse', 'Bridge'].includes(x.kind)).reverse().map((x) => (
             <Tap key={x.kind} label={`How to write a ${x.kind.toLowerCase()}`} onPress={() => nav.go({ name: 'guide', kind: x.kind })} style={s.learn}><View style={u.grow}><Txt style={u.rowTitle}>How to write a {x.kind.toLowerCase()}</Txt><Txt style={u.note}>1 minute read, works offline</Txt></View><Icon name="right" size={18} /></Tap>
           ))}
+          {([['Ideas', 'Ideas when you are stuck'], ['Shapes', 'Song shapes that work']] as const).map(([kind, title]) => <Tap key={kind} label={title} onPress={() => nav.go({ name: 'guide', kind })} style={s.learn}><View style={u.grow}><Txt style={u.rowTitle}>{title}</Txt></View><Icon name="right" size={18} /></Tap>)}
         </View>
       </ScrollView>
       {naming.dialog}
@@ -117,7 +118,7 @@ export function Songs() {
         { label: menu.cover ? 'Change cover' : 'Add a cover', icon: 'image', onPress: async () => { await pickCover(menu.id); await load(); } },
         { label: 'Delete', icon: 'trash', danger: true, line: true, onPress: async () => { if (playing.id === menu.id) await player().close(); await S.trashProject(menu.id); await load(); studio().say(`"${menu.title}" is in Deleted for 30 days`, { label: 'Undo', run: () => { S.restoreProject(menu.id); void load(); } }); } },
       ])} />
-      <AskName title="Rename song" action="Save" value={rename?.title ?? null} onClose={() => setRename(null)} onDone={async (title) => { const id = rename!.id; await S.saveProject({ ...(await S.openProject(id)).project, title }); player().refresh(id, { title }); await load(); }} />
+      <AskName title="Rename song" action="Save" value={rename?.title ?? null} onClose={() => setRename(null)} onDone={async (title) => { const id = rename!.id; await S.saveProject({ ...(await S.openProject(id)).project, title }, true); player().refresh(id, { title }); await load(); }} />
     </View>
   );
 }
@@ -181,7 +182,7 @@ export function SongPage({ id }: { id: string }) {
         { label: cover ? 'Change cover' : 'Add a cover', icon: 'image', onPress: later(() => pickCover(id)) },
         ...(cover ? [{ label: 'Remove cover', icon: 'x' as const, onPress: later(async () => { await S.changeCover((await S.openProject(id)).project); player().refresh(id, { cover: '' }); }) }] : []),
         { label: 'Export', icon: 'down', disabled: !frames, onPress: () => open.export(id) },
-        { label: 'Make a copy', icon: 'dup', onPress: () => studio().run('Copying', async () => { const copy = await S.copyProject(id); nav.start({ name: 'songs' }, { name: 'song', id: copy }); studio().say('This is the copy. The first song stays as it is.'); }) },
+        { label: 'Make a copy', icon: 'dup', onPress: () => studio().run('Copying', async () => { const copy = await S.copyProject(id); nav.start({ name: 'songs' }, { name: 'song', id: copy }); }) },
         { label: 'Delete song', icon: 'trash', danger: true, line: true, onPress: erase },
       ] : null} />
       <Menu pop title="Current version" onClose={() => setMenu('')} items={menu === 'now' ? [
@@ -198,7 +199,7 @@ export function SongPage({ id }: { id: string }) {
         { label: 'Delete version', icon: 'trash', danger: true, line: true, onPress: later(async () => { if (await ask({ title: 'Delete this version?', text: 'Only this version goes. Your song and its recordings stay.', yes: 'Delete', no: 'Cancel', danger: true })) S.deleteVersion(id, old.name); }) },
       ] : null} />
       <AskName title={rename === 'song' ? 'Rename song' : 'Name this version'} action="Save" value={rename === 'song' ? p.title : rename === 'old' && old ? old.title ?? '' : null} onClose={() => setRename('')} onDone={(title) => {
-        void later(async () => { if (rename === 'song') { await S.saveProject({ ...(await S.openProject(id)).project, title }); player().refresh(id, { title }); } else if (old) await S.renameVersion(id, old.name, title); })();
+        void later(async () => { if (rename === 'song') { await S.saveProject({ ...(await S.openProject(id)).project, title }, true); player().refresh(id, { title }); } else if (old) await S.renameVersion(id, old.name, title); })();
       }} />
     </View>
   );

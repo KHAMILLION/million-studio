@@ -71,6 +71,15 @@ class Engine : private AudioCallback {
   // While playing, repeats this part of the song. 0, 0 is off. Used from the
   // next play() on. Recording never loops.
   void setLoop(int64_t from, int64_t to);
+  // While playing: the song follows a finger. scrubTo() is cheap and may be
+  // called for every movement. play() goes on normally from any place.
+  Result scrubStart(int64_t fromFrame);
+  void scrubTo(int64_t frame) { scrub_.store(std::max<int64_t>(0, frame)); }
+  // The live meter: of one track, or of the whole song with -1.
+  void setMeter(int track);
+  struct Levels { float left = 0, right = 0, loudness = -120; bool over = false; };
+  Levels levels();   // the highest since the last call
+  void clearOver();  // puts the red light out
   // Which microphone to open, by the system's own number. 0 lets it choose.
   void setInputDevice(int id);
   // countInBars clicks first, then the song and the recording start together.
@@ -117,6 +126,8 @@ class Engine : private AudioCallback {
   int64_t takeStart_ = 0;
   int64_t loopFrom_ = 0, loopTo_ = 0;
   int inputDevice_ = 0;
+  std::atomic<int64_t> scrub_{0};
+  int meter_ = -1;
   double takeDelay_ = -1;
   int64_t lastPosition_ = 0, oldMissed_ = 0;
   bool open_ = false;

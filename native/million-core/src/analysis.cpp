@@ -9,27 +9,10 @@
 #include <cstdio>
 #include <cstring>
 
+#include "million/meter.h"
 #include "million/wav.h"
 
 namespace million {
-namespace {
-struct Biquad {
-  double b0, b1, b2, a1, a2, x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-  double run(double x) {
-    const double y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-    x2 = x1; x1 = x; y2 = y1; y1 = y;
-    return y;
-  }
-};
-// The two filters of BS.1770 for 48 kHz, as printed in the standard.
-struct KWeight {
-  Biquad shelf{1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585};
-  Biquad low{1.0, -2.0, 1.0, -1.99004745483398, 0.99007225036621};
-  double run(double x) { return low.run(shelf.run(x)); }
-};
-double toLufs(double power) { return power > 0 ? -0.691 + 10 * std::log10(power) : -1000; }
-}  // namespace
-
 bool wavPeaks(const std::string& path, int step, std::vector<uint8_t>& peaks, std::string& error) {
   WavReader in;
   if (!in.open(path, error)) return false;
@@ -43,7 +26,7 @@ bool wavPeaks(const std::string& path, int step, std::vector<uint8_t>& peaks, st
     if (got <= 0) break;
     float top = 0;
     for (int64_t i = 0; i < got * ch; ++i) top = std::max(top, std::fabs(x[size_t(i)]));
-    peaks.push_back(uint8_t(std::lround(std::min(1.0f, top) * 255)));
+    peaks.push_back(uint8_t(std::lround(std::sqrt(std::min(1.0f, top)) * 255)));
   }
   return true;
 }

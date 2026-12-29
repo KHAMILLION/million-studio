@@ -10,6 +10,7 @@
 namespace million {
 
 // The shape of a sound for drawing: the loudest sample in each slice, 0..255.
+// It is the square root of the level, so that breaths and whispers are kept too.
 bool wavPeaks(const std::string& path, int framesPerPeak, std::vector<uint8_t>& peaks, std::string& error);
 
 // Loudness as streaming services measure it (ITU-R BS.1770-4, gated).

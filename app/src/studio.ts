@@ -9,9 +9,9 @@ import { AppState, PermissionsAndroid } from 'react-native';
 import { tell } from './ask';
 import * as E from './edit';
 import { engine, suggestedLevel, type DeviceInfo, type Level } from './engine';
-import { createProject, dbToGain, toEngineSong, type Project, type Track } from './format';
+import { createProject, dbToGain, toEngineSong, type Project, type TakeGroup, type Track } from './format';
 import { player } from './player';
-import { glideCurve, landing } from './scroll';
+import { glideCurve, HARD, landing, magnet, restingLine, type Glide } from './scroll';
 import * as S from './storage';
 
 // Everything the studio does, apart from how it looks. The screens show what
@@ -32,6 +32,10 @@ export interface View {
   counting: number; // beats left in the count-in, 0 when none
   busy: string;
   message: string;
+  good: boolean; // the message is good news, shown in our green
+  copied: { id: string; group: TakeGroup } | null; // the clip that waits to be pasted
+  spot: boolean; // an empty place on the chosen track was tapped
+  metered: string; // track the level meter shows, '' is the whole song
   action: Action | null; // a button beside the message, most often Undo
   tool: Tool | null;
   version: string; // an earlier version is open and still unchanged
@@ -49,7 +53,7 @@ export interface View {
   settings: S.PhoneSettings;
 }
 /** What moves while sound runs. Kept apart, so only the timeline follows it. */
-export interface Clock { position: number; output: number; input: number; mode: Mode; at: number; glide: { to: number; ms: number } | null; hand: boolean }
+export interface Clock { position: number; output: number; input: number; mode: Mode; at: number; glide: Glide | null; hand: boolean }
 
 const LIVE = 80; // ms between two looks at the engine
 const LONG_ENOUGH = 200; // MB that must be free before recording
@@ -57,7 +61,7 @@ const LONG_ENOUGH = 200; // MB that must be free before recording
 export class Studio {
   readonly phone: DeviceInfo = engine.deviceInfo();
   view: View = {
-    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', message: '', action: null, tool: null, version: '', tab: 'tracks', panel: '', mixer: false, trackId: '', regionId: '', snap: true, zoom: 48,
+    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', message: '', good: false, copied: null, spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', panel: '', mixer: false, trackId: '', regionId: '', snap: true, zoom: 48,
     click: false, canUndo: false, canRedo: false, lastTake: '', settings: {},
   };
   clock: Clock = { position: 0, output: 0, input: 0, mode: 'stopped', at: 0, glide: null, hand: false };
@@ -86,15 +90,16 @@ export class Studio {
   subscribe = (f: () => void) => { this.watchers.add(f); return () => { this.watchers.delete(f); }; };
   onTick = (f: (c: Clock) => void) => { this.ticks.add(f); f(this.clock); return () => { this.ticks.delete(f); }; };
   set(change: Partial<View>): void {
-    this.view = { ...this.view, ...change };
+    // A tapped empty place is forgotten as soon as anything else is chosen.
+    this.view = { ...this.view, ...('regionId' in change || 'panel' in change || 'mixer' in change ? { spot: false } : {}), ...change };
     this.watchers.forEach((f) => f());
     if (this.open && ('tab' in change || 'panel' in change || 'trackId' in change || 'zoom' in change)) this.noteSession();
   }
   private tick(change: Partial<Clock>): void { this.clock = { ...this.clock, ...change, at: Date.now() }; this.ticks.forEach((f) => f(this.clock)); }
-  say = (message: string, action: Action | null = null): void => {
+  say = (message: string, action: Action | null = null, good = false): void => {
     if (this.messageTimer) clearTimeout(this.messageTimer);
-    this.set({ message, action });
-    this.messageTimer = setTimeout(this.hush, Math.max(action ? 6000 : 3500, message.length * 65));
+    this.set({ message, action, good });
+    this.messageTimer = setTimeout(this.hush, action ? 3500 : Math.max(1600, Math.min(4200, message.length * 45)));
   };
   hush = (): void => { if (this.messageTimer) clearTimeout(this.messageTimer); this.messageTimer = null; if (this.view.message) this.set({ message: '', action: null }); };
   /** Runs one piece of work at a time and turns any problem into words. */
@@ -114,9 +119,10 @@ export class Studio {
   level = (): Level => this.view.settings.level ?? suggestedLevel(this.phone);
 
   private enter(project: Project, at: Partial<View> = {}, position = 0): void {
-    this.past = []; this.future = []; this.livePeaks = []; this.changes = []; this.newest = null; this.toolBase = null; this.settle();
+    this.past = []; this.future = []; this.livePeaks = []; this.changes = []; this.newest = null; this.toolBase = null; this.settle(); this.scrubbing = false; this.saved = project;
     const track = project.tracks.find((t) => t.id === at.trackId) ?? project.tracks.find((t) => t.role === 'voice') ?? project.tracks[0];
-    this.set({ tab: 'tracks', panel: '', mixer: false, regionId: '', lastTake: '', canUndo: false, canRedo: false, tool: null, version: '', message: '', action: null, ...at, project, trackId: track?.id ?? '' });
+    this.set({ tab: 'tracks', panel: '', mixer: false, regionId: '', lastTake: '', canUndo: false, canRedo: false, tool: null, version: '', message: '', action: null, copied: null, spot: false, metered: '', ...at, project, trackId: track?.id ?? '' });
+    this.applyMeter();
     this.tick({ position, output: 0, input: 0, mode: 'stopped' });
   }
   openSong = (id: string) => this.run('Opening', async () => {
@@ -130,7 +136,7 @@ export class Studio {
     const old = await S.readVersion(id, name), known = new Set(old.assets.map((a) => a.id));
     this.enter({ ...old, id, title: now.title, cover: now.cover, assets: [...old.assets, ...now.assets.filter((a) => !known.has(a.id))] }, { version: name });
     this.newest = now;
-    this.say(`This is ${about?.title ? `"${about.title}"` : 'an earlier version'}. If you change something, it becomes the current one, and the newest stays in the history.`);
+    this.say(`${about?.title ? `"${about.title}"` : 'Earlier version'}. A change makes it the current one.`);
   });
   /** The first change to an earlier version: from now on it is the song. */
   private promote(): void {
@@ -159,7 +165,7 @@ export class Studio {
       if (s.version && (await S.listVersions(s.projectId)).some((v) => v.name === s.version) && await this.openVersion(s.projectId, s.version)) return true;
       const { project, warnings } = await S.openProject(s.projectId), tabs: Tab[] = ['tracks', 'lyrics', 'settings'], panels: Panel[] = ['', 'voice', 'effects', 'pitch', 'takes'];
       this.enter(project, { tab: tabs.find((t) => t === s.tab) ?? 'tracks', panel: panels.find((p) => p === s.panel && p !== 'takes') ?? '', trackId: s.trackId, zoom: Number.isFinite(s.zoom) ? Math.max(6, Math.min(400, s.zoom)) : 48 }, Math.max(0, s.position || 0));
-      this.say(warnings[0] ?? 'You are back where you stopped.');
+      if (warnings[0]) this.say(warnings[0]);
       return true;
     } catch { return false; }
   };
@@ -174,6 +180,7 @@ export class Studio {
     S.clearSession();
     // Sounds made for changes that were taken back are not needed any more.
     if (!this.newest) { try { const p = await S.tidySounds(this.view.project); if (p !== this.view.project) this.set({ project: p }); } catch { /* they only take space */ } }
+    this.say('Autosaved', null, true);
   };
   replaceWithVersion = (id: string, name: string) => this.run('Opening', async () => {
     const now = (await S.openProject(id)).project;
@@ -187,11 +194,13 @@ export class Studio {
   // ---- Saving. Every change is saved at once; the newest version wins. ----
   private saving: Promise<void> | null = null;
   private waiting = false;
+  private saved: Project | null = null; // what is in the file already
   save = (): Promise<void> => {
     if (this.newest) return Promise.resolve(); // an earlier version that was only looked at
+    if (this.saved === this.view.project && !this.saving) return Promise.resolve();
     if (this.saving) { this.waiting = true; return this.saving; }
     this.saving = (async () => {
-      try { await this.keeping; do { this.waiting = false; await S.saveProject(this.view.project); } while (this.waiting); }
+      try { await this.keeping; do { this.waiting = false; const now = this.view.project; await S.saveProject(now); this.saved = now; } while (this.waiting); }
       catch (e) { this.say(`Your song could not be saved: ${e instanceof Error ? e.message : e}`); }
       finally { this.saving = null; }
     })();
@@ -236,6 +245,7 @@ export class Studio {
       project, canUndo: this.past.length > 0, canRedo: this.future.length > 0, regionId: regionId && E.findRegion(project, regionId) ? regionId : '',
       trackId: project.tracks.some((t) => t.id === trackId) ? trackId : project.tracks[0]?.id ?? '',
     });
+    this.applyMeter();
     void this.save();
     if (sound && this.view.mode === 'playing') void this.reload();
   }
@@ -262,6 +272,30 @@ export class Studio {
   };
   liveMaster = (db: number): void => { engine.setMasterGain(dbToGain(db)); };
   master = (gainDb: number): void => { this.liveMaster(gainDb); this.edit({ ...this.view.project, master: { ...this.view.project.master, gainDb } }, 'Changed the mix', { sound: false }); };
+
+  /** All effects of a track on or off. Heard at once. */
+  switchFx = (id: string, on: boolean): void => {
+    const p = this.view.project, t = p.tracks[this.index(id)];
+    if (!t || E.fxOn(t) === on) return;
+    const chosen = t.effects.some((e) => e.enabled);
+    if (chosen) t.effects.forEach((e, i) => engine.setEffectEnabled(this.index(id), i, on && e.enabled));
+    this.edit(E.switchEffects(p, id, on), on ? 'Effects on' : 'Effects off', { sound: !chosen });
+  };
+  /** Points the level meter at a track, or at the whole song with ''. */
+  meter = (metered: string): void => { this.set({ metered }); this.applyMeter(); };
+  private measured = -2;
+  /** Only when it changes, because the engine then also puts the red light out. */
+  private applyMeter(): void { const at = this.view.metered ? this.index(this.view.metered) : -1; if (at !== this.measured) { this.measured = at; engine.setMeter(at); } }
+  copyClip = (): void => { const r = this.region(); if (r) { engine.feel('press'); this.set({ copied: { id: r.id, group: r.group } }); } };
+  /** Puts the copied clip at the line, on the chosen track. The line moves behind it, so pasting again repeats it. */
+  paste = (): void => {
+    const c = this.view.copied, r = c && E.pasteRegion(this.view.project, c.group, this.view.trackId, this.clock.position);
+    if (!c || !r) return;
+    engine.feel('press');
+    this.edit(r.project, 'Pasted a clip');
+    this.set({ regionId: r.id, spot: false, copied: { id: r.id, group: c.group } });
+    if (this.view.mode === 'stopped') this.seek(r.end);
+  };
 
   addVoice = (): string => { const t = E.voiceTrack(this.view.project); if (this.full()) return ''; this.edit(E.addTrack(this.view.project, t), 'Added a track'); this.set({ trackId: t.id, regionId: '' }); return t.id; };
   private full(): boolean {
@@ -292,8 +326,8 @@ export class Studio {
       }
       this.edit(next, 'Added a beat');
       this.set({ trackId: track.id });
-      this.say(!bpm ? (first ? `No steady beat was found in "${name}", so the tempo stays at ${p.tempoMap[0].bpm} BPM.` : `"${name}" is in your song.`)
-        : first ? `Tempo set to ${next.tempoMap[0].bpm} BPM from "${name}".` : Math.abs(bpm - p.tempoMap[0].bpm) < 0.5 ? `"${name}" is in your song, at the same tempo.` : `"${name}" is ${bpm} BPM and your song is ${p.tempoMap[0].bpm}.`, first || !bpm || Math.abs(bpm - p.tempoMap[0].bpm) < 0.5 ? null : { label: 'Match', run: () => this.matchTempo(E.regions(this.view.project, this.view.project.tracks.find((t) => t.id === track.id)!)[0]?.id ?? '') });
+      if (first) this.say(bpm ? `Tempo set to ${next.tempoMap[0].bpm} BPM` : `No steady beat found. The tempo stays at ${p.tempoMap[0].bpm} BPM`);
+      else if (bpm && Math.abs(bpm - p.tempoMap[0].bpm) >= 0.5) this.say(`This is ${bpm} BPM, your song is ${p.tempoMap[0].bpm}`, { label: 'Match', run: () => this.matchTempo(E.regions(this.view.project, this.view.project.tracks.find((t) => t.id === track.id)!)[0]?.id ?? '') });
     });
   };
 
@@ -308,12 +342,13 @@ export class Studio {
   }
   private clickVolume = () => (this.view.click ? 0.05 + (this.view.settings.clickVolume ?? 0.5) * 0.7 : 0);
   private applyClick(): void { engine.setClick(this.clickVolume()); }
-  toggleClick = (): void => { this.set({ click: !this.view.click }); this.applyClick(); this.say(this.view.click ? 'Metronome on' : 'Metronome off'); };
+  toggleClick = (): void => { this.set({ click: !this.view.click }); this.applyClick(); };
 
   private async load(recordOn = ''): Promise<void> {
     await player().close();
     await engine.setLevel(this.level());
     await engine.setSong(this.song(this.view.project, recordOn));
+    this.applyMeter();
   }
   private reloading = false;
   /** After an edit during playback: carry on from the same place. */
@@ -335,7 +370,7 @@ export class Studio {
 
   play = () => this.run('', async () => {
     const length = E.songLength(this.view.project);
-    if (!length) { this.say('There is nothing to play yet. Import a beat or record.'); return; }
+    if (!length) { this.say('Nothing to play yet'); return; }
     this.settle();
     const loop = E.loopOf(this.view.project);
     let from = this.clock.position >= length - 2400 ? 0 : this.clock.position;
@@ -349,9 +384,8 @@ export class Studio {
   private sendLoop(): void { const l = E.loopOf(this.view.project); engine.setLoop(l.on ? l.start : 0, l.on ? l.end : 0); }
   /** Changes the part that repeats. Heard at once, also while playing. */
   loop = (l: E.Loop): void => {
-    const was = E.loopOf(this.view.project), next = E.setLoop(this.view.project, l), now = E.loopOf(next), bar = E.framesPerBar(next);
+    const next = E.setLoop(this.view.project, l), now = E.loopOf(next);
     this.edit(next, 'Changed the loop', { sound: false, undo: false });
-    if (now.on !== was.on) this.say(now.on ? `Loop on: bars ${Math.floor(now.start / bar + 0.01) + 1} to ${Math.max(Math.floor(now.start / bar + 0.01) + 1, Math.ceil(now.end / bar - 0.01))}` : 'Loop off');
     if (this.view.mode !== 'playing') return;
     this.sendLoop();
     const at = engine.status().position;
@@ -381,8 +415,6 @@ export class Studio {
     try { await engine.record(target.uri, from, this.view.settings.countInBars ?? 1); } catch (e) { S.endTake(p); throw e; }
     this.take = { id: target.id, file: target.file, trackId: track.id, from };
     this.begin('recording');
-    if (now.headphones === 'none' && p.tracks.some((t) => t.clips.length)) this.say('Use earphones, or the microphone will also record the beat.');
-    else if (now.headphones === 'bluetooth') this.say('Bluetooth is late. Wired earphones keep you on the beat.');
   });
 
   private begin(mode: Mode): void {
@@ -422,6 +454,7 @@ export class Studio {
     const at = engine.status().position, take = this.take, result = await engine.stop();
     this.take = null;
     this.quiet();
+    this.scrubbing = false;
     if (!take) { this.tick({ position: Math.max(0, at) }); this.noteSession(); if (reason) this.say(reason); return; }
     const p = this.view.project;
     if (result.frames <= 0) { S.endTake(p); this.tick({ position: take.from }); this.say(reason || 'Nothing was recorded.'); return; }
@@ -446,28 +479,53 @@ export class Studio {
   // ---- Moving through the song by hand ----
   private grabbed = false;
   private glideFrame = 0;
+  private scrubbing = false; // the sound follows the finger
+  private ready: Promise<unknown> = Promise.resolve();
+  private lineAt = 0;
+  private lines = () => { const p = this.view.project, beat = E.framesPerBeat(p); return { bar: E.framesPerBar(p), beat, grid: beat / E.gridSteps(p, this.view.zoom / 48000) }; };
   /** A finger lies on the song. True when it was still gliding, so this touch only stops it. */
   grab = (): boolean => { const was = !!this.clock.glide; this.settle(); this.grabbed = this.view.mode !== 'recording'; return was; };
-  drag = (frame: number): void => { if (this.view.mode !== 'recording') this.tick({ position: Math.max(0, frame), hand: true }); };
+  /** `speed`: of the finger, in points per ms. A slow one feels the lines of the ruler while snap is on. */
+  drag = (frame: number, speed = 9): void => {
+    if (this.view.mode === 'recording') return;
+    let position = Math.max(0, frame);
+    if (this.view.snap && Math.abs(speed) < HARD) {
+      const scale = this.view.zoom / 48000, step = restingLine(this.lines(), scale), line = Math.round(position / step);
+      position = Math.max(0, magnet(position, step, scale));
+      if (line !== this.lineAt && Math.abs(position / step - line) * step * scale < 3) { this.lineAt = line; engine.feel(); }
+    }
+    this.follow(position);
+    this.tick({ position, hand: true });
+  };
+  /** While the song plays, it is heard as fast as it is moved. */
+  private follow(position: number): void {
+    if (this.view.mode !== 'playing') return;
+    if (!this.scrubbing) { this.scrubbing = true; this.ready = engine.scrubStart(this.clock.position).catch(() => {}); }
+    engine.scrubTo(position);
+  }
   /** The finger lifts with a speed in points per ms, and the song flows on. */
-  fling = (speed: number, moved: number, width: number): void => {
+  fling = (speed: number): void => {
     this.grabbed = false;
     const v = this.view, p = v.project, at = this.clock.position, scale = v.zoom / 48000;
     if (v.mode === 'recording') return;
-    const { to, ms } = landing({ at, speed: -speed / scale, scale, width, moved, snap: v.snap, end: E.songLength(p) + E.framesPerBar(p) * 4, bar: E.framesPerBar(p), grid: E.framesPerBeat(p) / E.gridSteps(p, scale) });
-    if (!ms) { this.seek(to); return; }
+    const glide = landing({ at, speed: -speed / scale, scale, snap: v.snap, end: E.songLength(p) + E.framesPerBar(p) * 4, ...this.lines() });
+    if (glide.ms < 8) { this.seek(glide.to); return; }
     const begun = Date.now();
-    this.tick({ glide: { to, ms }, hand: false });
+    this.tick({ glide, hand: false });
     const step = () => {
-      const x = (Date.now() - begun) / ms;
-      if (x >= 1) { this.seek(to); return; }
-      this.tick({ position: at + (to - at) * glideCurve(x) });
+      const x = (Date.now() - begun) / glide.ms;
+      if (x >= 1) { this.seek(glide.to); return; }
+      const position = at + (glide.to - at) * glideCurve(x, glide.k);
+      this.follow(position);
+      this.tick({ position });
       this.glideFrame = requestAnimationFrame(step);
     };
     this.glideFrame = requestAnimationFrame(step);
   };
   /** Stops a glide where it is. */
   settle = (): void => { this.grabbed = false; if (this.clock.hand) this.tick({ hand: false }); if (!this.clock.glide) return; cancelAnimationFrame(this.glideFrame); this.tick({ glide: null, position: Math.round(this.clock.position) }); };
+  /** The finger lifts without a movement of its own. A playing song goes on from here. */
+  letGo = (): void => { this.settle(); if (this.scrubbing) this.seek(this.clock.position); };
 
   // ---- Clip tools ----
   private region = (id = this.view.regionId) => E.findRegion(this.view.project, id)?.region;
@@ -538,9 +596,9 @@ export class Studio {
   };
   private once = (id: string, change: Partial<E.Treatment>, what: string, busy: string, said: string) => this.run(busy, async () => {
     const p = this.view.project, next = await this.make(p, id, { ...E.treatmentOf(p, id), ...change });
-    if (next && this.view.project === p) { this.edit(next, what); this.say(said, { label: 'Undo', run: this.undo }); }
+    if (next && this.view.project === p) { this.edit(next, what); if (said) this.say(said); }
   });
-  reverse = (): void => { const r = this.region(); if (r) void this.once(r.id, { reverse: !E.treatmentOf(this.view.project, r.id).reverse }, 'Reversed a clip', 'Reversing', 'Reversed'); };
+  reverse = (): void => { const r = this.region(); if (r) void this.once(r.id, { reverse: !E.treatmentOf(this.view.project, r.id).reverse }, 'Reversed a clip', 'Reversing', ''); };
   /** Speeds a clip up or down, so that its beat fits the song. */
   matchTempo = (id = this.view.regionId): void => {
     const p = this.view.project, r = this.region(id), a = r && p.assets.find((x) => x.id === r.group.takes[0].asset);
@@ -553,7 +611,7 @@ export class Studio {
       while (speed > 1.45) speed /= 2;
       while (speed < 0.69) speed *= 2;
       speed = Math.round(speed * 10000) / 10000;
-      if (this.view.tool?.kind === 'stretch' && this.view.tool.regionId === id) this.turn(speed); else await this.once(id, { speed }, 'Matched the tempo', 'Matching the tempo', `Now at ${p.tempoMap[0].bpm} BPM, with the same pitch`);
+      if (this.view.tool?.kind === 'stretch' && this.view.tool.regionId === id) this.turn(speed); else await this.once(id, { speed }, 'Matched the tempo', 'Matching the tempo', `Now ${p.tempoMap[0].bpm} BPM`);
     })();
   };
   /** As loud as it can be without distortion. */
@@ -565,7 +623,7 @@ export class Studio {
     const gainDb = Math.round(Math.max(-60, Math.min(24, -1 - 20 * Math.log10(top))) * 10) / 10, by = gainDb - r.group.gainDb;
     if (Math.abs(by) < 0.1) { this.say('This clip is already as loud as it can be.'); return; }
     this.edit(E.setRegion(p, r.id, { gainDb }), 'Normalized a clip');
-    this.say(`${by > 0 ? 'Louder' : 'Quieter'} by ${Math.abs(by).toFixed(1)} dB. Its loudest point is now at -1 dB.`, { label: 'Undo', run: this.undo });
+    this.say(`${by > 0 ? '+' : ''}${by.toFixed(1)} dB`);
   });
 
   seek = (frame: number): void => {
@@ -574,7 +632,7 @@ export class Studio {
     if (this.view.mode === 'recording') return;
     this.tick({ position });
     this.noteSession();
-    if (this.view.mode === 'playing') void engine.play(position).catch(() => void this.stop());
+    if (this.view.mode === 'playing') { this.scrubbing = false; void this.ready.then(() => engine.play(position)).catch(() => void this.stop()); }
   };
   toStart = (): void => this.seek(0);
 

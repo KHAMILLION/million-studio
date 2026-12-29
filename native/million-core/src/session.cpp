@@ -85,7 +85,7 @@ bool Recorder::finish() {
 Session::Session(const SongSpec& song, std::shared_ptr<MixControls> controls, int64_t startFrame, int prefetch)
     : song_(song), controls_(std::move(controls)), start_(startFrame), end_(song.endFrame()),
       fillAt_(startFrame), diskMix_(kMaxBlock * 2), diskMono_(kMaxBlock * 2),
-      scratch_(kMaxBlock * 2), dry_(kMaxBlock * 2), position_(startFrame) {
+      scratch_(kMaxBlock * 2), dry_(kMaxBlock * 2), measured_(kMaxBlock * 2), position_(startFrame) {
   float tail = 0;
   for (auto& spec : song_.tracks) {
     auto t = std::make_unique<Track>(size_t(std::max(prefetch, kMaxBlock * 2)) * 2);
@@ -140,7 +140,86 @@ void Session::readTrack(Track& t, int64_t frame, float* out, int frames) {
   }
 }
 
+void Session::follow(const std::atomic<int64_t>* target) {
+  target_ = target;
+  hand_ = double(start_);
+  around_ = std::vector<std::atomic<float>>(size_t(kChunk * kChunks * 2));
+  holds_ = std::vector<std::atomic<int64_t>>(size_t(kChunks));
+  for (auto& h : holds_) h.store(-1);
+}
+
+// Keeps the pieces around the finger ready, more of them on the side it moves to.
+bool Session::fillAround() {
+  const int64_t at = position_.load(std::memory_order_relaxed), to = target_->load(std::memory_order_relaxed), here = std::max<int64_t>(0, at) / kChunk, way = to >= at ? 1 : -1;
+  for (int64_t k = 0; k <= 56; ++k) {
+    const int64_t ahead = k % 4 == 3 ? -(k / 4 + 1) : k - k / 4, piece = here + way * ahead;
+    if (piece < 0 || piece * kChunk >= end_) continue;
+    auto& hold = holds_[size_t(piece % kChunks)];
+    if (hold.load(std::memory_order_relaxed) == piece) continue;
+    hold.store(-1, std::memory_order_relaxed);
+    auto& ctl = *controls_;
+    bool anySolo = false;
+    for (auto& c : ctl.tracks) anySolo |= c->solo.load(std::memory_order_relaxed);
+    std::vector<float> sum(size_t(kChunk * 2), 0.0f);
+    for (size_t t = 0; t < tracks_.size(); ++t) {
+      TrackControls& c = *ctl.tracks[t];
+      if (c.mute.load(std::memory_order_relaxed) || (anySolo && !c.solo.load(std::memory_order_relaxed))) continue;
+      const float g = c.gain.load(std::memory_order_relaxed), pan = std::clamp(c.pan.load(std::memory_order_relaxed), -1.0f, 1.0f), l = g * std::min(1.0f, 1.0f - pan), r = g * std::min(1.0f, 1.0f + pan);
+      for (int64_t f = 0; f < kChunk; f += kMaxBlock) {
+        readTrack(*tracks_[t], piece * kChunk + f, diskMix_.data(), kMaxBlock);
+        for (size_t i = 0; i < size_t(kMaxBlock); ++i) { sum[(size_t(f) + i) * 2] += diskMix_[2 * i] * l; sum[(size_t(f) + i) * 2 + 1] += diskMix_[2 * i + 1] * r; }
+      }
+    }
+    std::atomic<float>* place = &around_[size_t(piece % kChunks * kChunk * 2)];
+    for (size_t i = 0; i < sum.size(); ++i) place[i].store(sum[i], std::memory_order_relaxed);
+    hold.store(piece, std::memory_order_release);
+    return true;  // one piece at a time, so the newest place of the finger always counts
+  }
+  return false;
+}
+
+void Session::followed(float* out, int frames) noexcept {
+  const double to = double(target_->load(std::memory_order_relaxed));
+  // A jump further than sound could follow: start again there.
+  if (std::fabs(to - hand_) > 6.0 * kRate) { hand_ = to; speed_ = 0; heard_ = 0; }
+  const float master = controls_->masterGain.load(std::memory_order_relaxed);
+  const bool fading = fadeRequested_.load(std::memory_order_relaxed);
+  int64_t had = -1;
+  const std::atomic<float>* place = nullptr;
+  auto look = [&](int64_t f, int ch) -> float {
+    if (f < 0) return 0;
+    const int64_t piece = f / kChunk;
+    if (piece != had) {
+      had = piece;
+      place = holds_[size_t(piece % kChunks)].load(std::memory_order_acquire) == piece ? &around_[size_t(piece % kChunks * kChunk * 2)] : nullptr;
+    }
+    return place ? place[size_t((f % kChunk) * 2 + ch)].load(std::memory_order_relaxed) : 0;
+  };
+  float peak = 0;
+  for (int i = 0; i < frames; ++i) {
+    // The sound runs after the finger with about 50 ms, which turns its
+    // steps into one smooth movement.
+    speed_ += (std::clamp((to - hand_) / 2400.0, -16.0, 16.0) - speed_) / 600.0;
+    hand_ += speed_;
+    const double quick = std::fabs(speed_);
+    // Standing still is silence, and very fast is a little quieter.
+    const double want = fading ? 0 : std::min(1.0, quick / 0.06) / std::sqrt(std::max(1.0, quick / 2));
+    heard_ += (want - heard_) / 240.0;
+    const int64_t f = int64_t(std::floor(hand_));
+    const float x = float(hand_ - double(f)), g = float(heard_) * master;
+    for (int c = 0; c < 2; ++c) {
+      const float a = look(f, c), b = look(f + 1, c);
+      out[2 * i + c] = (a + (b - a) * x) * g;
+      peak = std::max(peak, std::fabs(out[2 * i + c]));
+    }
+  }
+  raisePeak(controls_->masterPeak, peak);
+  position_.store(int64_t(hand_), std::memory_order_relaxed);
+  if (fading && heard_ < 0.01) faded_.store(true);
+}
+
 bool Session::fill() {
+  if (target_) return fillAround();
   bool worked = false;
   for (;;) {
     size_t space = size_t(-1);
@@ -170,6 +249,7 @@ bool Session::fill() {
 
 void Session::process(const float* in, float* out, int frames) noexcept {
   FlushTinyNumbers guard;
+  if (target_) { followed(out, frames); return; }
   while (frames > 0) {
     int n = std::min(frames, kMaxBlock);
     if (countIn_ > 0) {
@@ -215,6 +295,9 @@ void Session::block(const float* in, float* out, int n) noexcept {
   bool anySolo = false;
   for (auto& c : ctl.tracks) anySolo |= c->solo.load(std::memory_order_relaxed);
 
+  const int measure = ctl.meter.track.load(std::memory_order_relaxed);
+  // Cleared here as well, because a block of the track before may have ended after the change was asked for.
+  if (measure != metered_) { meter_.reset(); metered_ = measure; ctl.meter.clear(); }
   for (size_t k = 0; k < tracks_.size(); ++k) {
     Track& t = *tracks_[k];
     TrackControls& c = *ctl.tracks[k];
@@ -266,8 +349,10 @@ void Session::block(const float* in, float* out, int n) noexcept {
       const float l = scratch_[size_t(2 * i)] * t.left, r = scratch_[size_t(2 * i + 1)] * t.right;
       peak = std::max({peak, std::fabs(l), std::fabs(r)});
       out[2 * i] += l; out[2 * i + 1] += r;
+      if (int(k) == measure) { measured_[size_t(2 * i)] = l; measured_[size_t(2 * i + 1)] = r; }
     }
     raisePeak(c.peak, peak);
+    if (int(k) == measure) meter_.run(ctl.meter, measured_.data(), n);
   }
 
   const float targetMaster = ctl.masterGain.load(std::memory_order_relaxed);
@@ -282,6 +367,7 @@ void Session::block(const float* in, float* out, int n) noexcept {
     peak = std::max({peak, std::fabs(out[2 * i]), std::fabs(out[2 * i + 1])});
   }
   raisePeak(ctl.masterPeak, peak);
+  if (measure < 0) meter_.run(ctl.meter, out, n);
   const float click = ctl.click.load(std::memory_order_relaxed);
   if (click > 0 && !fading) clicks(at, out, n, click);
   first_ = false;

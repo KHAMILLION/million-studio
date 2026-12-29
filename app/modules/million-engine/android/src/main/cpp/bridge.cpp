@@ -144,6 +144,14 @@ FN(jboolean, setTrackSolo)(JNIEnv*, jobject, jint track, jboolean on) { return e
 FN(jboolean, setMasterGain)(JNIEnv*, jobject, jfloat gain) { return engine().setMasterGain(gain); }
 FN(jboolean, setClick)(JNIEnv*, jobject, jfloat volume) { return engine().setClick(volume); }
 FN(void, setLoop)(JNIEnv*, jobject, jlong from, jlong to) { engine().setLoop(from, to); }
+FN(jstring, scrubStart)(JNIEnv* env, jobject, jlong from) { return result(env, engine().scrubStart(from)); }
+FN(void, scrubTo)(JNIEnv*, jobject, jlong frame) { engine().scrubTo(frame); }
+FN(void, setMeter)(JNIEnv*, jobject, jint track) { engine().setMeter(track); }
+FN(void, clearOver)(JNIEnv*, jobject) { engine().clearOver(); }
+FN(jstring, levels)(JNIEnv* env, jobject) {
+  const auto l = engine().levels();
+  return Json().add("left", double(l.left)).add("right", double(l.right)).add("loudness", double(l.loudness)).add("over", l.over).done(env);
+}
 FN(void, setInputDevice)(JNIEnv*, jobject, jint id) { engine().setInputDevice(id); }
 FN(jboolean, setTrackMute)(JNIEnv*, jobject, jint track, jboolean on) { return engine().setTrackMute(track, on); }
 

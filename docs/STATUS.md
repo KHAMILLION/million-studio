@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 28 December 2026, version 0.4.0.
+Last updated: 29 December 2026, version 0.5.0.
 
 A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
 
@@ -20,7 +20,7 @@ A virtual phone proves that the code runs. It does not prove real microphone, sp
 | Recording while playing | 24-bit, nothing lost, system delay estimate 94.2 ms |
 | Export | WAV, M4A and MP3 read back as the same music |
 
-The 1 dropout is within the pass mark, which allows one while starting. The ten-minute test has not been run. Everything new in 0.3.0 and 0.4.0 has not been on a real phone yet.
+The 1 dropout is within the pass mark, which allows one while starting. The ten-minute test has not been run. The owner uses test-9 (0.4.0) on this phone and reported what to change by hand, which is what 0.5.0 answers. The engine test has not been run on it again.
 
 ## 2. Implemented, and tested on a computer only
 
@@ -34,7 +34,10 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Denoise | Hiss 8 to 21 dB quieter depending on the setting, the voice unchanged within 0.6 dB, no shift in time |
 | Reverse and Normalize | Exact to the sample |
 | Changing a clip again and again, also with takes, cuts and trims | 480 random steps never lose the place in the recording. It is always made from the first recording |
-| Gliding through the song and where it rests | Tests for every rule |
+| Gliding through the song and where it rests | Tests for every rule: equally light both ways, a hard swipe rests anywhere, a careful move clicks into a line |
+| Hearing the song as fast as a finger moves it | Engine test: forwards, backwards, silent when it rests, and playing goes on after it |
+| Level meter of one track or the whole song, with a red light for clipping | Matches the reference tone of EBU Tech 3341 |
+| Copying a clip and pasting it on any track, the switch for all effects of a track | Editing tests |
 | The song player, covers, versions that open, export and take a name | Storage tests, and the computer preview |
 | Cover inside an MP3 | Byte for byte, and the music still starts on time |
 | Metronome and count-in, made inside the engine | Ticks exact to the sample. Never in an export |
@@ -46,7 +49,7 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Loudness and peak measurement | Matches the reference values of ITU-R BS.1770 |
 | MP3 and WAV import | Five real kinds of MP3 match the original sound |
 | Takes in groups, picking takes by part, split, trim, copy, move, fades | Editing tests, and 10,000 random edits that always leave a song that can be saved |
-| Project format 0.4, with an upgrade from 0.3, 0.2 and 0.1 | Format tests |
+| Project format 0.5, with an upgrade from 0.4, 0.3, 0.2 and 0.1 | Format tests |
 | Export progress across all files and steps, and cancelling | Engine tests, and the computer preview |
 | Last session, deleted songs, earlier versions | Storage tests |
 | The screens and gestures | A computer preview with a pretend engine: hold and drag, snap, trim, mixer order, undo, and being killed during a recording and while writing |
@@ -59,7 +62,8 @@ See the newest release for the result of its own run. The self test covers impor
 
 | Feature | What is missing |
 | --- | --- |
-| Everything new in 0.3.0 and 0.4.0 on a real phone | Not tested |
+| Everything new in 0.5.0 on a real phone | Not tested |
+| Clip changes, covers and tempo finding from 0.3.0 and 0.4.0 on a real phone | Not measured. The engine test covers them |
 | The song player | Pauses when the app goes to the background. Playing on needs a notification with controls, which is planned |
 | Cover in M4A files | Not there. MP3 has it |
 | M4A export | Adds about 43 ms of silence at the start, which the AAC format normally causes. WAV, AIFF and MP3 have none |

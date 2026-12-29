@@ -12,33 +12,46 @@ import { FRAMES_PER_PEAK, soundShape } from '../storage';
 // Waveforms. The engine measures each sound once; here it is only drawn, and
 // only the piece that is near the screen, so a long song stays light.
 
-const STEP = 4; // points between two lines
+const STEP = 3; // points between two lines
 const TILE = 240;
 
-function peakBetween(shape: string, from: number, to: number): number {
-  const count = shape.length >> 1, a = Math.max(0, Math.floor(from / FRAMES_PER_PEAK)), b = Math.min(count - 1, Math.max(a, Math.ceil(to / FRAMES_PER_PEAK) - 1));
+/** The loudest value of every slice, of every two slices, every four, and so on. Any stretch of sound is found in a moment, and never misses a short loud sound, so the picture stays the same while zooming. */
+type Shape = Uint8Array[];
+const ready = new Map<string, Shape>();
+function pyramid(text: string): Shape {
+  let level = new Uint8Array(text.length >> 1);
+  const digit = (i: number) => { const c = text.charCodeAt(i); return c < 58 ? c - 48 : (c | 32) - 87; };
+  for (let i = 0; i < level.length; i++) level[i] = digit(2 * i) * 16 + digit(2 * i + 1);
+  const all = [level];
+  while (level.length > 1) { const half = new Uint8Array((level.length + 1) >> 1); for (let i = 0; i < level.length; i++) if (level[i] > half[i >> 1]) half[i >> 1] = level[i]; all.push(half); level = half; }
+  return all;
+}
+/** How loud it gets between two frames, 0 to 1, as the square root of the level. */
+function loudest(shape: Shape, from: number, to: number): number {
+  const a = Math.floor(from / FRAMES_PER_PEAK), b = Math.max(a, Math.ceil(to / FRAMES_PER_PEAK) - 1), k = Math.min(shape.length - 1, Math.max(0, 31 - Math.clz32(b - a + 1))), level = shape[k];
   let top = 0;
-  for (let i = a, by = Math.max(1, Math.floor((b - a) / 8)); i <= b; i += by) top = Math.max(top, parseInt(shape.slice(i * 2, i * 2 + 2), 16));
-  return top / 255;
+  for (let i = Math.max(0, a >> k); i <= Math.min(level.length - 1, b >> k); i++) if (level[i] > top) top = level[i];
+  return b < 0 ? 0 : top / 255;
 }
 
-const Tile = memo(function Tile({ shape, source, scale, x, width, height, color, gain }: { shape: string; source: number; scale: number; x: number; width: number; height: number; color: string; gain: number }) {
+const Tile = memo(function Tile({ shape, source, scale, x, width, height, color, gain }: { shape: Shape; source: number; scale: number; x: number; width: number; height: number; color: string; gain: number }) {
   const d = useMemo(() => {
     let out = '';
-    const mid = height / 2;
+    const mid = height / 2, loud = Math.sqrt(gain);
     for (let at = STEP / 2; at < width; at += STEP) {
-      const f = source + (x + at) / scale, h = Math.max(0.8, Math.min(1, Math.sqrt(peakBetween(shape, f - STEP / 2 / scale, f + STEP / 2 / scale) * gain)) * (mid - 3));
-      out += `M${at.toFixed(1)} ${(mid - h).toFixed(1)}V${(mid + h).toFixed(1)}`;
+      const f = source + (x + at) / scale, v = Math.min(1, loudest(shape, f - STEP / 2 / scale, f + STEP / 2 / scale) * loud), h = Math.max(0.6, Math.pow(v, 0.85) * (mid - 3));
+      out += `M${at} ${(mid - h).toFixed(1)}V${(mid + h).toFixed(1)}`;
     }
     return out;
   }, [shape, source, scale, x, width, height, gain]);
-  return <Svg width={width} height={height} style={{ position: 'absolute', left: x, top: 0 }} pointerEvents="none"><Path d={d} stroke={color} strokeWidth={2.2} strokeLinecap="round" /></Svg>;
+  return <Svg width={width} height={height} style={{ position: 'absolute', left: x, top: 0 }} pointerEvents="none"><Path d={d} stroke={color} strokeWidth={1.9} strokeLinecap="round" /></Svg>;
 });
 
-function useShape(p: Project, assetId: string): string {
-  const [shape, setShape] = useState(''), asset = p.assets.find((a) => a.id === assetId);
-  useEffect(() => { let here = true; if (asset) soundShape(p, asset).then((s) => { if (here) setShape(s); }, () => {}); return () => { here = false; }; /* the file never changes */ }, [p.id, assetId]);
-  return shape;
+function useShape(p: Project, assetId: string): Shape | null {
+  const key = `${p.id}/${assetId}`, [, setSeen] = useState(''), asset = p.assets.find((a) => a.id === assetId), known = ready.get(key);
+  // Once worked out, a shape is there from the first moment, so a clip never blinks when it is drawn again.
+  useEffect(() => { let here = true; if (asset && !ready.has(key)) soundShape(p, asset).then((s) => { if (!ready.has(key)) ready.set(key, pyramid(s)); if (ready.size > 60) ready.delete(ready.keys().next().value!); if (here) setSeen(key); }, () => {}); return () => { here = false; }; /* the file never changes */ }, [key]);
+  return known ?? null;
 }
 
 /** The part of one clip between `from` and `to`, both in points from its left edge. */

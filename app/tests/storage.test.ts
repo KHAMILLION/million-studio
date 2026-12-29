@@ -100,7 +100,7 @@ test('earlier versions are kept, listed newest first, limited, and can be read a
 });
 test('the shape of a sound is worked out once and then read from storage', async () => {
   const p = createProject('Shape'); await saveProject(p); const a = { id: 'a1', file: 'audio/a1.wav', kind: 'import' as const, name: 'x', channels: 1, frames: 960, sampleRate: 48000 };
-  assert.equal(await soundShape(p, a), '10ff'); assert.equal(fs.readFileSync(inProject(p.id, 'cache', 'a1.peaks'), 'utf8'), '10ff'); assert.equal(await soundShape(p, a), '10ff'); assert.equal((globalThis as any).shapesMade, 1); deleteProject(p.id);
+  assert.equal(await soundShape(p, { ...a, frames: 480 }), '10ff'); assert.equal(fs.readFileSync(inProject(p.id, 'cache', 'a1.shape'), 'utf8'), '10ff'); assert.equal(await soundShape(p, a), '10ff'); assert.equal((globalThis as any).shapesMade, 1); deleteProject(p.id);
 });
 test('a named version is never thrown away, and versions can be renamed and deleted', async () => {
   const p = createProject('Named'); await saveProject(p); await keepVersion(p, 'First'); await renameVersion(p.id, (await listVersions(p.id))[0].name, 'The good one');
@@ -123,4 +123,10 @@ test('made sounds are erased only when neither the song nor a version uses them'
   await keepVersion({ ...full, tracks: [{ ...track, clips: [clip('b')] }] }, 'with b');
   const left = await tidySounds({ ...full, tracks: [{ ...track, clips: [clip('c')] }] });
   assert.deepEqual(left.assets.map((a) => a.id), ['a', 'b', 'c']); assert.deepEqual(fs.readdirSync(inProject(p.id, 'audio')).sort(), ['a.wav', 'b.wav', 'c.wav']); deleteProject(p.id);
+});
+test('a new name or cover does not move a song up in the list', async () => {
+  const [a, b] = [createProject('First'), createProject('Second')]; await saveProject(a); await new Promise((r) => setTimeout(r, 5)); await saveProject(b);
+  const list = async () => (await listProjects()).filter((x) => x.id === a.id || x.id === b.id), before = await list(); await new Promise((r) => setTimeout(r, 5));
+  await saveProject({ ...(await openProject(a.id)).project, title: 'Another name' }, true); const now = await list();
+  assert.deepEqual(now.map((x) => x.id), [b.id, a.id]); assert.equal(now[1].title, 'Another name'); assert.equal(now[1].modifiedAt, before[1].modifiedAt); deleteProject(a.id); deleteProject(b.id);
 });

@@ -32,8 +32,18 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 25 | A new lyric section is ready to type on at once, and each kind has its own shade of green | `ui/theme.ts`, the gesture checks |
 | 26 | The mixer is flat, without outlines, with thin lines | Compared with the owner's screenshot |
 | 27 | Clip options hang on their button. What can be turned gets a slider where the record button is | `screens/ClipTool.tsx`, engine tests |
-| 28 | Moving through the song flows freely. With snap on, only a big swipe rests on a bar, and only close-up work rests on a fine line. With snap off, never | `app/src/scroll.ts` and its tests |
+| 28 | Moving through the song flows freely both ways. With snap on, a slow or held move clicks into bars, or finer lines close up. A hard swipe rests anywhere. With snap off, never | `app/src/scroll.ts` and its tests |
 | 29 | The studio fills the whole screen. Android's bars come back with a swipe from the edge, and outside the studio | `setFullScreen`, the virtual phone |
+| 30 | A song or version repeats at its end. The player never moves on by itself | `player.ts`, the gesture checks |
+| 31 | Mixer: an FX switch as big as M and S that slides on and off and opens the effects by a tap, names by double tap, the value above a turned pan knob, track signs that select, a plus under them | `screens/Mixer.tsx`, the gesture checks |
+| 32 | A live level meter for the chosen track or the whole song, with a red light for clipping | `ui/Meter.tsx`, engine test |
+| 33 | While playing, the song is heard as fast as the finger moves it | `Session::follow`, engine test |
+| 34 | Waves stay still while zooming and show the quietest sounds. The small lines and the loop sign stay when zoomed out | `ui/wave.tsx`, `Timeline.tsx`, the preview |
+| 35 | Lyrics: a new section keeps the keyboard open, a tap on its label changes it, no guide button, no white Android bar | The virtual phone |
+| 36 | A finger scrolls the player wherever it lands. Its page also shows the lyrics and the details of the version | The virtual phone |
+| 37 | A new song name does not move the song up in the list | Storage test |
+| 38 | Copy turns into paste. An empty place on a track offers paste | The gesture checks |
+| 39 | No beginner notes for obvious things, short messages, and a green Autosaved when leaving the studio | The gesture checks |
 
 Also standing: the first release works offline and has no accounts; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 

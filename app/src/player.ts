@@ -9,6 +9,7 @@ import { songLength } from './edit';
 import { engine, suggestedLevel } from './engine';
 import { toEngineSong, type LyricSection, type Project } from './format';
 import * as S from './storage';
+import { momentText } from './ui/time';
 
 // The player for listening to finished songs, outside the studio. It has its
 // own copy of the song, so listening never changes anything. There is one
@@ -25,8 +26,9 @@ export interface Playing {
   repeat: boolean;
   before: boolean; after: boolean; // is there another song on that side
   message: string;
+  details: { label: string; value: string }[]; // what there is to know about this version
 }
-const CLOSED: Playing = { id: '', version: '', title: '', about: '', cover: '', seed: '', lyrics: [], length: 0, state: 'paused', full: false, repeat: false, before: false, after: false, message: '' };
+const CLOSED: Playing = { id: '', version: '', title: '', about: '', cover: '', seed: '', lyrics: [], length: 0, state: 'paused', full: false, repeat: true, before: false, after: false, message: '', details: [] };
 
 export class Player {
   view: Playing = CLOSED;
@@ -39,6 +41,7 @@ export class Player {
   private line: Promise<unknown> = Promise.resolve();
   private held = false; // a finger is on the position bar
   private ticket = 0;
+  private turning = false;
 
   constructor() { AppState.addEventListener('change', (s) => { if (s === 'background') void this.pause(); }); }
 
@@ -64,11 +67,20 @@ export class Player {
       const n = this.songs.indexOf(id), length = songLength(p);
       if (!length) throw new Error('There is nothing to hear in this song yet.');
       this.project = p;
-      this.set({ id, version, title: p.title, seed: id, cover: S.coverUri(p), lyrics: p.lyrics.filter((l) => l.text.trim()), length, about: `${version ? 'Earlier version, ' : ''}${p.tempoMap[0].bpm} BPM`, state: 'loading', message: '', before: n > 0, after: n >= 0 && n < this.songs.length - 1 });
+      this.set({ id, version, title: p.title, seed: id, cover: S.coverUri(p), lyrics: p.lyrics.filter((l) => l.text.trim()), length, about: `${version ? 'Earlier version, ' : ''}${p.tempoMap[0].bpm} BPM`, state: 'loading', message: '', details: await this.about(p, id, version), before: n > 0, after: n >= 0 && n < this.songs.length - 1 });
       this.at(0);
       await this.begin(mine);
     });
   };
+  private async about(p: Project, id: string, version: string): Promise<{ label: string; value: string }[]> {
+    const all = await S.listVersions(id), v = version ? all.find((x) => x.name === version) : undefined, parts = p.tracks.filter((t) => t.clips.length);
+    return [
+      ...(v ? [{ label: 'Version', value: v.title ?? 'Earlier version' }, { label: 'What changed', value: v.note }] : [{ label: 'Version', value: 'Current' }, { label: 'What changed', value: all[0]?.note ?? '' }]),
+      { label: 'Saved', value: momentText(v?.at ?? p.modifiedAt) },
+      { label: 'Tempo', value: `${p.tempoMap[0].bpm} BPM, ${p.timeSignatures[0]?.numerator ?? 4}/${p.timeSignatures[0]?.denominator ?? 4}` },
+      { label: parts.length === 1 ? 'Track' : 'Tracks', value: parts.map((t) => t.name).join(', ') },
+    ].filter((x) => x.value);
+  }
   private async begin(mine: number): Promise<void> {
     const p = this.project;
     if (!p || mine !== this.ticket) return;
@@ -85,7 +97,8 @@ export class Player {
   private look = (): void => {
     const s = engine.status();
     if (!this.held) this.at(s.position);
-    if (s.state === 'ended') { if (this.view.repeat) void this.seek(0); else if (this.view.after) void this.step(1); else void this.pause(true); }
+    // A song starts again, or stops when Repeat is off. It never moves on to another one by itself.
+    if (s.state === 'ended') { if (this.turning) return; this.turning = true; void (this.view.repeat ? this.seek(0) : this.pause(true)).finally(() => { this.turning = false; }); }
     else if (s.state === 'deviceLost' || s.interrupted) void this.pause();
   };
   private quiet(): void { if (this.timer) clearInterval(this.timer); this.timer = null; }

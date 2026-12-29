@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "million/effects.h"
+#include "million/meter.h"
 #include "million/spsc_ring.h"
 #include "million/wav.h"
 
@@ -70,6 +71,7 @@ struct MixControls {
   std::atomic<float> masterGain{1.0f};
   std::atomic<float> masterPeak{0.0f};
   std::atomic<float> click{0.0f};
+  Meter meter;
 };
 
 // Writes the microphone to disk while the song plays.
@@ -116,6 +118,11 @@ class Session {
   void requestFadeOut() { fadeRequested_.store(true); }
   bool faded() const { return faded_.load(); }
 
+  // Turns this session into one that follows a finger: the song is heard as
+  // fast as `target` moves, forwards and backwards, like tape under a hand.
+  // Effects rest meanwhile. Call before open().
+  void follow(const std::atomic<int64_t>* target);
+
   Recorder* recorder = nullptr;  // set before the session is published
   bool runPastEnd = false;       // recording continues after the last clip
   // Clicks heard before the song and the recording start. Set before publishing.
@@ -135,6 +142,8 @@ class Session {
   void readTrack(Track& t, int64_t frame, float* stereo, int frames);
   void block(const float* in, float* out, int frames) noexcept;
   void clicks(int64_t frame, float* out, int frames, float gain) noexcept;
+  bool fillAround();                                       // disk thread, while following
+  void followed(float* out, int frames) noexcept;          // audio thread, while following
 
   SongSpec song_;
   std::shared_ptr<MixControls> controls_;
@@ -147,6 +156,15 @@ class Session {
   float master_ = 0, fade_ = 1;
   int64_t countIn_ = 0;  // audio thread only, once published
   bool first_ = true;
+  // Sound around the finger, ready to be read in any direction and speed.
+  static constexpr int64_t kChunk = 4096, kChunks = 96;  // eight seconds
+  const std::atomic<int64_t>* target_ = nullptr;
+  std::vector<std::atomic<float>> around_;
+  std::vector<std::atomic<int64_t>> holds_;  // which piece of the song each place has
+  double hand_ = 0, speed_ = 0, heard_ = 0;  // audio thread only
+  MeterReader meter_;
+  int metered_ = -1;
+  std::vector<float> measured_;
   std::atomic<int64_t> position_, missed_{0};
   std::atomic<bool> ended_{false}, fadeRequested_{false}, faded_{false};
 };

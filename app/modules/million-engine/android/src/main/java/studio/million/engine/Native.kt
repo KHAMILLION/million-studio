@@ -29,6 +29,11 @@ internal object Native {
   external fun setTrackSolo(track: Int, on: Boolean): Boolean
   external fun setMasterGain(gain: Float): Boolean
   external fun setClick(volume: Float): Boolean
+  external fun scrubStart(from: Long): String
+  external fun scrubTo(frame: Long)
+  external fun setMeter(track: Int)
+  external fun clearOver()
+  external fun levels(): String
   external fun setLoop(from: Long, to: Long)
   external fun setInputDevice(id: Int)
   external fun setTrackMute(track: Int, on: Boolean): Boolean

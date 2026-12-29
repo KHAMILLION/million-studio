@@ -37,6 +37,10 @@ If storage stalls, a track misses audio. When it catches up, the late part is sk
 
 A singer hears the beat late, and the microphone signal arrives later still. The take is placed by skipping that total delay at its start. The delay comes from the app's own test through the speaker, or from Android's estimate, and the user can move the vocal by hand.
 
+### Following a finger, and the meter
+
+While the song is moved during playing, the screen only says where the finger is. The engine reads the sound around that place ahead of time and plays it as fast as the place moves, both ways, inside the audio thread. The level meter is measured there too: the peak of both sides and the loudness of the last 400 ms (EBU R 128, momentary), of one track after its volume, or of the whole song. The screen reads the numbers twenty times a second.
+
 ### One mixer
 
 Playback and export both use `Session`. A test proves they produce the same samples, so an exported song is the song that was heard.

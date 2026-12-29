@@ -11,6 +11,8 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.WindowInsets
@@ -46,6 +48,10 @@ class MillionEngineModule : Module() {
     Function("setTrackSolo") { track: Int, on: Boolean -> Native.setTrackSolo(track, on) }
     Function("setMasterGain") { gain: Float -> Native.setMasterGain(gain) }
     Function("setClick") { volume: Float -> Native.setClick(volume) }
+    Function("scrubTo") { frame: Double -> Native.scrubTo(frame.toLong()) }
+    Function("setMeter") { track: Int -> Native.setMeter(track) }
+    Function("clearOver") { Native.clearOver() }
+    Function("levels") { Native.levels() }
     Function("setLoop") { from: Double, to: Double -> Native.setLoop(from.toLong(), to.toLong()) }
     Function("setInputDevice") { id: Int -> Native.setInputDevice(id) }
     Function("inputs") { inputs() }
@@ -67,6 +73,9 @@ class MillionEngineModule : Module() {
     }
     AsyncFunction("play") Coroutine { from: Double ->
       withContext(Dispatchers.IO) { begin(); Native.play(from.toLong()) }
+    }
+    AsyncFunction("scrubStart") Coroutine { from: Double ->
+      withContext(Dispatchers.IO) { Native.scrubStart(from.toLong()) }
     }
     AsyncFunction("record") Coroutine { uri: String, from: Double, countInBars: Int ->
       withContext(Dispatchers.IO) { begin(); Native.record(Files.path(uri), from.toLong(), countInBars) }
@@ -129,7 +138,7 @@ class MillionEngineModule : Module() {
     }
 
     // Coming back from another app, Android may show its bars again.
-    OnActivityEntersForeground { if (fullScreen) setFullScreen(true) }
+    OnActivityEntersForeground { blackWindow(); if (fullScreen) setFullScreen(true) }
     OnDestroy { Native.stop(); end() }
   }
 
@@ -157,10 +166,33 @@ class MillionEngineModule : Module() {
     keepScreenOn(false)
   }
 
+  /**
+   * Black everywhere the app itself does not draw. When the keyboard opens,
+   * Android shows strips of the window behind the app, beside the camera and
+   * behind its own bars, and they are white unless told otherwise.
+   */
+  private fun blackWindow() {
+    val window = appContext.currentActivity?.window ?: return
+    window.decorView.post {
+      window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+      @Suppress("DEPRECATION")
+      window.statusBarColor = Color.TRANSPARENT
+      @Suppress("DEPRECATION")
+      window.navigationBarColor = Color.TRANSPARENT
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { window.isStatusBarContrastEnforced = false; window.isNavigationBarContrastEnforced = false }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        // White signs on our black, never dark signs on a light strip.
+        window.insetsController?.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
+        window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
+      }
+    }
+  }
+
   private var fullScreen = false
   /** Hides Android's own bars. A swipe from the edge shows them for a moment. */
   private fun setFullScreen(on: Boolean) {
     fullScreen = on
+    blackWindow()
     val window = appContext.currentActivity?.window ?: return
     window.decorView.post {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

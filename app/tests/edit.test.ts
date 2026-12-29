@@ -181,3 +181,21 @@ test('a late voice at the start of the song can be moved earlier', () => {
   let p = song(); const id = onlyRegion(p).id, t = vocal(p).id; p = E.nudgeRegion(p, id, -2400);
   assert.equal(onlyRegion(p).start, 0); assert.equal(moment(p, t, 0)!.at, 2400); p = E.nudgeRegion(p, id, 4800); assert.equal(onlyRegion(p).start, 4800); assert.equal(moment(p, t, 4800)!.at, 2400);
 });
+test('a copied clip can be pasted again and again, on any track, and never lands inside another one', () => {
+  let p = song(); const id = vocal(p).id, copied = onlyRegion(p).group, a = E.pasteRegion(p, copied, id, s(3))!;
+  // The line stood inside the clip, so the copy goes right behind it.
+  assert.equal(a.end, s(20)); assert.deepEqual(E.regions(a.project, vocal(a.project)).map((r) => [r.start, r.end]), [[0, s(10)], [s(10), s(20)]]);
+  const b = E.pasteRegion(a.project, copied, id, a.end)!; assert.deepEqual(E.regions(b.project, vocal(b.project)).map((r) => r.start), [0, s(10), s(20)]);
+  p = E.addTrack(b.project, E.voiceTrack(b.project)); const other = p.tracks[p.tracks.length - 1], c = E.pasteRegion(p, copied, other.id, s(33.3))!;
+  assert.deepEqual(E.regions(c.project, c.project.tracks.find((t) => t.id === other.id)!).map((r) => [r.id, r.start, r.end]), [[c.id, s(33.3), s(43.3)]]);
+  const ids = c.project.tracks.flatMap((t) => [...t.takeGroups.map((g) => g.id), ...t.clips.map((x) => x.id)]); assert.equal(new Set(ids).size, ids.length); parseProject(serialiseProject(c.project));
+  assert.equal(E.pasteRegion(createProject('Other song'), copied, id, 0), null);
+});
+test('the switch of all effects keeps the choice, and starts with the first preset where there was none', () => {
+  let p = song(); const id = vocal(p).id; assert.equal(E.fxOn(vocal(p)), false);
+  p = E.switchEffects(p, id, true); assert.equal(E.presetOf(vocal(p)), 0); assert.ok(E.fxOn(vocal(p)));
+  p = E.applyPreset(p, id, 3); p = E.switchEffects(p, id, false); assert.equal(E.fxOn(vocal(p)), false); assert.equal(E.presetOf(vocal(p)), 3);
+  const at = E.vocalIndex(p), heardFx = (x: Project) => toEngineSong(x, () => '').song.tracks[at].effects.some((e) => e.enabled); assert.equal(heardFx(p), false);
+  p = parseProject(serialiseProject(p)).project; assert.equal(vocal(p).effectsOff, true);
+  assert.ok(heardFx(E.switchEffects(p, id, true))); assert.ok(E.fxOn(vocal(E.applyPreset(p, id, 1))));
+});

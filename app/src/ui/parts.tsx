@@ -69,11 +69,11 @@ export const Line = () => <View style={u.line} />;
  * the end. With `rest`, it holds on to that value for a moment as it passes,
  * and two quick taps go back to it.
  */
-export function Slider({ label, value, min = 0, max = 1, rest, from, onChange, onDone, color = C.white, track = 'rgba(255,255,255,0.24)', text, disabled, big }: {
-  label: string; value: number; min?: number; max?: number; rest?: number; from?: number; onChange?: (v: number) => void; onDone?: (v: number) => void; color?: string; track?: string; text?: string; disabled?: boolean; big?: boolean;
+export function Slider({ label, value, min = 0, max = 1, rest, from, onChange, onDone, color = C.white, track = 'rgba(255,255,255,0.24)', text, disabled, big, calm }: {
+  label: string; value: number; min?: number; max?: number; rest?: number; from?: number; onChange?: (v: number) => void; onDone?: (v: number) => void; color?: string; track?: string; text?: string; disabled?: boolean; big?: boolean; /** Stands in a page that scrolls: takes the finger only when it moves sideways. */ calm?: boolean;
 }) {
   const [live, setLive] = useState<number | null>(null), box = useRef({ width: 1, from: 0, tapped: 0, resting: false });
-  const act = useRef({ onChange, onDone, min, max, value, disabled, rest }); act.current = { onChange, onDone, min, max, value, disabled, rest };
+  const act = useRef({ onChange, onDone, min, max, value, disabled, rest, calm }); act.current = { onChange, onDone, min, max, value, disabled, rest, calm };
   const pan = useMemo(() => {
     const share = (v: number) => (v - act.current.min) / (act.current.max - act.current.min);
     const at = (dx: number) => {
@@ -84,7 +84,8 @@ export function Slider({ label, value, min = 0, max = 1, rest, from, onChange, o
     };
     const end = (dx: number) => { setLive(null); if (Math.abs(dx) > 1) { box.current.tapped = 0; act.current.onDone?.(at(dx)); } };
     return PanResponder.create({
-      onStartShouldSetPanResponder: () => !act.current.disabled, onStartShouldSetPanResponderCapture: () => !act.current.disabled, onPanResponderTerminationRequest: () => false,
+      onStartShouldSetPanResponder: () => !act.current.disabled && !act.current.calm, onStartShouldSetPanResponderCapture: () => !act.current.disabled && !act.current.calm, onPanResponderTerminationRequest: () => false,
+      onMoveShouldSetPanResponder: (_, g) => !act.current.disabled && Math.abs(g.dx) > 4 && Math.abs(g.dx) > Math.abs(g.dy),
       // Touching the bar anywhere picks the handle up without a jump.
       onPanResponderGrant: () => { const a = act.current; box.current.from = share(a.value); box.current.resting = a.rest !== undefined && a.value === a.rest; setLive(a.value); },
       onPanResponderMove: (_, g) => { const v = at(g.dx); setLive(v); act.current.onChange?.(v); },
@@ -139,13 +140,15 @@ export function PanKnob({ label, value, onChange, onDone, color, needle }: { lab
       onAccessibilityAction={(e) => { const n = Math.max(-1, Math.min(1, v + (e.nativeEvent.actionName === 'increment' ? 0.1 : -0.1))); onChange(n); onDone(n); }} style={u.panKnob} hitSlop={6}>
       <Svg width={40} height={38} viewBox="0 0 40 38" pointerEvents="none">{MARKS.map(([x, y], i) => <Circle key={i} cx={x} cy={y} r={0.9} fill={color} fillOpacity={0.75} />)}<Circle cx={20} cy={18} r={11.5} fill={color} /><Path d={`M${(20 + 4 * Math.sin(a)).toFixed(1)} ${(18 - 4 * Math.cos(a)).toFixed(1)}L${(20 + 9 * Math.sin(a)).toFixed(1)} ${(18 - 9 * Math.cos(a)).toFixed(1)}`} stroke={needle} strokeWidth={2.2} strokeLinecap="round" /></Svg>
       <Text style={[u.lr, { color, left: 0 }]}>L</Text><Text style={[u.lr, { color, right: 0 }]}>R</Text>
+      {/* While it is turned, the value stands above the finger, minus for left and plus for right. */}
+      {live !== null && <View pointerEvents="none" style={u.panValue}><Text style={u.panText}>{`${v > 0 ? '+' : v < 0 ? '-' : ''}${Math.round(Math.abs(v) * 100)}`}</Text></View>}
     </View>
   );
 }
 
 // ---- Things that lie over the screen ----
 
-export interface MenuItem { label: string; icon?: IconName; onPress: () => unknown; danger?: boolean; note?: string; on?: boolean; disabled?: boolean; value?: string; more?: boolean; line?: boolean }
+export interface MenuItem { label: string; icon?: IconName; onPress: () => unknown; danger?: boolean; note?: string; on?: boolean; disabled?: boolean; value?: string; more?: boolean; line?: boolean; dot?: string }
 /** A list of choices. With `pop` it hangs on the button that opened it, otherwise it comes up from the bottom. */
 export function Menu({ title, items, onClose, pop }: { title?: string; items: MenuItem[] | null; onClose: () => void; pop?: boolean }) {
   if (!items) return null;
@@ -154,7 +157,7 @@ export function Menu({ title, items, onClose, pop }: { title?: string; items: Me
 const Items = ({ items, onClose, tight }: { items: MenuItem[]; onClose: () => void; tight?: boolean }) => <>{items.map((m) => (
   <View key={m.label}>{m.line && <View style={u.split} />}
     <Tap label={m.label} on={m.on} disabled={m.disabled} onPress={() => { onClose(); m.onPress(); }} style={[u.menuItem, tight && u.popItem]}>
-      {m.icon && <Icon name={m.icon} size={tight ? 21 : 20} color={m.danger ? C.bad : C.white} />}<View style={u.grow}><Txt style={[u.rowTitle, m.danger && { color: C.bad }]}>{m.label}</Txt>{m.note ? <Txt style={u.note}>{m.note}</Txt> : null}</View>{m.value ? <Txt style={{ color: C.brand, fontSize: 13, fontWeight: '600' }}>{m.value}</Txt> : null}{m.on && <Icon name="check" color={C.brand} />}{m.more && <Icon name="right" size={16} color={C.soft} />}
+      {m.dot && <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: m.dot }} />}{m.icon && <Icon name={m.icon} size={tight ? 21 : 20} color={m.danger ? C.bad : C.white} />}<View style={u.grow}><Txt style={[u.rowTitle, m.danger && { color: C.bad }]}>{m.label}</Txt>{m.note ? <Txt style={u.note}>{m.note}</Txt> : null}</View>{m.value ? <Txt style={{ color: C.brand, fontSize: 13, fontWeight: '600' }}>{m.value}</Txt> : null}{m.on && <Icon name="check" color={C.brand} />}{m.more && <Icon name="right" size={16} color={C.soft} />}
     </Tap></View>
 ))}</>;
 
@@ -172,7 +175,7 @@ function Popover({ title, items, onClose }: { title?: string; items: MenuItem[];
       <View ref={box} collapsable={false} style={u.grow} onLayout={() => box.current?.measureInWindow((hx, hy, width, height) => setHost({ x: hx, y: hy, width, height }))}>
         <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.45)' }]} onPress={onClose} accessibilityLabel="Close menu" />
         <Animated.View style={[u.pop, { left: x, top: y, height: tall ? high : undefined, opacity: show, transform: [{ scale: show.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }] }]}>
-          <ScrollView bounces={false} showsVerticalScrollIndicator={false}><View style={{ paddingVertical: 8 }} onLayout={(e) => setTall(Math.ceil(e.nativeEvent.layout.height))}>
+          <ScrollView bounces={false} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="always"><View style={{ paddingVertical: 8 }} onLayout={(e) => setTall(Math.ceil(e.nativeEvent.layout.height))}>
             {title ? <Txt style={u.popTitle} lines={1}>{title}</Txt> : null}<Items items={items} onClose={onClose} tight />
           </View></ScrollView>
         </Animated.View>
@@ -197,7 +200,7 @@ export function Sheet({ title, children, onClose }: { title?: string; children: 
     <Layer onBack={onClose}>
       <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.6)' }]} onPress={onClose} accessibilityLabel="Close menu" />
       <Animated.View {...hands} style={[u.sheet, { maxHeight: height * 0.8, paddingBottom: 22 + bottom, transform: [{ translateY: y }] }]}><View style={u.grab} />
-        {title ? <Txt style={u.sheetTitle} lines={2}>{title}</Txt> : null}<ScrollView bounces={false} style={{ flexGrow: 0 }}>{children}</ScrollView>
+        {title ? <Txt style={u.sheetTitle} lines={2}>{title}</Txt> : null}<ScrollView bounces={false} style={{ flexGrow: 0 }} keyboardShouldPersistTaps="always">{children}</ScrollView>
       </Animated.View>
     </Layer>
   );
@@ -231,6 +234,7 @@ export const u = StyleSheet.create({
   radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: C.faint, alignItems: 'center', justifyContent: 'center' }, radioDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: C.brand },
   slider: { height: 36, justifyContent: 'center', flexGrow: 1 }, bar: { position: 'absolute', height: 3, borderRadius: 2 }, track: { position: 'absolute', left: 0, right: 0, height: 1.5, borderRadius: 1 },
   panKnob: { width: 40, height: 38 }, lr: { position: 'absolute', bottom: 0, fontSize: 9, lineHeight: 11, fontWeight: '600' },
+  panValue: { position: 'absolute', left: -2, right: -2, bottom: 42, height: 34, borderRadius: 11, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', elevation: 6 }, panText: { fontSize: 14, fontWeight: '800', color: C.black, fontVariant: ['tabular-nums'] },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: C.pop, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingTop: 10, paddingBottom: 26 }, grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginBottom: 12, backgroundColor: 'rgba(255,255,255,0.28)' },
   sheetTitle: { fontSize: 18, fontWeight: '700', paddingHorizontal: 22, marginBottom: 8 }, sheetTitle2: { fontSize: 19, fontWeight: '700' }, menuItem: { minHeight: 52, paddingHorizontal: 22, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 14 },
   pop: { position: 'absolute', width: WIDE, borderRadius: 24, backgroundColor: C.pop, overflow: 'hidden', elevation: 12 }, popItem: { minHeight: 48, paddingHorizontal: 18, gap: 16 }, popTitle: { fontSize: 13, fontWeight: '600', color: C.soft, paddingHorizontal: 18, paddingTop: 6, paddingBottom: 6 }, split: { height: 1, backgroundColor: C.line, marginVertical: 5 },

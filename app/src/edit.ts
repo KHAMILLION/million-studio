@@ -33,9 +33,16 @@ export const PRESETS: { name: string; about: string; effects: Omit<Effect, 'id'>
 /** A starting chain with ordinary, gentle settings, all switched off. */
 export const vocalEffects = (): Effect[] => PRESETS[0].effects.map((e) => ({ ...e, params: { ...e.params, ...(e.type === 'million.reverb' ? { decaySec: 1.6, damping: 0.4, mix: 0.22 } : {}) }, enabled: false, id: newId('fx') }));
 export const applyPreset = (p: Project, trackId: string, index: number | null): Project =>
-  mapTrack(p, trackId, (t) => ({ ...t, effects: index === null ? t.effects.map((e) => ({ ...e, enabled: false })) : PRESETS[index].effects.map((e) => ({ ...e, params: { ...e.params }, id: newId('fx') })) }));
+  mapTrack(p, trackId, (t) => ({ ...t, effectsOff: undefined, effects: index === null ? t.effects.map((e) => ({ ...e, enabled: false })) : PRESETS[index].effects.map((e) => ({ ...e, params: { ...e.params }, id: newId('fx') })) }));
 export const changeEffect = (p: Project, trackId: string, index: number, change: Partial<Pick<Effect, 'enabled' | 'params'>>): Project =>
-  mapTrack(p, trackId, (t) => ({ ...t, effects: t.effects.map((e, i) => (i === index ? { ...e, ...change } : e)) }));
+  mapTrack(p, trackId, (t) => ({ ...t, effectsOff: undefined, effects: t.effects.map((e, i) => (i === index ? { ...e, ...change } : e)) }));
+/** Are effects heard on this track? */
+export const fxOn = (t: Track): boolean => !t.effectsOff && t.effects.some((e) => e.enabled);
+/** One switch for all effects. Switched on where none was chosen yet, it starts with the first preset. */
+export const switchEffects = (p: Project, trackId: string, on: boolean): Project => {
+  const t = p.tracks.find((x) => x.id === trackId);
+  return !t ? p : on && !t.effects.some((e) => e.enabled) ? applyPreset(p, trackId, 0) : mapTrack(p, trackId, (x) => ({ ...x, effectsOff: on ? undefined : true }));
+};
 /** The preset a track uses, or -1 when it was changed by hand or uses none. */
 export const presetOf = (t: Track): number => PRESETS.findIndex((x) => x.effects.length === t.effects.length && x.effects.every((e, i) => {
   const o = t.effects[i];
@@ -224,6 +231,15 @@ export function splitRegion(p: Project, id: string, at: number): { project: Proj
   return { project, right };
 }
 export const deleteRegion = (p: Project, id: string): Project => edit(p, id, () => []);
+/** Puts a copied clip on a track. Where another clip already lies, it goes right behind that one. */
+export function pasteRegion(p: Project, copied: TakeGroup, trackId: string, at: number): { project: Project; id: string; end: number } | null {
+  const track = p.tracks.find((t) => t.id === trackId && t.type === 'audio');
+  if (!track || !copied.takes.every((k) => p.assets.some((a) => a.id === k.asset))) return null;
+  let start = Math.max(0, Math.round(at));
+  for (const r of regions(p, track)) if (start >= r.start && start < r.end - 480) start = r.end;
+  const g = { ...freshIds(copied), startFrame: copied.startFrame }, placed = slide(g, start - g.startFrame);
+  return { project: mapTrack(p, trackId, (t) => write(p, t, placed)), id: placed.id, end: start + placed.lengthFrames };
+}
 /** A copy straight after the original. */
 export function copyRegion(p: Project, id: string, at?: number): { project: Project; copy: string } | null {
   const r = findRegion(p, id)?.region;

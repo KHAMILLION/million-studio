@@ -2,51 +2,54 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// How the song keeps moving after a swipe. Only numbers here, so it can be tested alone.
+// How the song moves under a finger and after it. Only numbers here, so it can be tested alone.
+//
+// A hard swipe always flows freely, at the speed the finger had. A careful
+// move, with the finger held on the song, clicks into the lines of the ruler
+// when snap is on.
 
 export const GLIDE = 480; // ms in which the speed falls to about a third
-export const GLIDE_MS = GLIDE * 5; // after this it stands still
-const BIG = 0.55; // of the screen: a swipe that goes further than this is a journey, not a small move
-export const CLOSE_UP = 240; // points for each second of music: zoomed in for exact work
+export const HARD = 0.45; // points per ms: from here on it is a swipe and not a careful move
+const ROOM = 44; // points a line must have around it before the song rests on it
+const PULL = 13; // points from a line in which it draws the song in
 
-export interface Swipe {
+export interface Lines { bar: number; beat: number; grid: number } // frames
+/** The finest line that still has room around it: bars from far away, parts of a beat close up. */
+export const restingLine = (l: Lines, scale: number): number => [l.grid, l.beat, l.bar].find((s) => s * scale >= ROOM) ?? l.bar;
+
+export interface Glide { to: number; ms: number; k: number }
+export interface Swipe extends Lines {
   at: number; // frame under the line when the finger lifts
   speed: number; // frames per ms, forwards is positive
   scale: number; // points per frame
-  width: number; // of the screen
   end: number; // last frame that makes sense
   snap: boolean;
-  bar: number; // frames
-  grid: number; // frames of the finest line on the ruler
-  moved: number; // points the finger went
 }
-/**
- * Where a swipe comes to rest. With snap off it is always free. With snap on, a
- * big swipe lands on a bar, and close-up work lands on the nearest line of the
- * ruler. Everything in between is free too.
- */
-export function landing(s: Swipe): { to: number; ms: number } {
-  const hold = (f: number) => Math.max(0, Math.min(Math.max(s.end, s.at), f));
-  const slow = Math.abs(s.speed * s.scale) < 0.08; // points per ms: the finger had stopped
-  const free = hold(s.at + (slow ? 0 : s.speed * GLIDE)), way = Math.abs(free - s.at) * s.scale + Math.abs(s.moved);
-  let to = free;
-  if (s.snap && free > 0) {
-    const near = (step: number) => {
-      const n = hold(Math.round(free / step) * step);
-      // Never back against the swipe.
-      return slow || (n - s.at) * s.speed >= 0 ? n : hold((s.speed > 0 ? Math.ceil(s.at / step) : Math.floor(s.at / step)) * step);
-    };
-    if (!slow && way > s.width * BIG) to = near(s.bar);
-    else if (s.scale * 48000 >= CLOSE_UP) to = near(s.grid);
+/** Where a movement comes to rest and how long it takes. */
+export function landing(s: Swipe): Glide {
+  const end = Math.max(s.end, s.at), fast = Math.abs(s.speed * s.scale);
+  if (!s.snap || fast >= HARD) {
+    if (fast < 0.04) return { to: Math.round(s.at), ms: 0, k: 1 };
+    const way = s.speed * GLIDE, free = s.at + way * (1 - Math.exp(-5));
+    if (free >= 0 && free <= end) return { to: Math.round(free), ms: GLIDE * 5, k: 5 };
+    // It reaches the start or the end on the way. It must not slow down for
+    // that before it gets there, or the song would feel heavy.
+    const to = free < 0 ? 0 : end, share = Math.min(0.9932, (to - s.at) / way), k = -Math.log(1 - share);
+    return { to: Math.round(to), ms: Math.max(0, GLIDE * k), k: Math.max(0.01, k) };
   }
-  to = Math.round(to);
-  const points = Math.abs(to - s.at) * s.scale;
-  return { to, ms: points < 0.5 ? 0 : slow ? 160 : GLIDE_MS };
+  const step = restingLine(s, s.scale), to = Math.max(0, Math.round((s.at + s.speed * 110) / step) * step), points = Math.abs(to - s.at) * s.scale;
+  return { to: Math.round(to), ms: points < 0.5 ? 0 : Math.min(260, 120 + points * 3), k: 4 };
 }
 /** Share of the way after `x` (0 to 1) of the time. Starts at the finger's speed and fades out. */
-export const glideCurve = (x: number): number => (x >= 1 ? 1 : (1 - Math.exp(-5 * x)) / (1 - Math.exp(-5)));
+export const glideCurve = (x: number, k = 5): number => (x >= 1 ? 1 : (1 - Math.exp(-k * x)) / (1 - Math.exp(-k)));
 
-/** Remembers the last moments of a finger, to know its speed when it lifts. */
+/** A careful finger feels the lines: close to one, the song moves less than the finger. Never a jump. */
+export function magnet(frame: number, step: number, scale: number): number {
+  const line = Math.round(frame / step) * step, off = (frame - line) * scale;
+  return Math.abs(off) >= PULL ? frame : line + (off * Math.abs(off)) / PULL / scale;
+}
+
+/** Remembers the last moments of a finger, to know its speed. */
 export class Finger {
   private seen: { x: number; t: number }[] = [];
   reset(): void { this.seen = []; }
@@ -55,6 +58,6 @@ export class Finger {
   speed(t = Date.now()): number {
     const last = this.seen[this.seen.length - 1], from = this.seen.find((s) => last && last.t - s.t <= 90);
     if (!last || !from || t - last.t > 70 || last.t - from.t < 8) return 0;
-    return Math.max(-6, Math.min(6, (last.x - from.x) / (last.t - from.t)));
+    return Math.max(-7, Math.min(7, (last.x - from.x) / (last.t - from.t)));
   }
 }

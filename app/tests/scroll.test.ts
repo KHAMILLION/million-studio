@@ -5,37 +5,41 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { Finger, GLIDE, GLIDE_MS, glideCurve, landing, type Swipe } from '../src/scroll.ts';
+import { Finger, GLIDE, glideCurve, HARD, landing, magnet, restingLine, type Glide, type Swipe } from '../src/scroll.ts';
 
-const BAR = 96000, GRID = 6000; // 120 BPM
-const swipe = (points: number, zoom: number, more: Partial<Swipe> = {}): Swipe => ({ at: 500123, speed: points / (zoom / 48000), scale: zoom / 48000, width: 360, end: 48000 * 180, snap: true, bar: BAR, grid: GRID, moved: 120, ...more });
+const LINES = { bar: 96000, beat: 24000, grid: 6000 }; // 120 BPM
+const swipe = (points: number, zoom: number, more: Partial<Swipe> = {}): Swipe => ({ at: 48000 * 90 + 777, speed: points / (zoom / 48000), scale: zoom / 48000, end: 48000 * 180, snap: true, ...LINES, ...more });
+/** Points per ms the song moves at right after the finger lifts. */
+const firstSpeed = (s: Swipe, g: Glide) => ((g.to - s.at) * s.scale * glideCurve(0.5 / g.ms, g.k)) / 0.5;
 
-test('snap off: every swipe glides on and rests anywhere', () => {
-  for (const zoom of [12, 48, 400]) for (const v of [0.2, 1, 3, -2]) {
-    const s = swipe(v, zoom, { snap: false }), { to } = landing(s), free = Math.max(0, Math.min(s.end, s.at + s.speed * GLIDE));
-    assert.ok(Math.abs(to - free) <= 1);
+test('a hard swipe flows freely and rests anywhere, with snap on or off', () => {
+  for (const snap of [true, false]) for (const v of [0.6, 1.5, -1.5]) { const s = swipe(v, 48, { snap }), g = landing(s); assert.ok(Math.abs(g.to - s.at - s.speed * GLIDE) < Math.abs(s.speed * GLIDE) * 0.01); assert.notEqual(g.to % LINES.grid, 0); assert.ok(g.ms > 1500); }
+});
+test('both ways are equally light: the song leaves with the speed of the finger, also when it will reach an end', () => {
+  for (const zoom of [12, 48, 400]) for (const at of [48000 * 2, 48000 * 90, 48000 * 178]) for (const v of [0.5, 1, 3, 6]) for (const way of [1, -1]) {
+    const s = swipe(v * way, zoom, { at }), g = landing(s);
+    if (g.to === at) continue;
+    assert.ok(Math.abs(firstSpeed(s, g) / (v * way) - 1) < 0.05, `${zoom} ${at} ${v * way}: ${firstSpeed(s, g)}`); assert.ok(g.to >= 0 && g.to <= s.end);
   }
 });
-test('snap on: a small move is free, a big swipe rests on a bar and never turns back', () => {
-  const small = landing(swipe(0.15, 48));
-  assert.notEqual(small.to % GRID, 0);
-  for (const v of [1.5, 3, -1.5, -3]) { const s = swipe(v, 48, { at: 48000 * 90 + 777 }), { to, ms } = landing(s); assert.equal(to % BAR, 0); assert.ok((to - s.at) * v > 0); assert.ok(ms > 1500); }
+test('snap on: a careful move clicks into the finest line that has room, near where the finger lifts', () => {
+  for (const [zoom, step] of [[12, LINES.bar], [48, LINES.bar], [120, LINES.beat], [400, LINES.grid]] as const) {
+    assert.equal(restingLine(LINES, zoom / 48000), step);
+    const s = swipe(0.05, zoom), g = landing(s); assert.equal(g.to % step, 0); assert.ok(Math.abs(g.to - s.at) <= step * 0.75); assert.ok(g.ms <= 260);
+  }
 });
-test('snap on, zoomed right in: a careful move rests on the nearest line of the ruler', () => {
-  const s = swipe(0, 400, { moved: 60, at: 500123 }), { to, ms } = landing(s);
-  assert.equal(to, Math.round(500123 / GRID) * GRID); assert.ok(ms > 0 && ms < 300);
+test('snap off: a careful move stays where the finger leaves it', () => {
+  const s = swipe(0, 400, { snap: false }); assert.deepEqual(landing(s), { to: s.at, ms: 0, k: 1 }); assert.ok(HARD > 0.1);
 });
-test('a finger that stops before lifting leaves the song where it is', () => {
-  assert.deepEqual(landing(swipe(0, 48)), { to: 500123, ms: 0 });
+test('a careful finger feels a line, and the song never jumps or turns back under it', () => {
+  const scale = 48 / 48000; let last = -1e9;
+  for (let points = -40; points <= 40; points += 0.5) { const to = magnet(96000 * 5 + points / scale, 96000, scale); assert.ok(to >= last && (to - last) * scale < 1.1 || last < 0); last = to; }
+  assert.equal(magnet(96000 * 5, 96000, scale), 96000 * 5); assert.ok(Math.abs(magnet(96000 * 5 + 4 / scale, 96000, scale) - 96000 * 5) * scale < 1.5);
+});
+test('a finger that stops before lifting has no speed', () => {
   const f = new Finger(); for (let i = 0; i < 8; i++) f.add(i * 10, 1000 + i * 16);
   assert.ok(Math.abs(f.speed(1115) - 10 / 16) < 0.01); assert.equal(f.speed(1400), 0);
 });
-test('the song never glides past its ends', () => {
-  assert.equal(landing(swipe(-5, 48, { at: 60000 })).to, 0);
-  assert.equal(landing(swipe(5, 12, { at: 48000 * 179 })).to, 48000 * 180);
-});
-test('the glide starts at the speed of the finger and slows down all the way', () => {
-  assert.equal(glideCurve(0), 0); assert.equal(glideCurve(1), 1);
-  let last = 1e9; for (let x = 0; x < 1; x += 0.05) { const step = glideCurve(x + 0.05) - glideCurve(x); assert.ok(step > 0 && step < last); last = step; }
-  assert.ok(Math.abs((glideCurve(0.001) / (0.001 * GLIDE_MS)) * GLIDE - 1) < 0.02);
+test('the glide slows down all the way', () => {
+  for (const k of [5, 1, 0.1]) { assert.equal(glideCurve(0, k), 0); assert.equal(glideCurve(1, k), 1); let last = 1e9; for (let x = 0; x < 0.99; x += 0.05) { const step = glideCurve(x + 0.05, k) - glideCurve(x, k); assert.ok(step > 0 && step < last); last = step; } }
 });
