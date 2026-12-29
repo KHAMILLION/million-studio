@@ -219,6 +219,7 @@ export async function findNotes(p: Project, begun?: () => void, all: Asset[] = t
     const uri = assetUri(p)(a), kept = sungUri(a, uri);
     ensure(new Directory(folder(p.id), 'cache'));
     if (new File(kept).exists) continue;
+    const old = new File(kept.replace('.3.pitch', '.pitch')); if (old.exists) old.delete();
     begun?.();
     if (!listening.has(kept)) listening.set(kept, engine.findPitch(uri, kept).finally(() => listening.delete(kept)));
     await listening.get(kept);

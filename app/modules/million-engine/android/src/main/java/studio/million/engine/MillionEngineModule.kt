@@ -128,6 +128,9 @@ class MillionEngineModule : Module() {
     AsyncFunction("findKey") Coroutine { uri: String ->
       withContext(Dispatchers.IO) { Native.findKey(Files.path(uri)) }
     }
+    AsyncFunction("findSungKey") Coroutine { uri: String ->
+      withContext(Dispatchers.IO) { Native.findSungKey(Files.path(uri)) }
+    }
     AsyncFunction("tempo") Coroutine { uri: String ->
       withContext(Dispatchers.IO) { Native.tempo(Files.path(uri)) }
     }

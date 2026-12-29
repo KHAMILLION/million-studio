@@ -38,6 +38,7 @@ internal object Native {
   external fun pitchProgress(): Float
   external fun notes(pitch: String, tune: String, edits: String): String
   external fun findKey(path: String): String
+  external fun findSungKey(pitch: String): String
   external fun setMeter(track: Int)
   external fun clearOver()
   external fun levels(): String

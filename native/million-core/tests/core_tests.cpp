@@ -741,6 +741,24 @@ TEST(keyFind, "Key: made songs with chords, melody and drums are heard in the ri
   std::cout << "    right " << right << " of 24, and its relative key " << near << "\n"; CHECK(right >= 18); CHECK(right + near == 24);
   saveWav(tmp("k0.wav"), std::vector<float>(48000), 1); CHECK(findKey(tmp("k0.wav")).clarity == 0); CHECK(!findKey(tmp("gone.wav")).ok);
 }
+TEST(keySung, "Key: a voice alone gives its key when it sings a melody, and none when it only speaks") {
+  uint32_t seed = 11; auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return double(seed) / 4294967296.0; };
+  auto listen = [&](const std::vector<int>& steps, double base, double off) { saveWav(tmp("ks.wav"), sing(phrase(base, steps, off), 0.03), 1); PitchTrack p; std::string e; CHECK(analysePitch(tmp("ks.wav"), p, e)); return findSungKey(p); };
+  int right = 0, wrong = 0, silent = 0, falsely = 0;
+  for (int t = 0; t < 24; ++t) {
+    const int root = t % 12; const bool minor = t >= 12; const auto& sc = minor ? kMinorScale : kMajorScale; std::vector<int> steps; int at = 0;
+    // A tune walks up and down the scale, likes the chord, and comes home at the end of a line.
+    for (int line = 0; line < 4; ++line) { for (int n = 0; n < 6; ++n) { at = std::clamp(at + int(rnd() * 5) - 2, -2, 7); if (n == 5) at = line % 2 ? 0 : (rnd() < 0.5 ? 4 : 2); steps.push_back(sc[size_t((at + 7) % 7)] + (at < 0 ? -12 : at > 6 ? 12 : 0)); } steps.push_back(-99); }
+    const KeyFound k = listen(steps, 50 + root, (rnd() - 0.5) * 0.6); CHECK(k.ok); const int want = (50 + root) % 12, family = minor ? (want + 3) % 12 : want, got = k.minor ? (k.root + 3) % 12 : k.root;
+    int outside = 0; for (int n : steps) outside += n != -99 && !((1 << (((50 + root + n - got) % 12 + 12) % 12)) & 0xAB5);  // notes that the found key would bend
+    if (k.clarity <= 0) ++silent; else if (got == family || !outside) ++right; else ++wrong;
+  }
+  // Speech has pitches too, but none of them belong together.
+  for (int t = 0; t < 24; ++t) { std::vector<double> m; for (int n = 0; n < 40; ++n) { const double a = 48 + rnd() * 9, b = a + (rnd() - 0.6) * 5; for (int i = 0; i < 9600; ++i) m.push_back(a + (b - a) * i / 9600); m.insert(m.end(), 2400, 0.0); } saveWav(tmp("ks.wav"), sing(m, 0.03), 1); PitchTrack p; std::string e; CHECK(analysePitch(tmp("ks.wav"), p, e)); falsely += findSungKey(p).clarity > 0; }
+  std::cout << "    " << right << " of 24 melodies right, " << wrong << " wrong, " << silent << " left open. Speech taken for singing: " << falsely << " of 24\n";
+  CHECK(right >= 17); CHECK(wrong <= 2); CHECK(falsely <= 3);
+  CHECK(findSungKey(PitchTrack{}).clarity == 0);
+}
 TEST(speed, "Speed: how much faster than real time 8 tracks with 17 effects render") {
   auto song = eightTracks(60, true); auto a = std::chrono::steady_clock::now(); CHECK(Engine::exportWav(song, tmp("s.wav"), 16).ok);
   const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count(); std::cout << "    " << int(60 / s) << " times real time on this computer\n";

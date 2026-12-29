@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import { engine } from '../engine';
+import { gentle } from '../scroll';
 import { Icon, type IconName } from './icons';
 import { Layer } from './layer';
 import { C } from './theme';
@@ -72,22 +73,22 @@ export const Line = () => <View style={u.line} />;
 export function Slider({ label, value, min = 0, max = 1, rest, from, onChange, onDone, color = C.white, track = 'rgba(255,255,255,0.24)', text, disabled, big, calm }: {
   label: string; value: number; min?: number; max?: number; rest?: number; from?: number; onChange?: (v: number) => void; onDone?: (v: number) => void; color?: string; track?: string; text?: string; disabled?: boolean; big?: boolean; /** Stands in a page that scrolls: takes the finger only when it moves sideways. */ calm?: boolean;
 }) {
-  const [live, setLive] = useState<number | null>(null), box = useRef({ width: 1, from: 0, tapped: 0, resting: false });
+  const [live, setLive] = useState<number | null>(null), box = useRef({ width: 1, at: 0, dx: 0, time: 0, tapped: 0 });
   const act = useRef({ onChange, onDone, min, max, value, disabled, rest, calm }); act.current = { onChange, onDone, min, max, value, disabled, rest, calm };
   const pan = useMemo(() => {
     const share = (v: number) => (v - act.current.min) / (act.current.max - act.current.min);
+    /** A slow finger moves it finely. At the resting place it only taps the finger and never holds on to it. */
     const at = (dx: number) => {
-      const { min: lo, max: hi, rest: r } = act.current, x = Math.max(0, Math.min(1, box.current.from + dx / box.current.width)), v = lo + x * (hi - lo), near = r !== undefined && Math.abs(x - share(r)) * box.current.width < 7;
-      if (near && !box.current.resting) engine.feel();
-      box.current.resting = near;
-      return near ? r! : v;
+      const { min: lo, max: hi, rest: r } = act.current, b = box.current, now = Date.now();
+      if (dx !== b.dx) { const old = b.at; b.at = Math.max(0, Math.min(1, old + gentle(dx - b.dx, now - b.time) / b.width)); b.dx = dx; b.time = now; const q = r === undefined ? -1 : share(r); if (q >= 0 && (old - q) * (b.at - q) < 0) engine.feel(); }
+      return lo + b.at * (hi - lo);
     };
     const end = (dx: number) => { setLive(null); if (Math.abs(dx) > 1) { box.current.tapped = 0; act.current.onDone?.(at(dx)); } };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => !act.current.disabled && !act.current.calm, onStartShouldSetPanResponderCapture: () => !act.current.disabled && !act.current.calm, onPanResponderTerminationRequest: () => false,
       onMoveShouldSetPanResponder: (_, g) => !act.current.disabled && Math.abs(g.dx) > 4 && Math.abs(g.dx) > Math.abs(g.dy),
       // Touching the bar anywhere picks the handle up without a jump.
-      onPanResponderGrant: () => { const a = act.current; box.current.from = share(a.value); box.current.resting = a.rest !== undefined && a.value === a.rest; setLive(a.value); },
+      onPanResponderGrant: () => { const a = act.current; Object.assign(box.current, { at: share(a.value), dx: 0, time: Date.now() }); setLive(a.value); },
       onPanResponderMove: (_, g) => { const v = at(g.dx); setLive(v); act.current.onChange?.(v); },
       onPanResponderRelease: (_, g) => {
         const a = act.current, now = Date.now();
@@ -118,7 +119,7 @@ export function PanKnob({ label, value, onChange, onDone, color, needle }: { lab
   const [live, setLive] = useState<number | null>(null), act = useRef({ value, onChange, onDone, from: 0, tapped: 0 }); act.current = { ...act.current, value, onChange, onDone };
   const pan = useMemo(() => {
     let last = 0;
-    const at = (dx: number) => { let v = Math.max(-1, Math.min(1, act.current.from + dx / 90)); if (Math.abs(v) < 0.06) v = 0; if (v === 0 && last !== 0) engine.feel(); last = v; return Math.round(v * 100) / 100; };
+    const at = (dx: number) => { let v = Math.max(-1, Math.min(1, act.current.from + dx / 90)); v = Math.round(v * 100) / 100; if (last * v < 0 || (v === 0 && last !== 0)) engine.feel(); last = v; return v; };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true, onStartShouldSetPanResponderCapture: () => true, onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: () => { act.current.from = act.current.value; last = act.current.value; },

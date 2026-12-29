@@ -102,4 +102,45 @@ KeyFound findKey(const std::string& path) {
   return r;
 }
 
+// A voice alone says less than a beat: no chords, no bass, and between the notes
+// it slides. So the held notes count, by how long they are held. Somebody who
+// speaks or raps gets no key instead of a wrong one.
+KeyFound findSungKey(const PitchTrack& sung) {
+  KeyFound r;
+  r.ok = true;
+  TuneSettings plain; plain.speedMs = 60;
+  const TunePlan plan(std::shared_ptr<const PitchTrack>(&sung, [](const PitchTrack*) {}), plain, {});
+  struct Held { double midi, weight; };
+  std::vector<Held> notes;
+  double re = 0, im = 0, all = 0;
+  for (const TunedNote& n : plan.notes()) {
+    const double long_ = double(n.to - n.from) / 48000;
+    if (long_ < 0.09) continue;
+    const double w = std::min(1.2, long_);
+    notes.push_back({n.sung, w}); all += w; re += w * std::cos(2 * M_PI * double(n.sung)); im += w * std::sin(2 * M_PI * double(n.sung));
+  }
+  if (notes.size() < 8 || all < 4) return r;
+  const double off = std::hypot(re, im) / all > 0.3 ? std::atan2(im, re) / (2 * M_PI) : 0;  // a little flat or sharp all the way
+  r.cents = off * 100;
+  double seen[12] = {};
+  for (const Held& h : notes) {
+    // Between two notes it could be either.
+    const double p = h.midi - off, low = std::floor(p), share = std::clamp((p - low - 0.2) / 0.6, 0.0, 1.0);
+    const int n = int(low); seen[((n % 12) + 12) % 12] += h.weight * (1 - share) / all; seen[(((n + 1) % 12) + 12) % 12] += h.weight * share / all;
+  }
+  // A melody ends its lines at home, and what it holds long matters. The share
+  // of the voice that lies on the notes of a key says whether it is one at all.
+  static constexpr int kSteps[7] = {0, 2, 4, 5, 7, 9, 11};
+  double score[24], inside[12] = {};
+  for (int f = 0; f < 12; ++f) for (int d : kSteps) inside[f] += seen[(f + d) % 12];
+  const auto family = [](int k) { return k < 12 ? k : (k + 3) % 12; };  // major and its relative minor have the same notes
+  int best = 0;
+  for (int k = 0; k < 24; ++k) { score[k] = 0.5 * match(seen, k < 12 ? kMajor : kMinor, k % 12) + 2 * inside[family(k)]; if (score[k] > score[best]) best = k; }
+  double other = -9; for (int k = 0; k < 24; ++k) if (family(k) != family(best)) other = std::max(other, score[k]);
+  r.root = best % 12; r.minor = best >= 12;
+  const int kinds = int(std::count_if(seen, seen + 12, [](double v) { return v > 0.04; }));
+  r.clarity = kinds < 4 || inside[family(best)] < 0.86 ? 0 : std::clamp(0.1 + (score[best] - other) * 2, 0.0, 1.0);
+  return r;
+}
+
 }  // namespace million

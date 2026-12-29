@@ -6,7 +6,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { useSyncExternalStore } from 'react';
 import { AppState, PermissionsAndroid } from 'react-native';
 
-import { tell } from './ask';
+import { ask, tell } from './ask';
 import * as E from './edit';
 import { engine, suggestedLevel, type DeviceInfo, type Level } from './engine';
 import * as T from './tune';
@@ -345,24 +345,53 @@ export class Studio {
     this.edit(p, 'Changed the key', { sound: false });
     this.heardTune(p, p.tracks.filter(T.tuned).map((t) => t.id));
   };
+  /** The key of one sound: a beat is heard as a whole, a voice by the notes it holds. Null when it does not say. */
+  private async keyOf(p: Project, a: Asset, voice: boolean): Promise<SongKey | null> {
+    if (voice) await S.findNotes(p, undefined, [a]);
+    const uri = S.assetUri(p)(a), k = await (voice ? engine.findSungKey(T.sungUri(a, uri)) : engine.findKey(uri));
+    return k.clarity > 0 ? { root: k.root, scale: k.minor ? 'minor' : 'major', ...(!voice && Math.abs(k.cents) >= 8 ? { cents: Math.round(k.cents) } : {}) } : null;
+  }
   /** Listens for the key: to the beat if there is one, otherwise to the voice. */
   private async hearKey(p: Project): Promise<{ key: SongKey; from: string } | null> {
     const longest = (voice: boolean) => p.assets.filter((a) => p.tracks.some((t) => (t.role === 'voice') === voice && t.clips.some((c) => c.type === 'audio' && c.asset === a.id))).sort((a, b) => b.frames - a.frames)[0];
-    for (const [a, from] of [[longest(false), 'the beat'], [longest(true), 'your voice']] as const) {
+    for (const voice of [false, true]) {
+      const a = longest(voice);
       if (!a) continue;
       this.set({ busy: 'Finding the key' });
-      const k = await engine.findKey(S.assetUri(p)(a)).catch(() => null);
+      const key = await this.keyOf(p, a, voice).catch(() => null);
       this.set({ busy: '' });
-      if (k && k.clarity > 0) return { from, key: { root: k.root, scale: k.minor ? 'minor' : 'major', ...(from === 'the beat' && Math.abs(k.cents) >= 8 ? { cents: Math.round(k.cents) } : {}) } };
+      if (key) return { from: voice ? 'your voice' : 'the beat', key };
     }
     return null;
   }
   findKey = (): Promise<unknown> => this.run('', async () => {
     const k = await this.hearKey(this.view.project);
-    if (!k) { this.say('No key was heard. Import a beat or sing first'); return; }
+    if (!k) { this.say(this.view.project.tracks.some((t) => t.clips.length) ? 'No clear key heard. Choose it by hand' : 'Import a beat or sing first'); return; }
     this.setKey(k.key);
     this.say(`${T.keyName(k.key)}, from ${k.from}`, null, true);
   });
+  /**
+   * The first sound of a song, or the first after everything was deleted, says
+   * its key without being asked. A song that has another key keeps it until
+   * the singer decides.
+   */
+  private async newKey(from: Project, sound: Asset, voice: boolean): Promise<void> {
+    const key = await this.keyOf(from, sound, voice).catch(() => null);
+    if (key) await this.offerKey(from.id, sound.id, key);
+  }
+  private async offerKey(song: string, sound: string, key: SongKey): Promise<void> {
+    // Nothing gets in the way of a take. What was deleted or left since does not count.
+    if (this.view.mode === 'recording') await new Promise<void>((go) => { const stop = this.subscribe(() => { if (this.view.mode !== 'recording') { stop(); go(); } }); });
+    const here = () => this.view.project.id === song && this.view.project.tracks.some((t) => t.clips.some((c) => c.type === 'audio' && c.asset === sound)), now = this.view.project.key;
+    if (!here() || T.sameNotes(now, key) && now) return;
+    if (now && !await ask({ title: 'New key detected', text: `This sounds like ${T.keyName(key)}. Your song is in ${T.keyName(now)}.`, no: `Keep ${T.keyName(now)}`, yes: `Use ${T.keyName(key)}` })) return;
+    if (!here()) return;
+    if (now) { this.setKey(key); return; }
+    const p = T.setKey(this.view.project, key), tuned = p.tracks.filter(T.tuned).map((t) => t.id);
+    this.edit(p, '', { sound: false, undo: false });
+    if (tuned.length) this.heardTune(p, tuned);
+    this.say(`Key: ${T.keyName(key)}`, null, true);
+  }
   /** Finds the notes of recordings that were not listened to yet. */
   private listen = async (p: Project, all?: Asset[]): Promise<void> => {
     const words = 'Listening to your voice', before = this.view.busy;
@@ -427,8 +456,11 @@ export class Studio {
         next = E.setTempo(next, bpm);
         if (found && found.firstSound > 240 && found.firstSound < 48000 * 3) next = E.skipSilence(next, E.regions(next, track)[0].id, found.firstSound);
       }
-      if (!next.key && role !== 'other') { const k = await this.hearKey(next); if (k?.from === 'the beat') next = T.setKey(next, k.key); }
+      // The first beat of a song sets its key as well, also over a key that came from a voice.
+      const lone = role === 'voice' ? first : role === 'beat' && !p.tracks.some((t) => t.role !== 'voice' && t.clips.length), sung = lone || (!next.key && role !== 'other') ? await this.keyOf(next, asset, role === 'voice').catch(() => null) : null;
+      if (sung && !next.key) next = T.setKey(next, sung);
       this.edit(next, 'Added a beat');
+      if (sung && p.key) void this.offerKey(next.id, asset.id, sung);
       this.set({ trackId: track.id });
       const key = next.key && !p.key ? `, ${T.keyName(next.key)}` : '';
       if (first) this.say(bpm ? `${next.tempoMap[0].bpm} BPM${key}` : `No steady beat found. The tempo stays at ${p.tempoMap[0].bpm} BPM${key}`);
@@ -577,6 +609,8 @@ export class Studio {
     await this.save();
     S.endTake(p);
     void S.findNotes(next).catch(() => {}); // a tuned track is ready before it is played
+    const beat = p.tracks.some((t) => t.role !== 'voice' && t.clips.length);
+    if (!beat && (!p.key || !p.tracks.some((t) => t.clips.length))) void this.newKey(next, next.assets.find((a) => a.id === take.id)!, true);
     const region = E.regions(next, next.tracks.find((t) => t.id === take.trackId)!).find((r) => r.group.takes.some((k) => k.asset === take.id));
     this.set({ lastTake: region?.id ?? '', regionId: region?.id ?? '' });
     // Ready to listen to what was just sung.

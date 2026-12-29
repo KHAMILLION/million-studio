@@ -270,6 +270,12 @@ FN(jstring, findKey)(JNIEnv* env, jobject, jstring path) {
   const KeyFound k = findKey(text(env, path));
   return Json().add("ok", k.ok).add("error", k.error).add("root", k.root).add("minor", k.minor).add("clarity", k.clarity).add("cents", k.cents).done(env);
 }
+FN(jstring, findSungKey)(JNIEnv* env, jobject, jstring pitch) {
+  const auto sung = loadPitch(text(env, pitch));
+  if (!sung) return Json().add("ok", false).add("error", std::string("The notes of this recording are not known yet")).done(env);
+  const KeyFound k = findSungKey(*sung);
+  return Json().add("ok", k.ok).add("error", k.error).add("root", k.root).add("minor", k.minor).add("clarity", k.clarity).add("cents", k.cents).done(env);
+}
 FN(jstring, loudness)(JNIEnv* env, jobject, jstring path) {
   const Loudness r = measureLoudness(text(env, path));
   return Json().add("ok", r.ok).add("error", r.error).add("lufs", r.lufs).add("peakDb", r.peakDb).done(env);

@@ -99,6 +99,8 @@ export const engine = {
   setTune: (track: number, tune: string, edits: string[]): Promise<boolean> => native.setTune(track, tune, edits.map((e) => `${e}\n`).join('')),
   /** The key of a song. `clarity` is 0 when there is nothing to go by, and `cents` its distance from A = 440 Hz. */
   findKey: (wav: string) => read<Reply & { root: number; minor: boolean; clarity: number; cents: number }>(native.findKey(wav)),
+  /** From a voice alone, out of its found notes. `clarity` 0: it does not say, as with rap. */
+  findSungKey: (notes: string) => read<Reply & { root: number; minor: boolean; clarity: number; cents: number }>(native.findSungKey(notes)),
   measureDelay: async (): Promise<DelayResult> => JSON.parse(await native.measureDelay()),
   importAudio: (source: string, destination: string) => read<Imported>(native.importAudio(source, destination)),
   inspectWav: (uri: string) => read<WavInfo>(native.inspectWav(uri)),

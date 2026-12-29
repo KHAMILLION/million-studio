@@ -46,6 +46,7 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | A new key or knob while playing | Heard within 0.1 seconds in the engine, without a gap, also in a loop. The new sound is exactly what an export gives |
 | Harmonies in key, voice tone, vibrato, notes placed by hand | Measured on the exported sound |
 | Finding the key of a song | 24 made songs with chords, melody and drums: 18 right, and 6 as the relative key, which has the same notes. **Not tried on real music yet** |
+| Finding the key from a voice alone | 24 made melodies out of tune by up to 30 cents: the found key holds every note of all 24. 24 made pieces of speech: none was taken for singing. **Not tried on real songs yet** |
 | Metronome and count-in, made inside the engine | Ticks exact to the sample. Never in an export |
 | EQ, compressor, delay, reverb | Measured with test signals |
 | Volume, pan, mute, solo | Engine tests |

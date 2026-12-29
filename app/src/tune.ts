@@ -30,6 +30,8 @@ export const SCALES: Record<string, { name: string; steps: number[] }> = {
 const wrap = (n: number) => ((n % 12) + 12) % 12;
 /** The notes a key allows, 0 is C. */
 export const notesOf = (k: SongKey | undefined): number[] => (!k ? SCALES.chromatic.steps : k.scale === 'own' ? [...(k.notes ?? [])].sort((a, b) => a - b) : (SCALES[k.scale] ?? SCALES.chromatic).steps.map((s) => wrap(s + k.root)).sort((a, b) => a - b));
+/** Two keys that allow the same notes sound the same, like A minor and C major. */
+export const sameNotes = (a: SongKey | undefined, b: SongKey | undefined): boolean => String(notesOf(a)) === String(notesOf(b));
 export const scaleName = (k: SongKey): string => (k.scale === 'own' ? 'Own notes' : SCALES[k.scale]?.name ?? 'Chromatic');
 export const keyName = (k: SongKey | undefined): string => (!k || k.scale === 'chromatic' ? 'Chromatic' : `${NOTES[k.root]} ${scaleName(k).toLowerCase()}`);
 export const midiName = (midi: number): string => `${NOTES[wrap(Math.round(midi))]}${Math.floor(Math.round(midi) / 12) - 1}`;
@@ -158,8 +160,8 @@ export function tuneText(p: Project, t: Track): string {
     + (m ? `hold=${num(m.hold[0] + (m.hold[1] - m.hold[0]) * x.level)};${m.hum ? 'hum=1;' : ''}` : '') + (lead !== 1 ? `lead=${num(lead)};` : '') + layers.map((l) => `voice=${l.map(num).join(',')};`).join('');
 }
 export const editsText = (t: Track, a: Asset): string => editsFor(t, a).map((e) => `${e.from},${e.to},${e.note ?? -1};`).join('');
-/** Where the found notes of a sound are kept, beside its other worked-out files. */
-export const sungUri = (a: Asset, uri: string): string => `${uri.slice(0, uri.length - a.file.length)}cache/${a.id}.pitch`;
+/** Where the found notes of a sound are kept, beside its other worked-out files. The number goes up when the engine listens in a new way. */
+export const sungUri = (a: Asset, uri: string): string => `${uri.slice(0, uri.length - a.file.length)}cache/${a.id}.3.pitch`;
 /** Every sound whose notes have to be known before this song can be heard. */
 export const toListenTo = (p: Project): Asset[] => { const ids = new Set(p.tracks.filter(tuned).flatMap((t) => t.clips.filter((c): c is AudioClip => c.type === 'audio').map((c) => c.asset))); return p.assets.filter((a) => ids.has(a.id)); };
 

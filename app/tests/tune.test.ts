@@ -17,7 +17,7 @@ const voice = (p: Project) => p.tracks[E.vocalIndex(p)];
 const engine = (p: Project) => toEngineSong(p, (a) => `file:///songs/x/${a.file}`).song.tracks[E.vocalIndex(p)];
 
 test('keys: their notes, their names, and one note more or less', () => {
-  assert.deepEqual(T.notesOf({ root: 9, scale: 'minor' }), T.notesOf({ root: 0, scale: 'major' })); assert.equal(T.keyName({ root: 9, scale: 'minor' }), 'A minor'); assert.equal(T.keyName(undefined), 'Chromatic'); assert.equal(T.notesOf(undefined).length, 12);
+  assert.deepEqual(T.notesOf({ root: 9, scale: 'minor' }), T.notesOf({ root: 0, scale: 'major' })); assert.equal(T.keyName({ root: 9, scale: 'minor' }), 'A minor'); assert.equal(T.keyName(undefined), 'Chromatic'); assert.ok(T.sameNotes({ root: 9, scale: 'minor' }, { root: 0, scale: 'major' })); assert.ok(!T.sameNotes(undefined, { root: 0, scale: 'major' })); assert.equal(T.notesOf(undefined).length, 12);
   const own = T.toggleNote({ root: 0, scale: 'major' }, 6); assert.equal(own.scale, 'own'); assert.deepEqual(own.notes, [0, 2, 4, 5, 6, 7, 9, 11]);
   assert.deepEqual(T.toggleNote(own, 6), { root: 0, scale: 'major' }); // back to a scale that has a name
   assert.deepEqual(T.toggleNote(T.toggleNote({ root: 0, scale: 'major', cents: 12 }, 5), 11), { root: 0, scale: 'majorPentatonic', cents: 12 });
@@ -32,7 +32,7 @@ test('one key for the whole song: every tuned track follows it, and the others s
   assert.deepEqual(texts(T.setKey(p, { root: 2, scale: 'major' })).filter(Boolean), ['2774', '2774']); // D E F# G A B C#
   assert.equal(texts(p).filter((x) => !x).length, p.tracks.length - 2);
   const back = parseProject(serialiseProject(p)).project; assert.deepEqual(back.key, { root: 9, scale: 'minor' }); assert.deepEqual(back.tracks.map((t) => t.tune), p.tracks.map((t) => t.tune));
-  assert.ok(engine(p).clips[0].sung.endsWith('/songs/x/cache/one.pitch')); assert.equal(engine(T.changeTune(p, a, { on: false })).tune, '');
+  assert.ok(engine(p).clips[0].sung.endsWith('/songs/x/cache/one.3.pitch')); assert.equal(engine(T.changeTune(p, a, { on: false })).tune, '');
 });
 test('a new key takes placed notes along, and leaves alone what was outside the key on purpose', () => {
   let p = T.setKey(song(), { root: 0, scale: 'major' }); const id = voice(p).id;

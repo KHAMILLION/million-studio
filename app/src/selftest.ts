@@ -8,7 +8,7 @@ import { addImport, addTake, regions, setVocalEffect, treatRegion, UNTREATED, so
 import { engine, LEVELS, suggestedLevel, type Level, type Status } from './engine';
 import { createProject, toEngineSong, type Project } from './format';
 import { player } from './player';
-import { changeTune, readNotes, setKey, sungUri, tuneText } from './tune';
+import { changeTune, NOTES, notesOf, readNotes, setKey, sungUri, tuneText } from './tune';
 import { assetUri, findNotes, beginTake, coverUri, deleteFile, deleteProject, setCover, exportFile, newAudioFile, openProject, saveProject } from './storage';
 
 // The feasibility test. It drives the same code as the buttons on the screen:
@@ -249,7 +249,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     await findNotes(song);
     const listened = (Date.now() - begin) / 1000, long = <T extends { from: number; to: number }>(list: T[]) => list.filter((n) => n.to - n.from > 9600);
     const goal = async (p: Project) => long(readNotes(await engine.notes(sungFile, tuneText(p, p.tracks[0]), '')).notes).map((n) => n.note).join(' ');
-    const major = await goal(song), inMinor = setKey(song, { root: 0, scale: 'minor' }), minor = await goal(inMinor);
+    const major = await goal(song), inMinor = setKey(song, { root: 0, scale: 'minor' }), minor = await goal(inMinor), heardKey = await engine.findSungKey(sungFile), fits = notesOf({ root: heardKey.root, scale: heardKey.minor ? 'minor' : 'major' });
     // What comes out of the engine is listened to again, as if somebody had sung it.
     const out = newAudioFile(project), begun = Date.now(), heard = `${out.uri}.pitch`;
     await engine.exportWav(toEngineSong(inMinor, assetUri(song)).song, out.uri, 24);
@@ -263,7 +263,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     const s = engine.status();
     await engine.stop();
     for (const uri of [target.uri, sungFile, out.uri, heard]) deleteFile(uri);
-    return { pass: major === '60 62 64 67 69 67 64 60' && minor === '60 62 63 67 68 67 63 60' && again.map(Math.round).join(' ') === minor && off < 12 && s.missedFrames === 0, detail: `${seconds.toFixed(0)} seconds of voice listened to in ${listened.toFixed(1)}, tuned in ${made.toFixed(1)}. Major ${major}, minor ${minor}, at most ${off.toFixed(0)} cents off, ${s.missedFrames} missed frames` };
+    return { pass: heardKey.clarity > 0 && [0, 2, 4, 7, 9].every((n) => fits.includes(n)) && major === '60 62 64 67 69 67 64 60' && minor === '60 62 63 67 68 67 63 60' && again.map(Math.round).join(' ') === minor && off < 12 && s.missedFrames === 0, detail: `${seconds.toFixed(0)} seconds of voice listened to in ${listened.toFixed(1)}, tuned in ${made.toFixed(1)}. It hears ${NOTES[heardKey.root]} ${heardKey.minor ? 'minor' : 'major'}. In C major ${major}, in C minor ${minor}, at most ${off.toFixed(0)} cents off, ${s.missedFrames} missed frames` };
   });
 
   await check('Make a cover and put it inside an MP3', async () => {

@@ -118,5 +118,7 @@ struct KeyFound {
   double cents = 0;      // how far the song is from A = 440 Hz
 };
 KeyFound findKey(const std::string& wav);
+/** The same from a voice alone. `clarity` is 0 when it does not say, as with speech or rap. */
+KeyFound findSungKey(const PitchTrack& sung);
 
 }  // namespace million
