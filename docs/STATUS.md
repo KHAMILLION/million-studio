@@ -40,7 +40,7 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Copying a clip and pasting it on any track, the switch for all effects of a track | Editing tests |
 | The song player, covers, versions that open, export and take a name | Storage tests, and the computer preview |
 | Cover inside an MP3 | Byte for byte, and the music still starts on time |
-| Finding the notes of a voice | Made voices from low to high, with slides and vibrato: within 2 cents in the middle, no wrong octaves. **Not tried on a real voice yet** |
+| Finding the notes of a voice | Made voices from low to high, with slides and vibrato: within 2 cents in the middle, no wrong octaves. Three short recordings of real speech agree with Praat, a tool of voice research, within 1 to 3 cents in the middle, also after tuning. **Not tried on real singing yet** |
 | Pitch correction, live in the engine | Flat singing lands within 4 cents of the key, in seven keys and tunings. With nothing to change, the recording comes out the same to the sample. The voice keeps its loudness and character |
 | A new key or knob while playing | Heard within 0.1 seconds in the engine, without a gap, also in a loop. The new sound is exactly what an export gives |
 | Harmonies in key, voice tone, vibrato, notes placed by hand | Measured on the exported sound |

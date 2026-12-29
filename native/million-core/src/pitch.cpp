@@ -123,7 +123,7 @@ bool analysePitch(const std::string& path, PitchTrack& out, std::string& error, 
     cost[h].assign(k + 1, 0); back[h].assign(k + 1, 0);
     const bool quiet = loud[h] < loudest * 0.006f;
     for (size_t i = 0; i <= k; ++i) {
-      const float own = i == k ? (quiet ? 0.02f : 0.32f) : choices[h][i].cost + 0.0005f * choices[h][i].lag + (quiet ? 0.5f : 0);
+      const float own = i == k ? (quiet ? 0.02f : 0.45f) : choices[h][i].cost + 0.0005f * choices[h][i].lag + (quiet ? 0.5f : 0);
       if (!h) { cost[h][i] = own; continue; }
       float best = 1e30f; int from = 0;
       const size_t before = choices[h - 1].size();
