@@ -130,7 +130,7 @@ def screenshots():
         return done
     step("3-clip-menu", "More for this clip"); step("3-clip-gain", "Gain"); step("3-tracks", "Done")
     step("4-effects", "Effects"); step("4-tracks", "Close panel")
-    step("5-mixer", "Mixer"); step("5-mixer-playing", "Play"); tap("Stop")
+    step("5-mixer", "Mixer"); step("5-mixer-playing", "Play"); tap("Play")
     step("6-lyrics-empty", "Lyrics"); step("6-lyrics", "Add Verse"); adb("shell", "input", "text", "City%slights"); time.sleep(1)
     step("6-lyrics-second", "Add Chorus")
     note("The keyboard stays open for a new section", "mInputShown=true" in adb("shell", "dumpsys", "input_method", check=False))
@@ -141,9 +141,11 @@ def screenshots():
     if tap("MP3, 320 kbps") and tap("Export", 0.4, last=True): shot("8-exporting")
     time.sleep(4)
     step("9-back", "Back"); step("10-song", "Leave the studio", 0.5); time.sleep(2)
-    step("10-song-playing", "Play"); step("10-player", "Open the player. Automatic test")
+    step("10-song-playing", "Play")
+    # Android cannot list the buttons while something moves, so the old list still says Play and the same place pauses it.
+    tap("Play"); step("10-player", "Open the player. Automatic test")
     # A finger may land on anything in the player and still scroll it.
-    for name, label in (("the play button", "Pause"), ("the place in the song", "Place in the song"), ("the lyrics", "Lyrics")):
+    for name, label in (("the play button", "Play"), ("the place in the song", "Place in the song"), ("the lyrics", "Lyrics")):
         x0, y0, x1, y1 = bounds(label); x, y = (x0 + x1) // 2, (y0 + y1) // 2; before = bounds("Lyrics")[1]
         adb("shell", "input", "swipe", str(x), str(y), str(x), str(max(120, y - 420)), "250"); time.sleep(1.5); up = bounds("Lyrics")[1]
         note(f"The player scrolls from {name}", up < before - 40)
