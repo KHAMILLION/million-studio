@@ -24,7 +24,9 @@ export function Layer({ children, onBack }: { children: ReactNode; onBack?: () =
   useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', () => { if (layers[layers.length - 1]?.id !== id) return false; back.current?.(); return true; }); return () => sub.remove(); }, [id]);
   return null;
 }
+// Android gives a touch to the view with the highest elevation, even when
+// another one is drawn over it. So what lies on top also has to stand highest.
 export function LayerHost() {
   const list = useSyncExternalStore((f) => { watchers.add(f); return () => { watchers.delete(f); }; }, () => layers);
-  return <>{list.map((l) => <View key={l.id} style={StyleSheet.absoluteFill}>{l.content}</View>)}</>;
+  return <>{list.map((l) => <View key={l.id} style={[StyleSheet.absoluteFill, { elevation: 30 }]}>{l.content}</View>)}</>;
 }

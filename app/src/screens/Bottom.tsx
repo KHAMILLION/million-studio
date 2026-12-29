@@ -23,12 +23,12 @@ const NAV = 60, GAP = 12, MINI = 62;
 export const useBelow = (): number => NAV + GAP * 2 + 20 + (usePlayer().id ? MINI + 8 : 0);
 
 export function Bottom({ on }: { on: Screen['name'] }) {
-  const nav = useNav();
+  const nav = useNav(), under = usePlayer().full;
   const item = (name: 'songs' | 'create' | 'settings', label: string, icon: IconName) => {
     const here = on === name || (name === 'songs' && on === 'song');
     return <Tap label={label} on={here} onPress={() => nav.start({ name })} style={[s.tab, here && { backgroundColor: 'rgba(255,255,255,0.12)' }]}><Icon name={icon} size={23} color={here ? C.brand : C.white} /></Tap>;
   };
-  return <View pointerEvents="box-none" style={s.bottom}><MiniPlayer /><View style={s.nav}>{item('songs', 'Songs', 'folder')}<Tap label="Create" on={on === 'create'} onPress={() => nav.start({ name: 'create' })} style={[s.tab, s.create]}><Icon name="plus" size={25} color={C.ink} /></Tap>{item('settings', 'Settings', 'gear')}</View></View>;
+  return <View pointerEvents={under ? 'none' : 'box-none'} style={s.bottom}><MiniPlayer /><View style={s.nav}>{item('songs', 'Songs', 'folder')}<Tap label="Create" on={on === 'create'} onPress={() => nav.start({ name: 'create' })} style={[s.tab, s.create]}><Icon name="plus" size={25} color={C.ink} /></Tap>{item('settings', 'Settings', 'gear')}</View></View>;
 }
 
 function Progress() {
@@ -80,7 +80,7 @@ function Full() {
   const playing = now.state !== 'paused', size = Math.min(width - 56, height * 0.42);
   const leave = (to: 'studio' | 'export') => async () => { const { id, version } = now; await player().close(); if (version ? await studio().openVersion(id, version) : await studio().openSong(id)) nav.go({ name: to }); };
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: C.black, paddingTop: edge.top, paddingBottom: edge.bottom, transform: [{ translateY: y }] }]}>
+    <Animated.View style={[StyleSheet.absoluteFill, { elevation: 20, backgroundColor: C.black, paddingTop: edge.top, paddingBottom: edge.bottom, transform: [{ translateY: y }] }]}>
       <View {...hands} style={s.fullTop}><Bare icon="chev" size={24} label="Make the player small" onPress={() => away.current()} /><Txt style={s.from}>{now.version ? 'Earlier version' : 'Your songs'}</Txt><Dots label="Options for this song" onPress={() => setMenu(true)} /></View>
       <ScrollView showsVerticalScrollIndicator={false} scrollEventThrottle={32} onScroll={(e) => { scrolled.current = e.nativeEvent.contentOffset.y; }} contentContainerStyle={{ paddingHorizontal: 28, paddingBottom: 40 }}>
         <View {...hands} style={{ alignItems: 'center', marginTop: Math.max(8, height * 0.03) }}><Cover seed={now.seed} uri={now.cover} size={size} /></View>
