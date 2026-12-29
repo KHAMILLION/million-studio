@@ -144,14 +144,24 @@ def screenshots():
     step("10-song-playing", "Play")
     # Android cannot list the buttons while something moves, so the old list still says Play and the same place pauses it.
     tap("Play"); step("10-player", "Open the player. Automatic test")
-    # A finger may land on anything in the player and still scroll it.
-    for name, label in (("the play button", "Play"), ("the place in the song", "Place in the song"), ("the lyrics", "Lyrics")):
-        x0, y0, x1, y1 = bounds(label); x, y = (x0 + x1) // 2, (y0 + y1) // 2; before = bounds("Lyrics")[1]
-        adb("shell", "input", "swipe", str(x), str(y), str(x), str(max(120, y - 420)), "250"); time.sleep(1.5); up = bounds("Lyrics")[1]
-        note(f"The player scrolls from {name}", up < before - 40)
-        if label == "Lyrics": shot("10-player-lyrics")
-        adb("shell", "input", "swipe", "360", str(max(240, up + 60)), "360", "1500", "250"); time.sleep(1.5)
-        note(f"And back again from the lyrics after {name}", bounds("Lyrics")[1] > up + 40)
+    # A finger may land on anything in the player and still scroll it. What is
+    # off the screen is not in Android's list, so the place of the play button tells how far it went.
+    def height(name):
+        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+        for node in ET.fromstring(adb("shell", "cat", "/sdcard/ui.xml")).iter("node"):
+            if any((node.get(k) or "").startswith(name) for k in ("content-desc", "text")):
+                _, y0, _, y1 = map(int, re.findall(r"\d+", node.get("bounds")))
+                if y1 > y0: return (y0 + y1) // 2
+        return 0
+    def swipe(y, by):
+        adb("shell", "input", "swipe", "360", str(y), "360", str(max(130, min(1420, y + by))), "300"); time.sleep(2)
+    for words, label in (("the play button", "Play"), ("the place in the song", "Place in the song"), ("the title", "Automatic test")):
+        start, y = height("Play"), height(label)
+        swipe(y, -400); up, lyrics = height("Play"), height("Lyrics")
+        note(f"The player scrolls from {words}", y > 0 and up < start - 100)
+        if label == "Play": shot("10-player-lyrics")
+        swipe(lyrics or 900, 420)
+        note(f"And back from the lyrics", height("Play") > up + 100)
     step("10-song-menu", "Options for this song")
     for _ in range(2): adb("shell", "input", "keyevent", "BACK"); time.sleep(1.5)
     step("11-create", "Create")
