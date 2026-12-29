@@ -52,6 +52,10 @@ const read = async <T extends Reply>(reply: Promise<string>): Promise<T> => {
   return r;
 };
 
+let writes: Promise<unknown> = Promise.resolve();
+/** Runs something when everything that was being written is written. */
+export function afterWrites<T>(work: () => T | Promise<T>): Promise<T> { const mine = writes.then(work); writes = mine.catch(() => {}); return mine; }
+
 export const engine = {
   deviceInfo: (): DeviceInfo => JSON.parse(native.deviceInfo()),
   status: (): Status => JSON.parse(native.status()),
@@ -113,6 +117,7 @@ export const engine = {
   /** Before each step of an export, so progress starts at nothing again. */
   exportBegin: (): void => native.exportBegin(),
   exportCancel: (): void => native.exportCancel(),
-  writeTextSafely: (uri: string, text: string): Promise<void> => native.writeTextSafely(uri, text),
+  /** One file at a time and in the order they were asked for. Two at once could spoil each other, or leave the older text behind. */
+  writeTextSafely: (uri: string, text: string): Promise<void> => afterWrites(() => native.writeTextSafely(uri, text)),
   saveToMusic: (uri: string, name: string): Promise<string> => native.saveToMusic(uri, name),
 };

@@ -24,6 +24,7 @@ internal object Files {
    * old or the new version is there, never half of one. The previous version
    * is kept beside it as ".bak".
    */
+  @Synchronized
   fun writeTextSafely(path: String, text: String) {
     val target = File(path)
     val temp = File("$path.tmp")

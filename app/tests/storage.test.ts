@@ -25,7 +25,8 @@ export const Paths = { document: new Directory(globalThis.home) };`;
 const NATIVE = `
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 export const requireNativeModule = () => ({
-  async writeTextSafely(uri, text) { const f = fileURLToPath(uri); if (fs.existsSync(f)) fs.copyFileSync(f, f + '.bak'); fs.writeFileSync(f, text); },
+  // As the phone does it, and as slow: two writes of one file at the same time fail here too.
+  async writeTextSafely(uri, text) { const f = fileURLToPath(uri); fs.writeFileSync(f + '.tmp', text); await new Promise((r) => setTimeout(r, 1)); if (fs.existsSync(f)) fs.copyFileSync(f, f + '.bak'); fs.renameSync(f + '.tmp', f); },
   async makeCover(from, to) { fs.copyFileSync(fileURLToPath(from), fileURLToPath(to)); },
   async peaks() { globalThis.shapesMade = (globalThis.shapesMade ?? 0) + 1; return JSON.stringify({ ok: true, error: '', peaks: '10ff' }); },
   async inspectWav(uri) { const n = globalThis.wavs.get(path.basename(fileURLToPath(uri))); return JSON.stringify(n ? { ok: true, error: '', frames: n, channels: 1, sampleRate: 48000, bits: 24 } : { ok: false, error: 'Cannot open audio file' }); },
@@ -129,4 +130,9 @@ test('a new name or cover does not move a song up in the list', async () => {
   const list = async () => (await listProjects()).filter((x) => x.id === a.id || x.id === b.id), before = await list(); await new Promise((r) => setTimeout(r, 5));
   await saveProject({ ...(await openProject(a.id)).project, title: 'Another name' }, true); const now = await list();
   assert.deepEqual(now.map((x) => x.id), [b.id, a.id]); assert.equal(now[1].title, 'Another name'); assert.equal(now[1].modifiedAt, before[1].modifiedAt); deleteProject(a.id); deleteProject(b.id);
+});
+test('saving the same song many times at once keeps the newest and never fails', async () => {
+  const p = createProject('Busy'); await saveProject(p);
+  await Promise.all([...Array.from({ length: 12 }, (_, i) => saveProject({ ...p, title: `Busy ${i}` })), beginTake({ ...p, title: 'Busy last' }, { id: 'a_x', file: 'audio/x.wav', startFrame: 0 })]);
+  endTake(p); assert.equal((await openProject(p.id)).project.title, 'Busy last'); deleteProject(p.id);
 });

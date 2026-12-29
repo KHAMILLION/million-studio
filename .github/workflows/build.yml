@@ -143,9 +143,9 @@ jobs:
   release:
     name: Publish the test download
     needs: [android, emulator]
-    # A failed licence audit or permission check stops the release. The virtual
-    # phone only informs, because its sound timing is not a real phone's.
-    if: ${{ !cancelled() && needs.android.result == 'success' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    # A failed licence audit, permission check or self test stops the release.
+    # What depends on sound timing only informs, because a virtual phone has none.
+    if: ${{ !cancelled() && needs.android.result == 'success' && needs.emulator.result == 'success' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: { contents: write }

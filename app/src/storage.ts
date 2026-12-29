@@ -5,7 +5,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 
 import { addTake, songLength, unusedSounds } from './edit';
-import { engine, type InputKind, type Level } from './engine';
+import { afterWrites, engine, type InputKind, type Level } from './engine';
 import { newId, parseProject, serialiseProject, type Asset, type Project } from './format';
 
 // Where things live on the phone. Each project is one ordinary folder:
@@ -218,7 +218,9 @@ export interface Session { projectId: string; position: number; tab: string; pan
 const sessionFile = () => new File(Paths.document, 'session.json');
 export const saveSession = (s: Omit<Session, 'at'> & { at?: string }): Promise<void> => engine.writeTextSafely(sessionFile().uri, JSON.stringify({ ...s, at: new Date().toISOString() }));
 export function clearSession(): void {
-  for (const f of [sessionFile(), new File(Paths.document, 'session.json.bak')]) if (f.exists) f.delete();
+  const gone = () => { for (const f of [sessionFile(), new File(Paths.document, 'session.json.bak')]) if (f.exists) f.delete(); };
+  gone();
+  void afterWrites(gone); // a note that was still being written must not come back
 }
 export async function lastSession(): Promise<Session | null> {
   for (const f of [sessionFile(), new File(Paths.document, 'session.json.bak')])
