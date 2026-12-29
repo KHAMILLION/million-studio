@@ -56,7 +56,7 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 
 ## 3. Also run on a virtual phone
 
-See the newest release for the result of its own run. The self test covers import, playing, recording, count-in, saving, crash rescue, clip changes, covers, effects and export to WAV, M4A and MP3. A second test kills the app in the middle of a recording and checks that the session and the take come back.
+See the newest release for the result of its own run. A release is only made when the self test passes. The virtual phone also swipes through the player from five places, and checks that the keyboard stays open for a new lyric section. The self test covers import, playing, recording, count-in, saving, crash rescue, clip changes, covers, effects and export to WAV, M4A and MP3. A second test kills the app in the middle of a recording and checks that the session and the take come back.
 
 ## 4. Incomplete
 
