@@ -119,6 +119,7 @@ class Engine : private AudioCallback {
   Performance perf_;
   std::mutex mutex_;         // control calls
   std::mutex sessionMutex_;  // sessions_ and recorder_, shared with the disk thread
+  std::atomic<int> waiting_{0};
 
   SongSpec song_;
   std::shared_ptr<MixControls> controls_;

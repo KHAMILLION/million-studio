@@ -158,6 +158,41 @@ bool analysePitch(const std::string& path, PitchTrack& out, std::string& error, 
     if (e - h < 10 || (e - h < 24 && unsure > 0.22f)) std::fill(out.hz.begin() + long(h), out.hz.begin() + long(e), 0.0f);
     h = e;
   }
+  // The voice does not stop where the search gives up. Follow it outwards from
+  // both ends of every stretch for as long as one swing still looks like the
+  // next, so the tail of a word is tuned together with the word.
+  const auto follow = [&](size_t h, float lag, float& found) {
+    const int c = int(h) * PitchTrack::kHop / kDown + PitchTrack::kHop / kDown / 2;
+    float best = 0; int at0 = 0;
+    const int lo = std::max(kShort, int(lag * 0.93f)), hi = std::min(kLong, int(std::ceil(lag * 1.07f)));
+    float s[64] = {};
+    const int n2 = std::max(120, int(lag * 1.6f));
+    for (int l = lo; l <= hi && l - lo < 64; ++l) {
+      const int a = c - (n2 + l) / 2;
+      if (a < 0 || a + l + n2 >= int(low.size())) return false;
+      s[l - lo] = alike(&low[size_t(a)], &low[size_t(a + l)], n2);
+      if (s[l - lo] > best) { best = s[l - lo]; at0 = l; }
+    }
+    if (best < 0.62f) return false;
+    found = float(at0);
+    if (at0 > lo && at0 < hi) { const float l = s[at0 - lo - 1], m = s[at0 - lo], r = s[at0 - lo + 1], bend = l - 2 * m + r; if (bend < -1e-9f) found += std::clamp(0.5f * (l - r) / bend, -0.5f, 0.5f); }
+    return true;
+  };
+  constexpr size_t kTail = 30;  // looks, 150 ms at most
+  const std::vector<float> sure(out.hz);
+  for (size_t h = 0; h < looks; ++h) {
+    if (sure[h] <= 0) continue;
+    for (int way : {-1, 1}) {
+      const int64_t first = int64_t(h) + way;
+      if (first >= 0 && first < int64_t(looks) && sure[size_t(first)] > 0) continue;
+      float lag = float(kLowRate) / sure[h];
+      for (int64_t k = first; k >= 0 && k < int64_t(looks) && size_t(std::llabs(k - int64_t(h))) <= kTail && out.hz[size_t(k)] <= 0 && loud[size_t(k)] > loudest * 0.004f; k += way) {
+        float next = lag;
+        if (!follow(size_t(k), lag, next)) break;
+        lag = next; out.hz[size_t(k)] = float(kLowRate) / lag;
+      }
+    }
+  }
   if (progress && !progress(0.85f)) { error = "Cancelled"; return false; }
 
   // Now exactly, at the full rate: a cent of error is one sample in 1700.
@@ -246,7 +281,7 @@ bool analysePitch(const std::string& path, PitchTrack& out, std::string& error, 
   return true;
 }
 
-namespace { constexpr char kMagic[8] = {'M', 'P', 'I', 'T', 'C', 'H', '0', '2'}; }
+namespace { constexpr char kMagic[8] = {'M', 'P', 'I', 'T', 'C', 'H', '0', '3'}; }
 bool savePitch(const PitchTrack& p, const std::string& path) {
   const std::string temp = path + ".part";
   FILE* f = std::fopen(temp.c_str(), "wb");

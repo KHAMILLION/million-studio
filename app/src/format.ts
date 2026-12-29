@@ -9,7 +9,7 @@
 import { editsText, sungUri, tuneText } from './tune.ts';
 
 export const FORMAT = 'million-studio-project';
-export const FORMAT_VERSION = '0.6.0';
+export const FORMAT_VERSION = '0.7.0';
 export const SAMPLE_RATE = 48000;
 export const TICKS_PER_BEAT = 960;
 
@@ -68,14 +68,16 @@ export interface TuneEdit { asset: string; from: number; to: number; note: numbe
 /** Pitch correction of a voice. The recording itself is never changed. */
 export interface Tune {
   on: boolean;
-  speed: number; // ms, 0 jumps from note to note
-  amount: number; // 0 to 1
+  style: string; // "classic", "hard", "deep"... see STYLES in tune.ts
+  level: number; // 0 to 1, the one knob: from hardly touched to the hardest tuning
+  // Everything from here on is advanced tuning.
+  amount: number; // 0 to 1, how far each note goes to its place
   humanize: number; // 0 to 1, long notes are held less strictly
   vibrato: number; // cents
   tone: number; // semitones, a deeper or brighter voice at the same pitch
-  voices: string[]; // harmonies beside the lead: "up3", "down8", "double"...
-  voicesDb: number;
-  only?: string; // this track is one harmony and leaves the lead out
+  voices: string[]; // more harmonies beside those of the style: "up3", "down8", "double"...
+  voicesDb: number; // all harmonies, against how the style has them
+  only?: string; // this track is one voice of the style ("lead", "layer0"...) or one harmony, and leaves the others out
   edits: TuneEdit[];
 }
 /** The one key of the song. `scale` "own" takes the notes from the list, 0 is C. */
@@ -215,6 +217,23 @@ const MIGRATIONS: { from: string; to: string; run: (p: Json) => void }[] = [
   { from: '0.4.0', to: '0.5.0', run() {} },
   // 0.6 adds the key of the song and pitch correction, both of which may be left out.
   { from: '0.5.0', to: '0.6.0', run() {} },
+  // 0.7 has one knob and a style by name, where 0.6 had a speed and loose settings.
+  {
+    from: '0.6.0', to: '0.7.0',
+    run(p) {
+      for (const t of p.tracks ?? []) {
+        const x = t.tune;
+        if (!x || typeof x !== 'object') continue;
+        const { speed = 35, voicesDb = -8, ...rest } = x, has = (...v: string[]) => String(x.voices ?? []) === String(v), take = (style: string, level: number, more: Json = {}) => { t.tune = { ...rest, style, level, humanize: 0, vibrato: 0, tone: 0, voices: [], voicesDb: 0, ...more }; };
+        if (has('up3', 'up5', 'down4', 'down8')) take('choir', 0.88);
+        else if (has('double', 'down8') && speed === 0) take('robot', 1);
+        else if (has('down8') && x.tone < 0) take('deep', 0.88);
+        else if (has('up8') && x.tone > 0) take('high', 0.88);
+        else if (has('up3')) take('duet', 0.88);
+        else take('classic', speed === 0 ? 1 : speed === 35 && x.amount === 1 ? 0.88 : Math.round(100 * (1 - Math.pow(Math.min(300, speed) / 300, 1 / 2.6))) / 100, { humanize: speed === 35 ? 0 : x.humanize, vibrato: x.vibrato, tone: x.tone, voices: x.voices ?? [], voicesDb: Math.min(12, voicesDb + 8) });
+      }
+    },
+  },
 ];
 
 export function tickToFrame(tick: number, tempo: { tick: number; bpm: number }[], ticksPerBeat = TICKS_PER_BEAT, rate = SAMPLE_RATE): number {
@@ -316,8 +335,8 @@ function validate(p: Json): void {
     if (t.effectsOff !== undefined && typeof t.effectsOff !== 'boolean') bad('track effects switch');
     if (t.tune !== undefined) {
       const x = t.tune ?? bad('pitch correction');
-      if (typeof x.on !== 'boolean' || (x.only !== undefined && typeof x.only !== 'string')) bad('pitch correction');
-      num(x.speed, 'retune speed', 0, 1000); num(x.amount, 'retune strength', 0, 1); num(x.humanize, 'humanize', 0, 1); num(x.vibrato, 'vibrato', 0, 200); num(x.tone, 'voice tone', -12, 12); num(x.voicesDb, 'harmony volume', -60, 12);
+      if (typeof x.on !== 'boolean' || typeof x.style !== 'string' || (x.only !== undefined && typeof x.only !== 'string')) bad('pitch correction');
+      num(x.level, 'tuning level', 0, 1); num(x.amount, 'retune strength', 0, 1); num(x.humanize, 'humanize', 0, 1); num(x.vibrato, 'vibrato', 0, 200); num(x.tone, 'voice tone', -12, 12); num(x.voicesDb, 'harmony volume', -60, 12);
       for (const v of list(x.voices, 'harmonies')) if (typeof v !== 'string') bad('harmony');
       for (const e of list(x.edits, 'placed notes')) { if (typeof e.asset !== 'string') bad('placed note'); int(e.from, 'placed note', Number.MIN_SAFE_INTEGER); int(e.to, 'placed note', e.from + 1); if (e.note !== null) num(e.note, 'placed note', -24, 151); }
     }

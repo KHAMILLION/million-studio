@@ -1,4 +1,4 @@
-# Million Studio project format, version 0.6.0
+# Million Studio project format, version 0.7.0
 
 This document may be used by anyone, for any program, under CC BY 4.0. The reference implementation is `app/src/format.ts`.
 
@@ -40,9 +40,9 @@ A project is a folder. For sharing it will be packed as a zip file ending in `.m
 
 ### Pitch correction (`tune`)
 
-`{ on, speed, amount, humanize, vibrato, tone, voices, voicesDb, only?, edits }`
+`{ on, style, level, amount, humanize, vibrato, tone, voices, voicesDb, only?, edits }`
 
-`speed` is in ms, 0 jumps from note to note. `amount` and `humanize` run from 0 to 1, `vibrato` is in cents, `tone` in semitones. `voices` are harmonies: `up3`, `up5`, `up8`, `down3`, `down4`, `down8`, `double`. A track with `only` sings just that harmony. `edits` are notes placed by hand, `{ asset, from, to, note }`, in frames and MIDI pitch of the first recording. A `note` of null stays as it was sung. The recording itself is never changed.
+`style` is `classic`, `hard`, `deep`, `duet`, `choir`, `robot` or `high`; an unknown one plays as `classic`. `level` is the one knob, 0 to 1, from untouched to a jump from note to note. The rest is advanced tuning: `amount` and `humanize` run from 0 to 1, `vibrato` is in cents, `tone` in semitones. `voices` are harmonies beside those of the style: `up3`, `up5`, `up8`, `down3`, `down4`, `down8`, `double`. `voicesDb` moves all harmonies, 0 is as the style has them. A track with `only` sings one voice: `lead`, `layer0` and so on for those of the style, or a harmony. `edits` are notes placed by hand, `{ asset, from, to, note }`, in frames and MIDI pitch of the first recording. A `note` of null stays as it was sung. The recording itself is never changed.
 
 ### Audio clip
 
@@ -103,3 +103,4 @@ Sound is placed in frames and notes in ticks. A vocal must stay exactly where it
 | 0.4.0 | Covers, the tempo of a sound, and how a changed sound was made |
 | 0.5.0 | `effectsOff` on a track: all its effects rest, while each keeps its own switch and settings |
 | 0.6.0 | `key` of the song, and `tune` on a track: pitch correction |
+| 0.7.0 | `style` and `level` in `tune`, in place of `speed`. Older settings go to the nearest style |

@@ -39,11 +39,15 @@ A singer hears the beat late, and the microphone signal arrives later still. The
 
 ### Pitch correction
 
-1. **Listening, once.** The pitch of a recording is looked for every 5 ms (YIN), and the best path through all looks is chosen as a whole. Every swing of the voice gets a mark. The result is a small file in the song's cache folder.
+1. **Listening, once.** The pitch of a recording is looked for every 5 ms (YIN), and the best path through all looks is chosen as a whole. From both ends of a word the voice is followed outwards for as long as one swing still looks like the next, so the tail of a word is tuned with the word. Every swing gets a mark. The result is a small file in the song's cache folder.
 2. **Planning, a few milliseconds.** The key, the knobs and the notes placed by hand become a plan: where each swing of the voice has to lie. A plan is never changed after it is made.
-3. **Playing.** The same swings of the recording are laid closer together or further apart (pitch-synchronous overlap-add), so the voice stays the same person. This happens while audio is read ahead, not in the audio thread, so it cannot cause a dropout.
+3. **Playing.** The recording is read a little faster or slower, and whenever that runs ahead or behind by one swing of the voice, one whole swing is left out or sung twice. Between those places nothing of the voice is touched, which is why it stays clear. That is the method of the first studio tuner (US patent 5,973,252, expired in 2018). It would make a singer sound smaller or bigger when a note moves far, so beyond a semitone and a half it goes over to laying the swings closer together or further apart at their own speed (pitch-synchronous overlap-add). This happens while audio is read ahead, not in the audio thread, so it cannot cause a dropout.
 
-When a knob is turned while the song plays, the sound that is still ahead is made again beside the old one, and the audio thread changes over on an exact frame. Playing, scrolling by hand and exporting use the same code, so they sound the same. The method and the code are our own, from published descriptions.
+**The one knob** is the retune speed: 300 ms at the bottom, about 1 ms at the usual place, 0 at the top. The faster it is, the less it costs to leave a note, so quick runs come out as steps. Below about a third, notes also go only part of the way.
+
+**Styles** are plain settings for the same engine (`STYLES` in `app/src/tune.ts`): more singers with their own note, place and voice tone, and for the machine styles one swing held for up to 40 ms, or the note given to breath as well. `app/tests/styles.txt` holds what the app asks for, and an engine test measures that every style sounds clearly different from plain tuning.
+
+When a knob is turned while the song plays, the sound that is still ahead is made again beside the old one, and the audio thread changes over on an exact frame. Playing, scrolling by hand and exporting use the same code, so they sound the same. The code is our own, written from published descriptions.
 
 ### Following a finger, and the meter
 

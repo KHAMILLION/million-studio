@@ -35,6 +35,7 @@ std::shared_ptr<const PitchTrack> loadPitch(const std::string& path);
 struct TuneVoice {        // one more voice beside the lead, always in key
   float interval = 4;     // about how many semitones away. The nearest note of the key is sung
   float gain = 0.5f, pan = 0, delayMs = 0, cents = 0;
+  float tone = 0;         // semitones, a deeper or brighter singer than the lead
 };
 struct NoteEdit {         // one note placed by hand, in frames of the recording
   int64_t from = 0, to = 0;
@@ -49,10 +50,12 @@ struct TuneSettings {
   float tone = 0;         // semitones, deeper or brighter voice at the same pitch
   unsigned notes = 0xFFF; // allowed notes, bit 0 is C
   float cents = 0;        // tuning of the song against A = 440 Hz
+  float hold = 0;         // ms, one swing is repeated this long. A voice like a machine
+  bool hum = false;       // breath and consonants get the note too, as from a vocoder
   float lead = 1;         // volume of the voice itself, 0 leaves only the other voices
   std::vector<TuneVoice> voices;
 };
-/** Reads `name=value;` pairs and `voice=interval,gain,pan,delay,cents;`. */
+/** Reads `name=value;` pairs and `voice=interval,gain,pan,delay,cents,tone;`. */
 bool parseTune(const std::string& text, TuneSettings& out);
 /** Reads `from,to,note;` triples. A note below 0 keeps the sound as it was sung. */
 bool parseEdits(const std::string& text, std::vector<NoteEdit>& out);
@@ -77,14 +80,16 @@ class TunePlan {
 
  private:
   friend class TuneReader;
-  struct Grain { double at; int32_t mark; float gain; };
+  struct Grain { double at; int32_t mark; float gain, before, after; };  // how fast the swing is read on both sides of its mark
   struct Part { std::vector<Grain> grains; float gain, pan; };
-  void lay(const std::vector<float>& midi, const std::vector<char>& still, float gain, float pan, double delay, float air);
+  void lay(const std::vector<float>& midi, const std::vector<char>& still, float gain, float pan, double delay, float air, double tone);
   std::shared_ptr<const PitchTrack> pitch_;
   std::vector<float> in_, out_;
   std::vector<TunedNote> notes_;
   std::vector<Part> parts_;
-  double tone_ = 1;
+  double holdFrames_ = 0;
+  int late_ = 0;
+  bool hum_ = false, lock_ = false;
 };
 
 /** The plan for a recording. Empty when the pitch was never looked for, or `tune` is empty. */

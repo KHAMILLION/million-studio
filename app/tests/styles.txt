@@ -1,0 +1,7 @@
+classic speed=1.211;amount=1;humanize=0;vibrato=0;tone=0;cents=0;
+hard speed=0;amount=1;humanize=0;vibrato=0;tone=0;cents=0;hold=31.12;lead=0.72;voice=0,0.568,0,0,0,5;
+deep speed=1.211;amount=1;humanize=0;vibrato=0;tone=-3;cents=0;lead=0.5;voice=-12,0.75,0,0,0,-2;
+duet speed=1.211;amount=1;humanize=0;vibrato=0;tone=0;cents=0;lead=0.85;voice=4,0.68,0.4,14,4,1;
+choir speed=8;amount=1;humanize=0;vibrato=0;tone=0;cents=0;lead=0.62;voice=4,0.42,-0.85,16,-9,1;voice=7,0.38,0.85,24,8,1.5;voice=-5,0.4,-0.5,31,7,-1;voice=12,0.2,0.55,21,-6,2;voice=-12,0.38,0.1,12,4,-1.5;
+robot speed=0;amount=1;humanize=0;vibrato=0;tone=0;cents=0;hold=37.84;hum=1;lead=0.6;voice=-12,0.66,0,0,0,0;voice=7,0.44,0,0,0,0;
+high speed=1.211;amount=1;humanize=0;vibrato=0;tone=3;cents=0;lead=0.5;voice=12,0.85,0,0,0,2;

@@ -4,6 +4,7 @@
 
 #include "support.h"
 
+#include <fstream>
 #include <unistd.h>
 
 #include "million/analysis.h"
@@ -608,7 +609,7 @@ TEST(pitchFind, "Pitch: what was sung is found to a few cents, from a deep to a 
     const auto m = phrase(base, {0, 2, 4, 5, 7, -99, 9, 7, 4, 0}); saveWav(tmp("find.wav"), sing(m), 1); PitchTrack p; std::string e; CHECK(analysePitch(tmp("find.wav"), p, e));
     std::vector<double> off; int wrong = 0, missed = 0, made = 0;
     for (size_t h = 2; h + 2 < p.hz.size(); ++h) { const double want = m[h * 240 + 120]; if (want <= 0) { made += p.hz[h] > 0; continue; } if (p.hz[h] <= 0) { ++missed; continue; } const double c = std::fabs(midiOf(p.hz[h]) - want) * 100; off.push_back(c); wrong += c > 60; }
-    CHECK(savePitch(p, tmp("find.pitch"))); const auto plan = planFor(tmp("find.pitch"), "speed=0;amount=" + std::to_string(base / 100) + ";", ""); CHECK(plan && plan->notes().size() == 9);  // nine were sung
+    CHECK(savePitch(p, tmp("find.pitch"))); const auto plan = planFor(tmp("find.pitch"), "speed=60;amount=" + std::to_string(base / 100) + ";", ""); CHECK(plan && plan->notes().size() == 9);  // nine were sung
     CHECK(middle(off) < 2); CHECK(wrong < 4); CHECK(missed < 8); CHECK(made < 8);
     std::vector<double> gaps; for (size_t i = 1; i < p.marks.size(); ++i) { CHECK(p.marks[i] > p.marks[i - 1]); }
   }
@@ -622,7 +623,7 @@ TEST(tuneSame, "Tuning: with nothing to change, the recording comes out as it we
   for (const char* t : {"amount=0;", "speed=0;amount=0;humanize=1;"}) { const auto y = tuned("same", t); double worst = 0; for (size_t i = 0; i < x.size(); ++i) worst = std::max(worst, std::fabs(double(x[i]) - y[2 * i])); CHECK(worst < 1e-6); }
   // Without a pitch file, or with a damaged one, it plays untuned instead of failing.
   auto song = oneClip(tmp("same.wav"), int64_t(x.size())); song.tracks[0].tune = "speed=0;"; song.tracks[0].clips[0].pitch = tmp("nothing.pitch"); CHECK(Engine::exportWav(song, tmp("u.wav"), 24).ok);
-  FILE* f = std::fopen(tmp("bad.pitch").c_str(), "wb"); std::fputs("MPITCH02 and then nonsense that is long enough to be read as numbers", f); std::fclose(f); song.tracks[0].clips[0].pitch = tmp("bad.pitch"); CHECK(Engine::exportWav(song, tmp("u.wav"), 24).ok);
+  FILE* f = std::fopen(tmp("bad.pitch").c_str(), "wb"); std::fputs("MPITCH03 and then nonsense that is long enough to be read as numbers", f); std::fclose(f); song.tracks[0].clips[0].pitch = tmp("bad.pitch"); CHECK(Engine::exportWav(song, tmp("u.wav"), 24).ok);
   const auto y = loadWav(tmp("u.wav")); double worst = 0; for (size_t i = 0; i < x.size(); ++i) worst = std::max(worst, std::fabs(double(x[i]) - y[2 * i])); CHECK(worst < 1e-6);
 }
 TEST(tuneKey, "Tuning: a flat singer lands on the notes of the key, and on others when the key changes") {
@@ -663,6 +664,46 @@ TEST(tuneVoices, "Tuning: harmonies sing the right note of the key, major or min
   auto place = [&](const std::string& t) { const auto y = tuned("harm", t); std::vector<float> l(y.size() / 2); for (size_t i = 0; i < l.size(); ++i) l[i] = y[2 * i]; double best = 0, at = 0; const double f0 = 440 * std::pow(2, (60 - 69) / 12.0); for (int k = 1; k < 8; ++k) { const double s = strength(l, k * f0, 12000, 9600); if (s > best) { best = s; at = k * f0; } } return at; };
   const double normal = place("speed=0;"), deep = place("speed=0;tone=-6;"), bright = place("speed=0;tone=6;"); std::cout << "    strongest place " << normal << " Hz, deeper " << deep << ", brighter " << bright << "\n"; CHECK(deep < normal); CHECK(bright > normal); NEAR(notesOf(tuned("harm", "speed=0;tone=-5;"), 1)[0], 60, 0.05);
 }
+TEST(tuneClear, "Tuning: nothing of the voice gets lost, no swing is cut, and words begin and end without a jump") {
+  // A breathy singer, tuned hard in a key that moves some notes a semitone.
+  const auto x = sing(phrase(52, {0, 2, 4, -99, 5, 7, -99, 9, 7, 4}), 0.15); sung("clear", x);
+  auto air = [](const std::vector<float>& v, size_t step) { double e = 0; for (size_t i = 3 * step; i < v.size(); i += step) { const double d = v[i] - 2 * double(v[i - step]) + v[i - 2 * step]; e += d * d; } return e; };
+  for (const std::string t : {"speed=0;", "speed=10;", "speed=150;"}) for (const auto& k : {kMajorScale, kMinorScale}) {
+    const auto y = tuned("clear", t + scale(4, k)); std::vector<float> l(y.size() / 2); for (size_t i = 0; i < l.size(); ++i) l[i] = y[2 * i];
+    NEAR(10 * std::log10(air(l, 1) / air(x, 1)), 0, 0.4); NEAR(db(rms(l, 0) / rms(x, 0)), 0, 0.3);
+    double jump = 0, usual = 0; for (size_t i = 1; i < l.size(); ++i) { jump = std::max(jump, std::fabs(double(l[i]) - l[i - 1])); usual = std::max(usual, std::fabs(double(x[i]) - x[i - 1])); } CHECK(jump < usual * 1.15);
+  }
+}
+TEST(tuneMachine, "Tuning: held swings stand still like a machine, breath can be given the note, and a second singer can have another voice") {
+  sung("mach", sing(phrase(55, {0, 4, -99, 7}), 0.06)); const std::string key = "speed=0;" + scale(7, kMajorScale);
+  auto left = [](const std::vector<float>& y) { std::vector<float> l(y.size() / 2); for (size_t i = 0; i < l.size(); ++i) l[i] = y[2 * i]; return l; };
+  // How much one swing is like the next, in the middle of the first note.
+  auto same = [](const std::vector<float>& l, size_t from, size_t to, double hz) { const size_t p = size_t(std::lround(48000 / hz)); double ab = 0, aa = 0, bb = 0; for (size_t i = from; i < to; ++i) { ab += double(l[i]) * l[i + p]; aa += double(l[i]) * l[i]; bb += double(l[i + p]) * l[i + p]; } return ab / std::sqrt(aa * bb + 1e-20); };
+  const double hz = 440 * std::pow(2, (55 - 69) / 12.0); const auto plain = left(tuned("mach", key)), held = left(tuned("mach", key + "hold=40;")), hum = left(tuned("mach", key + "hold=40;hum=1;"));
+  std::cout << "    not alike: " << 1 - same(plain, 12000, 24000, hz) << " as sung, " << 1 - same(held, 12000, 24000, hz) << " held\n";
+  CHECK(1 - same(held, 12000, 24000, hz) < 0.6 * (1 - same(plain, 12000, 24000, hz)));
+  NEAR(notesOf(tuned("mach", key + "hold=40;"), 3, 1)[1], 59, 0.05);
+  const double b = 440 * std::pow(2, (59 - 69) / 12.0); CHECK(same(plain, 59500, 65000, b) < 0.5); CHECK(same(hum, 59500, 65000, b) > 0.75);
+  const auto y = tuned("mach", key + "lead=0;voice=0,1,0,0,0,6;"), z = tuned("mach", key + "lead=0;voice=0,1,0,0,0;"); const auto l = left(y), m = left(z); NEAR(notesOf(y, 1)[0], 55, 0.05); CHECK(strength(l, hz * 5, 12000, 9600) > strength(m, hz * 5, 12000, 9600) * 1.3);
+}
+TEST(tuneStyles, "Tuning: every style sounds clearly different from plain tuning, at about the same volume") {
+  // The app writes what it asks of the engine into this file, so both sides are tested with the same words.
+  std::string at = __FILE__; at = at.substr(0, at.rfind("native")) + "app/tests/styles.txt"; std::ifstream file(at); CHECK(file.good());
+  const auto x = sing(phrase(57, {0, 3, 5, -99, 7, 3, 0}), 0.05); sung("style", x); const std::string key = scale(9, kMinorScale);
+  // How loud each of 36 bands is, moment by moment.
+  auto look = [](const std::vector<float>& y) { std::vector<std::vector<double>> out; for (size_t f = 4800; f + 4096 < y.size() / 2; f += 4800) { std::vector<double> band; for (int b = 0; b < 36; ++b) { const double hz = 80 * std::pow(2, b / 5.0); double re = 0, im = 0; for (size_t i = 0; i < 4096; ++i) { const double w = 0.5 - 0.5 * std::cos(2 * M_PI * double(i) / 4096), v = w * (y[2 * (f + i)] + y[2 * (f + i) + 1]); re += v * std::cos(2 * M_PI * hz * double(i) / 48000); im += v * std::sin(2 * M_PI * hz * double(i) / 48000); } band.push_back(10 * std::log10(re * re + im * im + 1e-3)); } out.push_back(band); } return out; };
+  auto power = [](const std::vector<float>& y) { double s = 0; for (float v : y) s += double(v) * v; return 10 * std::log10(s / double(y.size())); };
+  std::vector<std::vector<double>> plain; double loud = 0; int count = 0;
+  for (std::string line; std::getline(file, line); ++count) {
+    const size_t gap = line.find(' '); const std::string name = line.substr(0, gap); const auto y = tuned("style", line.substr(gap + 1) + key); const auto now = look(y);
+    if (name == "classic") { plain = now; loud = power(y); }
+    CHECK(!plain.empty()); double d = 0, side = 0, all = 0; size_t n = 0; for (size_t t = 0; t < now.size(); ++t) for (size_t b = 0; b < 36; ++b) { d += std::pow(now[t][b] - plain[t][b], 2); ++n; }
+    for (size_t i = 0; i < y.size() / 2; ++i) { side += std::pow(double(y[2 * i]) - y[2 * i + 1], 2) / 2; all += std::pow(double(y[2 * i]), 2) + std::pow(double(y[2 * i + 1]), 2); }
+    d = std::sqrt(d / double(n)); const double wide = std::sqrt(side / all); std::cout << "    " << name << ": " << d << " dB apart, " << wide * 100 << "% wide, volume " << power(y) - loud << " dB\n";
+    if (name != "classic") { CHECK(d > 6); NEAR(power(y) - loud, 0, 3); } if (name == "duet" || name == "choir") CHECK(wide > 0.05);
+  }
+  CHECK(count == 7);
+}
 TEST(tuneLive, "Tuning: a knob or a new key is heard within a moment while playing, without a gap or a shift in time") {
   sung("live", sing(phrase(60, {0, 2, 4, 5, 7, 9, 7, 5, 4, 2, 0, 2, 4, 5, 7, 9}))); const std::string a = "speed=0;" + scale(0, kMajorScale), b = "speed=0;" + scale(0, kMinorScale);
   const auto one = tuned("live", a), two = tuned("live", b);
@@ -679,7 +720,7 @@ TEST(tuneLive, "Tuning: a knob or a new key is heard within a moment while playi
 }
 TEST(tuneLoop, "Tuning: a change inside a loop comes round correctly, and a finger hears the tuned voice") {
   sung("tl", sing(phrase(60, {0, 2, 4, 5, 7, 9}))); const std::string a = "speed=0;" + scale(0, kMajorScale), b = "speed=0;" + scale(0, kMinorScale); const auto two = tuned("tl", b);
-  auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); SimDevice* d = sim.get(); Engine e(std::move(sim), {4, 4, 1500, 16});
+  SimDevice::Options o; o.speed = 5; auto sim = std::make_unique<SimDevice>(o); SimDevice* d = sim.get(); Engine e(std::move(sim), {4, 4, 1500, 16});
   auto song = oneClip(tmp("tl.wav"), int64_t(two.size() / 2)); song.tracks[0].tune = a; song.tracks[0].clips[0].pitch = tmp("tl.pitch"); CHECK(e.setSong(song).ok); e.setLoop(48000 + 777, 48000 * 2 + 1333); CHECK(e.play(48000).ok); waitUntil([&] { return d->played > 48000 * 3; }); CHECK(e.setTune(0, b, {""})); const int64_t then = d->played; waitUntil([&] { return d->played > then + 48000 * 9; }); CHECK(e.status().missedFrames == 0); e.stop();
   // Every later round is the new tuning, cut to the length of the loop.
   const int64_t round = 48000 + 556; const auto& c = d->captured; size_t s0 = 0; while (c[s0] == 0 && c[s0 + 1] == 0) s0 += 2; s0 /= 2; double w = 0; const int64_t first = 48000 * 2 + 1333 - 48000;

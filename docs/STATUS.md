@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 29 December 2026, version 0.6.0.
+Last updated: 29 December 2026, version 0.7.0.
 
 A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
 
@@ -40,8 +40,9 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Copying a clip and pasting it on any track, the switch for all effects of a track | Editing tests |
 | The song player, covers, versions that open, export and take a name | Storage tests, and the computer preview |
 | Cover inside an MP3 | Byte for byte, and the music still starts on time |
-| Finding the notes of a voice | Made voices from low to high, with slides and vibrato: within 2 cents in the middle, no wrong octaves. Three short recordings of real speech agree with Praat, a tool of voice research, within 1 to 3 cents in the middle, also after tuning. **Not tried on real singing yet** |
-| Pitch correction, live in the engine | Flat singing lands within 4 cents of the key, in seven keys and tunings. With nothing to change, the recording comes out the same to the sample. The voice keeps its loudness and character |
+| Finding the notes of a voice | Made voices from low to high, with slides and vibrato: within 2 cents in the middle, no wrong octaves. Checked against Praat, a tool of voice research, on real voices: four short recordings of singers and three of speech |
+| Pitch correction, live in the engine | Flat singing lands within 4 cents of the key, in seven keys and tunings. With nothing to change, the recording comes out the same to the sample. On the real voices, tuned as hard as it goes, nothing of the high sounds is lost (within 0.1 dB, where 0.6.0 lost 0.5 to 1 dB) and no word begins or ends with a jump. **How it sounds is judged by ear on the owner's phone, not by these numbers** |
+| Voice styles | Each is 6 dB or more away from plain tuning across the sound, at about the same volume. Duet and Choir are also wide |
 | A new key or knob while playing | Heard within 0.1 seconds in the engine, without a gap, also in a loop. The new sound is exactly what an export gives |
 | Harmonies in key, voice tone, vibrato, notes placed by hand | Measured on the exported sound |
 | Finding the key of a song | 24 made songs with chords, melody and drums: 18 right, and 6 as the relative key, which has the same notes. **Not tried on real music yet** |
@@ -67,7 +68,7 @@ See the newest release for the result of its own run. A release is only made whe
 
 | Feature | What is missing |
 | --- | --- |
-| Everything new in 0.5.0 and 0.6.0 on a real phone | Not tested |
+| Everything new in 0.5.0 to 0.7.0 on a real phone | Not measured |
 | Clip changes, covers and tempo finding from 0.3.0 and 0.4.0 on a real phone | Not measured. The engine test covers them |
 | The song player | Pauses when the app goes to the background. Playing on needs a notification with controls, which is planned |
 | Cover in M4A files | Not there. MP3 has it |

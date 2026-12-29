@@ -280,7 +280,8 @@ bool Session::fill() {
   if (target_) return fillAround();
   for (auto& t : tracks_) refresh(*t);
   bool worked = false;
-  for (;;) {
+  // A few blocks at a time, so whoever wants to change something gets a turn.
+  for (int blocks = 0; blocks < 8; ++blocks) {
     size_t space = size_t(-1);
     for (auto& t : tracks_) space = std::min(space, t->rings[t->into]->space());
     if (tracks_.empty() || space < kMaxBlock * 2) return worked;
@@ -294,6 +295,7 @@ bool Session::fill() {
     filled_ += n;
     worked = true;
   }
+  return worked;
 }
 
 void Session::process(const float* in, float* out, int frames) noexcept {

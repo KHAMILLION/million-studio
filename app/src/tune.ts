@@ -11,7 +11,10 @@
 import { newId, type Asset, type AudioClip, type Project, type SongKey, type Track, type Tune, type TuneEdit } from './format.ts';
 
 export const NOTES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+/** As they stand in the key picker. */
+export const ROOTS = ['C', 'C#/Db', 'D', 'D#/Eb', 'E', 'F', 'F#/Gb', 'G', 'G#/Ab', 'A', 'A#/Bb', 'B'];
 export const SCALES: Record<string, { name: string; steps: number[] }> = {
+  chromatic: { name: 'Chromatic', steps: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] },
   major: { name: 'Major', steps: [0, 2, 4, 5, 7, 9, 11] },
   minor: { name: 'Minor', steps: [0, 2, 3, 5, 7, 8, 10] },
   harmonicMinor: { name: 'Harmonic minor', steps: [0, 2, 3, 5, 7, 8, 11] },
@@ -23,13 +26,12 @@ export const SCALES: Record<string, { name: string; steps: number[] }> = {
   phrygian: { name: 'Phrygian', steps: [0, 1, 3, 5, 7, 8, 10] },
   lydian: { name: 'Lydian', steps: [0, 2, 4, 6, 7, 9, 11] },
   mixolydian: { name: 'Mixolydian', steps: [0, 2, 4, 5, 7, 9, 10] },
-  chromatic: { name: 'All notes', steps: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] },
 };
 const wrap = (n: number) => ((n % 12) + 12) % 12;
 /** The notes a key allows, 0 is C. */
 export const notesOf = (k: SongKey | undefined): number[] => (!k ? SCALES.chromatic.steps : k.scale === 'own' ? [...(k.notes ?? [])].sort((a, b) => a - b) : (SCALES[k.scale] ?? SCALES.chromatic).steps.map((s) => wrap(s + k.root)).sort((a, b) => a - b));
-export const scaleName = (k: SongKey): string => (k.scale === 'own' ? 'Own notes' : SCALES[k.scale]?.name ?? 'All notes');
-export const keyName = (k: SongKey | undefined): string => (!k ? 'Not set' : k.scale === 'chromatic' ? 'All notes' : `${NOTES[k.root]} ${scaleName(k).toLowerCase()}`);
+export const scaleName = (k: SongKey): string => (k.scale === 'own' ? 'Own notes' : SCALES[k.scale]?.name ?? 'Chromatic');
+export const keyName = (k: SongKey | undefined): string => (!k || k.scale === 'chromatic' ? 'Chromatic' : `${NOTES[k.root]} ${scaleName(k).toLowerCase()}`);
 export const midiName = (midi: number): string => `${NOTES[wrap(Math.round(midi))]}${Math.floor(Math.round(midi) / 12) - 1}`;
 /** Allows or leaves out one note. A key always keeps at least one. */
 export function toggleNote(k: SongKey, note: number): SongKey {
@@ -44,28 +46,42 @@ export const stepNote = (allowed: number[], midi: number, way: number): number =
 
 // ---- How a voice is tuned ----
 
-export const HARMONIES: Record<string, { name: string; short: string; interval: number }> = {
-  up8: { name: 'Octave above', short: '8 up', interval: 12 }, up5: { name: 'Fifth above', short: '5 up', interval: 7 }, up3: { name: 'Third above', short: '3 up', interval: 3.5 },
-  double: { name: 'Double', short: 'Double', interval: 0 },
-  down3: { name: 'Third below', short: '3 down', interval: -3.5 }, down4: { name: 'Fourth below', short: '4 down', interval: -5 }, down8: { name: 'Octave below', short: '8 down', interval: -12 },
+export const HARMONIES: Record<string, { name: string; interval: number }> = {
+  up8: { name: 'Octave above', interval: 12 }, up5: { name: 'Fifth above', interval: 7 }, up3: { name: 'Third above', interval: 4 },
+  double: { name: 'Double', interval: 0 },
+  down3: { name: 'Third below', interval: -3.5 }, down4: { name: 'Fourth below', interval: -5 }, down8: { name: 'Octave below', interval: -12 },
 };
 export const MOST_VOICES = 4;
-const PLAIN: Omit<Tune, 'on' | 'edits'> = { speed: 35, amount: 1, humanize: 0.3, vibrato: 0, tone: 0, voices: [], voicesDb: -8 };
-export const STYLES: { name: string; about: string; set: Omit<Tune, 'on' | 'edits'> }[] = [
-  { name: 'Natural', about: 'In tune, and nobody hears why', set: { ...PLAIN, speed: 120, amount: 0.9, humanize: 0.5 } },
-  { name: 'Pop', about: 'Clean and steady, still a person', set: PLAIN },
-  { name: 'Hard tune', about: 'Jumps from note to note', set: { ...PLAIN, speed: 0, humanize: 0 } },
-  { name: 'Wide', about: 'Pop with a double beside it', set: { ...PLAIN, voices: ['double'], voicesDb: -5 } },
-  { name: 'Duet', about: 'A third above, always in key', set: { ...PLAIN, voices: ['up3'] } },
-  { name: 'Choir', about: 'Four voices around yours', set: { ...PLAIN, voices: ['up3', 'up5', 'down4', 'down8'], voicesDb: -10 } },
-  { name: 'Deep', about: 'A bigger throat and an octave below', set: { ...PLAIN, speed: 10, humanize: 0, tone: -3, voices: ['down8'], voicesDb: -6 } },
-  { name: 'Angel', about: 'Light and high, with a slow vibrato', set: { ...PLAIN, speed: 60, tone: 2, vibrato: 25, voices: ['up8'], voicesDb: -12 } },
-  { name: 'Robot', about: 'No movement left at all', set: { ...PLAIN, speed: 0, humanize: 0, tone: -1.5, voices: ['double', 'down8'], voicesDb: -7 } },
+/** One more singer: how far away, how loud, where, how late (ms), how much off (cents), and with a deeper or brighter voice (semitones). */
+type Layer = [interval: number, gain: number, pan: number, late: number, cents: number, tone: number];
+interface Style {
+  id: string; name: string; about: string; lead: number; tone: number; layers: Layer[];
+  /** A style that is a machine: the knob says how much of one, and the notes always jump. */
+  machine?: { hold: [number, number]; hum: boolean };
+  slow?: number; // ms, never quicker than this
+}
+// Every style has to sound like something of its own beside Classic, at the
+// same level of the knob. tests/styles.txt is what the engine test listens to.
+export const STYLES: Style[] = [
+  { id: 'classic', name: 'Classic', about: 'Your voice, tuned', lead: 1, tone: 0, layers: [] },
+  { id: 'hard', name: 'Hard Tune', about: 'Locked to the note, with an electric edge', lead: 0.72, tone: 0, layers: [[0, 0.62, 0, 0, 0, 5]], machine: { hold: [10, 34], hum: false } },
+  { id: 'deep', name: 'Deep', about: 'A deeper voice with an octave below', lead: 0.5, tone: -3, layers: [[-12, 0.75, 0, 0, 0, -2]] },
+  { id: 'duet', name: 'Duet', about: 'A second singer, a third above', lead: 0.85, tone: 0, layers: [[4, 0.68, 0.4, 14, 4, 1]] },
+  { id: 'choir', name: 'Choir', about: 'Five more singers around you', lead: 0.62, tone: 0, layers: [[4, 0.42, -0.85, 16, -9, 1], [7, 0.38, 0.85, 24, 8, 1.5], [-5, 0.4, -0.5, 31, 7, -1], [12, 0.2, 0.55, 21, -6, 2], [-12, 0.38, 0.1, 12, 4, -1.5]], slow: 8 },
+  { id: 'robot', name: 'Robot', about: 'A machine that sings a chord', lead: 0.6, tone: 0, layers: [[-12, 0.66, 0, 0, 0, 0], [7, 0.44, 0, 0, 0, 0]], machine: { hold: [22, 40], hum: true } },
+  { id: 'high', name: 'High', about: 'A small, bright voice with an octave above', lead: 0.5, tone: 3, layers: [[12, 0.85, 0, 0, 0, 2]] },
 ];
-const settingsOf = ({ on: _on, edits: _edits, ...rest }: Tune) => rest;
-/** Which style this is, -1 when a knob was turned. */
-export const styleOf = (t: Tune | undefined): number => (!t ? -1 : STYLES.findIndex((s) => (Object.keys(s.set) as (keyof typeof s.set)[]).every((k) => String(s.set[k]) === String(settingsOf(t)[k]))));
-export const NEW_TUNE: Tune = { on: true, ...PLAIN, edits: [] };
+export const styleOf = (t: Tune | undefined): Style => STYLES.find((s) => s.id === t?.style) ?? STYLES[0];
+/** Where the knob stands for a new voice: clearly tuned, as people expect it. */
+export const FIRST_LEVEL = 0.88;
+export const NEW_TUNE: Tune = { on: true, style: 'classic', level: FIRST_LEVEL, amount: 1, humanize: 0, vibrato: 0, tone: 0, voices: [], voicesDb: 0, edits: [] };
+/** The knob is the retune speed, as in the studio tuners: from slow and free to a jump from note to note. */
+export const speedOf = (level: number): number => (level >= 0.995 ? 0 : 300 * Math.pow(1 - level, 2.6));
+/** Low down, notes also go only part of the way. At the very bottom nothing is touched. */
+export const reachOf = (level: number): number => Math.min(1, level / 0.35);
+export const levelWord = (level: number): string => (level < 0.01 ? 'Untouched' : level < 0.3 ? 'Light' : level < 0.6 ? 'Natural' : level < 0.8 ? 'Tuned' : level < 0.97 ? 'Heavy' : 'Heaviest');
+/** Whether anything under Advanced tuning was changed. */
+export const isAdvanced = (t: Tune | undefined): boolean => !!t && (t.amount !== 1 || t.humanize !== 0 || t.vibrato !== 0 || t.tone !== 0 || t.voices.length > 0 || t.voicesDb !== 0);
 export const tuned = (t: Track): boolean => !!t.tune?.on;
 const mapTrack = (p: Project, id: string, f: (t: Track) => Track): Project => ({ ...p, tracks: p.tracks.map((t) => (t.id === id ? f(t) : t)) });
 /** Turning any knob also switches the correction on, unless it is switched off itself. */
@@ -123,13 +139,23 @@ export const clearNotes = (p: Project, trackId: string): Project => mapTrack(p, 
 // ---- For the engine ----
 
 const num = (n: number) => String(Math.round(n * 1000) / 1000);
+const layerNo = (only: string | undefined): number => (only?.startsWith('layer') ? Number(only.slice(5)) : -1);
+/** How the voices of a tuned track are put together, as plain numbers. */
+function voicesOf(x: Tune): { lead: number; tone: number; layers: Layer[] } {
+  const style = styleOf(x), mix = Math.pow(10, x.voicesDb / 20), edge = style.id === 'hard' ? 0.3 + 0.7 * x.level : 1, n = layerNo(x.only);
+  if (x.only === 'lead') return { lead: 1, tone: style.tone, layers: [] };
+  if (style.layers[n]) { const [interval, , , late, cents, tone] = style.layers[n]; return { lead: 0, tone: style.tone, layers: [[interval, 1, 0, late, cents, tone]] }; }
+  if (x.only && HARMONIES[x.only]) return { lead: 0, tone: 0, layers: [[HARMONIES[x.only].interval, 1, 0, x.only === 'double' ? 18 : 10, x.only === 'double' ? 9 : -4, 0]] };
+  const more = x.voices.filter((v) => HARMONIES[v]).map((v, i): Layer => [HARMONIES[v].interval, 0.45, v === 'down8' ? 0 : (i % 2 ? 1 : -1) * (v === 'double' ? 0.7 : 0.55), v === 'double' ? 18 : 8 + 5 * i, v === 'double' ? 9 : i % 2 ? 4 : -4, 0]);
+  return { lead: style.lead, tone: style.tone, layers: [...style.layers, ...more].slice(0, 6).map(([interval, gain, ...rest]) => [interval, gain * mix * edge, ...rest]) };
+}
 export function tuneText(p: Project, t: Track): string {
   const x = t.tune;
   if (!x?.on) return '';
-  const notes = notesOf(p.key).reduce((m, n) => m | (1 << n), 0), gain = Math.pow(10, x.voicesDb / 20), settings = `speed=${num(x.speed)};amount=${num(x.amount)};humanize=${num(x.humanize)};vibrato=${num(x.vibrato)};tone=${num(x.tone)};notes=${notes};cents=${num(p.key?.cents ?? 0)};`;
-  if (x.only && HARMONIES[x.only]) return `${settings}lead=0;voice=${HARMONIES[x.only].interval},1,0,${x.only === 'double' ? 18 : 10},${x.only === 'double' ? 9 : -4};`;
-  const voices = x.voices.filter((v) => HARMONIES[v]).map((v, i) => `voice=${HARMONIES[v].interval},${num(gain)},${v === 'down8' ? 0 : (i % 2 ? 1 : -1) * (v === 'double' ? 0.7 : 0.55)},${v === 'double' ? 18 : 8 + 5 * i},${v === 'double' ? 9 : i % 2 ? 4 : -4};`).join('');
-  return settings + voices;
+  const style = styleOf(x), m = style.machine, notes = notesOf(p.key).reduce((b, n) => b | (1 << n), 0), { lead, tone, layers } = voicesOf(x);
+  const speed = m ? 0 : Math.max(style.slow ?? 0, speedOf(x.level)), amount = x.amount * (m ? 1 : reachOf(x.level));
+  return `speed=${num(speed)};amount=${num(amount)};humanize=${num(x.humanize)};vibrato=${num(x.vibrato)};tone=${num(Math.max(-12, Math.min(12, tone + x.tone)))};notes=${notes};cents=${num(p.key?.cents ?? 0)};`
+    + (m ? `hold=${num(m.hold[0] + (m.hold[1] - m.hold[0]) * x.level)};${m.hum ? 'hum=1;' : ''}` : '') + (lead !== 1 ? `lead=${num(lead)};` : '') + layers.map((l) => `voice=${l.map(num).join(',')};`).join('');
 }
 export const editsText = (t: Track, a: Asset): string => editsFor(t, a).map((e) => `${e.from},${e.to},${e.note ?? -1};`).join('');
 /** Where the found notes of a sound are kept, beside its other worked-out files. */
@@ -146,14 +172,18 @@ export function readNotes(r: { notes: string; sung: string; result: string }): S
   return { notes: r.notes.split(';').filter(Boolean).map((n) => { const [from, to, sung, note, flags] = n.split(',').map(Number); return { from, to, sung: sung / 100, note: note / 100, edited: !!(flags & 1), kept: !!(flags & 2) }; }), sung: line(r.sung), result: line(r.result) };
 }
 
-/** Its own track for each harmony, to mix and treat by itself. The lead keeps its tuning. */
+const singer = (interval: number): string => (Object.values(HARMONIES).find((h) => h.interval === interval) ?? HARMONIES.double).name.toLowerCase();
+/** Whether a track has more than one voice in it. */
+export const hasLayers = (t: Tune | undefined): boolean => !!t && !t.only && styleOf(t).layers.length + t.voices.length > 0;
+/** Its own track for each voice, to mix and treat by itself. Together they sound as before. */
 export function splitVoices(p: Project, trackId: string): { project: Project; count: number } {
   const at = p.tracks.findIndex((t) => t.id === trackId), t = p.tracks[at];
-  if (!t?.tune?.voices.length) return { project: p, count: 0 };
-  const tune = t.tune, made = tune.voices.map((v, i): Track => ({
-    ...t, id: newId('t'), name: `${t.name}, ${HARMONIES[v].name.toLowerCase()}`, gainDb: Math.max(-60, t.gainDb + tune.voicesDb), pan: v === 'down8' ? 0 : i % 2 ? 0.5 : -0.5, solo: false,
-    effects: t.effects.map((e) => ({ ...e, id: newId('fx') })), takeGroups: [], tune: { ...tune, voices: [], only: v },
+  if (!t?.tune || !hasLayers(t.tune)) return { project: p, count: 0 };
+  const tune = t.tune, { lead, layers } = voicesOf(tune), own = styleOf(tune).layers.length, dB = (gain: number) => Math.max(-60, Math.round(10 * (t.gainDb + 20 * Math.log10(Math.max(1e-3, gain)))) / 10);
+  const made = layers.map(([interval, gain, pan], i): Track => ({
+    ...t, id: newId('t'), name: `${t.name}, ${singer(interval)}`, gainDb: dB(gain), pan: Math.max(-1, Math.min(1, t.pan + pan)), solo: false,
+    effects: t.effects.map((e) => ({ ...e, id: newId('fx') })), takeGroups: [], tune: { ...tune, voices: [], voicesDb: 0, only: i < own ? `layer${i}` : tune.voices[i - own] },
     clips: t.clips.map((c) => { const { group: _group, ...rest } = c as AudioClip; return { ...rest, id: newId('c') } as AudioClip; }),
   }));
-  return { project: { ...p, tracks: [...p.tracks.slice(0, at), { ...t, tune: { ...tune, voices: [] } }, ...made, ...p.tracks.slice(at + 1)] }, count: made.length };
+  return { project: { ...p, tracks: [...p.tracks.slice(0, at), { ...t, gainDb: dB(lead), tune: { ...tune, voices: [], voicesDb: 0, only: 'lead' } }, ...made, ...p.tracks.slice(at + 1)] }, count: made.length };
 }

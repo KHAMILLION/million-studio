@@ -66,6 +66,7 @@ void Engine::diskLoop() {
       if (recorder_) recorder_->drain();
     }
     if (!worked) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    else if (waiting_.load() > 0) std::this_thread::sleep_for(std::chrono::microseconds(300));
   }
 }
 
@@ -120,7 +121,7 @@ Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int count
   Result r;
   if (!recorder && loopTo_ > loopFrom_) session->setLoop(loopFrom_, loopTo_);
   if (!session->open(r.error)) { r.ok = false; return r; }
-  session->fill();  // ready before the first callback, so the start is clean
+  while (session->fill()) {}  // ready before the first callback, so the start is clean
   const bool recording = recorder != nullptr;
   if (!open_) {
     resetMeters();
@@ -192,7 +193,9 @@ bool Engine::setTune(int t, const std::string& tune, const std::vector<std::stri
   for (size_t i = 0; i < pitch.size(); ++i) plans.push_back(planFor(pitch[i], tune, edits[i]));
   std::lock_guard<std::mutex> lock(mutex_);
   if (size_t(t) >= song_.tracks.size() || song_.tracks[size_t(t)].tune != tune) return true;  // something newer came in between
+  waiting_.fetch_add(1);  // reading ahead steps aside for a moment
   std::lock_guard<std::mutex> inner(sessionMutex_);
+  waiting_.fetch_sub(1);
   if (Session* s = current_.load()) s->retune(size_t(t), plans);
   return true;
 }
@@ -380,7 +383,7 @@ ExportResult Engine::exportWav(const SongSpec& song, const std::string& path, in
   const int64_t end = session.endFrame();
   int step = 0;
   for (int64_t at = 0; at < end; at += kMaxBlock) {
-    session.fill();
+    while (session.fill()) {}
     session.process(nullptr, buffer.data(), kMaxBlock);
     if (!out.write(buffer.data(), std::min<int64_t>(kMaxBlock, end - at))) {
       out.close(); std::remove(temp.c_str());

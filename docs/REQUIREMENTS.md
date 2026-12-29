@@ -47,6 +47,10 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 40 | Pitch correction with styles, retune speed, strength, humanize, vibrato, voice tone and harmonies | `native/million-core/src/tune.cpp`, engine tests, the self test on the phone |
 | 41 | One key for the whole song in the studio settings. Changing it moves every tuned track to the new key, also while playing | `app/src/tune.ts`, `Engine::setTune`, the gesture checks |
 | 42 | Every sung note can be seen and moved by hand, split, left as sung or reset | `screens/Pitch.tsx`, engine tests |
+| 43 | In front of pitch correction: the key, one big knob and the styles. Everything else behind a button "Advanced tuning" | `screens/Pitch.tsx`, the gesture checks |
+| 44 | No drop-down for the key: all keys in one row, all scales in a row below, in the pitch panel and in the studio settings | `KeyRows` in `screens/Pitch.tsx` |
+| 45 | The knob works as in BandLab: low is natural, high is full, heavy autotune | `speedOf` in `app/src/tune.ts`, engine tests |
+| 46 | A style stays only if it clearly sounds different from normal tuning | `app/tests/styles.txt`, engine test "every style sounds clearly different" |
 
 Also standing: the first release works offline and has no accounts; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 

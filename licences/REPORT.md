@@ -17,7 +17,7 @@ Made by `tools/licence_audit.py`. Do not edit by hand.
 | Sound libraries bundled | 0 | checked |
 | Own icons, samples and test files | 9 | origin recorded |
 
-Versions are fixed by `app/package-lock.json`, SHA-256 `65d9a90c4c2b14fb70b21f650588215d7ca8641c23479ba73aa9ed50a2a13789`. Every npm package with its exact version is in `licences/npm-packages.csv`.
+Versions are fixed by `app/package-lock.json`, SHA-256 `8e8891baac063045cd6db5d8e2c602db20344b571e7f7e665268f655295f05de`. Every npm package with its exact version is in `licences/npm-packages.csv`.
 
 ## Exceptions to the licence policy
 

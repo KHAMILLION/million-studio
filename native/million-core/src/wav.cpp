@@ -70,7 +70,7 @@ bool WavWriter::write(const float* in, int64_t frames) {
       put16(p, uint32_t(v) & 0xFFFF); p[2] = uint8_t(uint32_t(v) >> 16);
     }
   }
-  if (std::fwrite(scratch_.data(), 1, scratch_.size(), file_) != scratch_.size()) { ok_ = false; return false; }
+  if (!scratch_.empty() && std::fwrite(scratch_.data(), 1, scratch_.size(), file_) != scratch_.size()) { ok_ = false; return false; }
   frames_ += frames;
   sinceSync_ += frames;
   if (sinceSync_ >= rate_) return sync();

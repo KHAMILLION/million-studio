@@ -329,13 +329,13 @@ export class Studio {
     if (!live || this.known.has(id)) this.heardTune(next, [id]);
   };
   /** A whole style. The first time, the key is looked for as well. */
-  tuneStyle = (i: number): Promise<unknown> => this.run('', async () => {
+  tuneStyle = (style: string, change: Partial<Tune> = {}): Promise<unknown> => this.run('', async () => {
     const id = this.view.trackId, before = this.view.project;
     let p = before, said = '';
     if (!p.key) { const k = await this.hearKey(p); if (k) { p = T.setKey(p, k.key); said = `${T.keyName(k.key)}, from ${k.from}`; } }
-    p = T.changeTune(p, id, T.STYLES[i].set);
+    p = T.changeTune(p, id, { ...change, style });
     await this.listen(p);
-    this.edit(p, `Voice style: ${T.STYLES[i].name}`, { sound: false });
+    this.edit(p, `Voice style: ${T.STYLES.find((x) => x.id === style)?.name ?? style}`, { sound: false });
     this.heardTune(p, p.key === before.key ? [id] : p.tracks.filter(T.tuned).map((t) => t.id));
     if (said) this.say(said, null, true);
   });
@@ -373,7 +373,7 @@ export class Studio {
   /** The notes of one recording, sung and tuned, as they are with these settings. */
   notesIn = async (p: Project, track: Track, asset: Asset): Promise<T.SungLines> => {
     await this.listen(p, [asset]);
-    return T.readNotes(await engine.notes(T.sungUri(asset, S.assetUri(p)(asset)), T.tuneText(p, { ...track, tune: { ...(track.tune ?? T.NEW_TUNE), on: true, voices: [], only: undefined } }), T.editsText(track, asset)));
+    return T.readNotes(await engine.notes(T.sungUri(asset, S.assetUri(p)(asset)), T.tuneText(p, { ...track, tune: { ...(track.tune ?? T.NEW_TUNE), on: true, style: 'classic', voices: [], only: undefined } }), T.editsText(track, asset)));
   };
   /** Puts notes where the finger left them, and plays them once when the song is not running. */
   placeNotes = (asset: string, from: number, to: number, notes: { from: number; to: number; note: number | null }[], what: string, hear?: { from: number; to: number }): void => {

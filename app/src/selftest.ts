@@ -244,7 +244,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     const asset = { id: target.id, file: target.file, kind: 'import' as const, name: 'Test voice', channels: r.channels, frames: r.frames, sampleRate: 48000 };
     let song = addImport({ ...project, tracks: [] }, asset, 'voice');
     const id = song.tracks[0].id;
-    song = changeTune({ ...song, key: { root: 0, scale: 'major' } }, id, { speed: 0, humanize: 0 });
+    song = changeTune({ ...song, key: { root: 0, scale: 'major' } }, id, { level: 1 });
     const begin = Date.now(), sungFile = sungUri(asset, assetUri(song)(asset));
     await findNotes(song);
     const listened = (Date.now() - begin) / 1000, long = <T extends { from: number; to: number }>(list: T[]) => list.filter((n) => n.to - n.from > 9600);
@@ -258,7 +258,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     const again = long(readNotes(await engine.notes(heard, 'amount=0;', '')).notes).map((n) => n.sung), off = Math.max(...again.map((n) => Math.abs(n - Math.round(n)))) * 100;
     // And while it plays: harmonies and another key, without a gap.
     await load(song); await engine.play(0); await wait(700);
-    const busy = toEngineSong(changeTune(inMinor, id, { voices: ['up3', 'up5', 'down8'] }), assetUri(song)).song.tracks[0];
+    const busy = toEngineSong(changeTune(inMinor, id, { style: 'choir' }), assetUri(song)).song.tracks[0];
     await engine.setTune(0, busy.tune, busy.clips.map((c) => c.edits)); await wait(1200);
     const s = engine.status();
     await engine.stop();
@@ -290,7 +290,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   deleteProject(project.id);
   return {
-    app: '0.6.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: '0.7.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }
