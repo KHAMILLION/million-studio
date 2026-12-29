@@ -84,7 +84,7 @@ bool Recorder::finish() {
 
 Session::Session(const SongSpec& song, std::shared_ptr<MixControls> controls, int64_t startFrame, int prefetch)
     : song_(song), controls_(std::move(controls)), start_(startFrame), end_(song.endFrame()),
-      fillAt_(startFrame), diskMix_(kMaxBlock * 2), diskMono_(kMaxBlock * 2),
+      diskMix_(kMaxBlock * 2), diskMono_(kMaxBlock * 2),
       scratch_(kMaxBlock * 2), dry_(kMaxBlock * 2), measured_(kMaxBlock * 2), position_(startFrame) {
   float tail = 0;
   for (auto& spec : song_.tracks) {
@@ -111,6 +111,7 @@ bool Session::open(std::string& error) {
       clip->spec = spec;
       if (!clip->reader.open(spec.path, error)) return false;
       if (clip->reader.sampleRate() != kRate) { error = "Audio must be 48 kHz: " + spec.path; return false; }
+      if (!song_.tracks[i].tune.empty()) clip->plan = planFor(spec.pitch, song_.tracks[i].tune, spec.edits);
       tracks_[i]->clips.push_back(std::move(clip));
     }
   return true;
@@ -125,15 +126,24 @@ void Session::readTrack(Track& t, int64_t frame, float* out, int frames) {
     if (from >= to) continue;
     const int64_t inClip = from - s.timelineStart;
     int64_t source = s.sourceStart + inClip, skip = 0;
+    const auto level = [&](int64_t at) {
+      float g = s.gain;
+      if (at < s.fadeIn) g *= float(at) / float(s.fadeIn);
+      if (s.length - at < s.fadeOut) g *= float(s.length - at) / float(s.fadeOut);
+      return g;
+    };
+    if (c->plan) {
+      c->tuner.read(c->reader, *c->plan, source, diskMono_.data(), int(to - from));
+      float* o = out + (from - frame) * 2;
+      for (int64_t i = 0; i < to - from; ++i) { const float g = level(inClip + i); o[2 * i] += diskMono_[size_t(2 * i)] * g; o[2 * i + 1] += diskMono_[size_t(2 * i + 1)] * g; }
+      continue;
+    }
     if (source < 0) { skip = std::min(-source, to - from); source = 0; }
     const int ch = c->reader.channels();
     const int64_t got = c->reader.read(source, diskMono_.data(), to - from - skip);
     float* o = out + (from + skip - frame) * 2;
     for (int64_t i = 0; i < got; ++i) {
-      const int64_t at = inClip + skip + i;
-      float g = s.gain;
-      if (at < s.fadeIn) g *= float(at) / float(s.fadeIn);
-      if (s.length - at < s.fadeOut) g *= float(s.length - at) / float(s.fadeOut);
+      const float g = level(inClip + skip + i);
       o[2 * i] += diskMono_[size_t(i * ch)] * g;
       o[2 * i + 1] += diskMono_[size_t(i * ch + ch - 1)] * g;
     }
@@ -218,31 +228,70 @@ void Session::followed(float* out, int frames) noexcept {
   if (fading && heard_ < 0.01) faded_.store(true);
 }
 
+int Session::straight(int64_t at, int frames) const {
+  if (!loopTo_) return frames;
+  const int64_t f = start_ + at, left = f < loopTo_ ? loopTo_ - f : (loopTo_ - loopFrom_) - (f - loopTo_) % (loopTo_ - loopFrom_);
+  return int(std::min<int64_t>(frames, left));
+}
+
+void Session::render(Track& t, int64_t at, float* out, int n) {
+  int64_t frame = start_ + at;
+  const bool again = loopTo_ && frame >= loopTo_;
+  if (again) frame = loopFrom_ + (frame - loopTo_) % (loopTo_ - loopFrom_);
+  readTrack(t, frame, out, n);
+  if (!loopTo_) return;
+  constexpr int kSeam = 48;  // one millisecond of fade on each side of the seam, against a click
+  for (int i = 0; i < n; ++i) {
+    const int64_t left = loopTo_ - 1 - (frame + i), since = frame + i - loopFrom_;
+    float g = left < kSeam ? float(left) / kSeam : 1.0f;
+    if (again && since < kSeam) g = std::min(g, float(since) / kSeam);
+    out[2 * i] *= g; out[2 * i + 1] *= g;
+  }
+}
+
+void Session::retune(size_t track, const std::vector<std::shared_ptr<const TunePlan>>& plans) {
+  if (track >= tracks_.size() || plans.size() != tracks_[track]->clips.size()) return;
+  for (size_t i = 0; i < plans.size(); ++i) tracks_[track]->clips[i]->plan = plans[i];
+  tracks_[track]->stale = true;
+  for (auto& h : holds_) h.store(-1);  // while following a finger
+}
+
+// Makes what lies ahead once more, beside the sound that is being played.
+void Session::refresh(Track& t) {
+  if (!t.stale || t.turn.load(std::memory_order_acquire) >= 0) return;  // the last change has to be through first
+  t.stale = false;
+  const int64_t from = std::min(filled_, played_.load(std::memory_order_acquire) + 4096);
+  if (from >= filled_) return;
+  const int next = 1 - t.into;
+  if (!t.rings[next]) t.rings[next] = std::make_unique<SpscRing>(t.rings[t.into]->capacity());
+  SpscRing& ring = *t.rings[next];
+  ring.read(nullptr, ring.available());
+  for (int64_t at = from; at < filled_;) {
+    const int n = straight(at, int(std::min<int64_t>(kMaxBlock, filled_ - at)));
+    render(t, at, diskMix_.data(), n);
+    ring.write(diskMix_.data(), size_t(n) * 2);
+    at += n;
+  }
+  t.into = next;
+  t.turn.store(from, std::memory_order_release);
+}
+
 bool Session::fill() {
   if (target_) return fillAround();
+  for (auto& t : tracks_) refresh(*t);
   bool worked = false;
   for (;;) {
     size_t space = size_t(-1);
-    for (auto& t : tracks_) space = std::min(space, t->ring.space());
+    for (auto& t : tracks_) space = std::min(space, t->rings[t->into]->space());
     if (tracks_.empty() || space < kMaxBlock * 2) return worked;
     // Up to the end of the loop, or a whole block. The next round carries on
     // from the start of the loop, so the repeat has no gap.
-    const int n = loopTo_ ? int(std::min<int64_t>(kMaxBlock, loopTo_ - fillAt_)) : kMaxBlock;
+    const int n = straight(filled_, kMaxBlock);
     for (auto& t : tracks_) {
-      readTrack(*t, fillAt_, diskMix_.data(), n);
-      if (loopTo_) {  // one millisecond of fade on each side of the seam, against a click
-        constexpr int kSeam = 48;
-        for (int i = 0; i < n; ++i) {
-          const int64_t left = loopTo_ - 1 - (fillAt_ + i), since = fillAt_ + i - loopFrom_;
-          float g = left < kSeam ? float(left) / kSeam : 1.0f;
-          if (wrapped_ && since < kSeam) g = std::min(g, float(since) / kSeam);
-          diskMix_[size_t(2 * i)] *= g; diskMix_[size_t(2 * i + 1)] *= g;
-        }
-      }
-      t->ring.write(diskMix_.data(), size_t(n) * 2);
+      render(*t, filled_, diskMix_.data(), n);
+      t->rings[t->into]->write(diskMix_.data(), size_t(n) * 2);
     }
-    fillAt_ += n;
-    if (loopTo_ && fillAt_ >= loopTo_) { fillAt_ = loopFrom_; wrapped_ = true; }
+    filled_ += n;
     worked = true;
   }
 }
@@ -286,6 +335,35 @@ void Session::clicks(int64_t frame, float* out, int n, float gain) noexcept {
   }
 }
 
+// The next frames of a track, into scratch_.
+void Session::take(Track& t, int64_t at, int n) noexcept {
+  const auto read = [&](SpscRing& ring, float* to, size_t want) {
+    // After a dropout the late audio is thrown away, not played late.
+    // Otherwise this track would run behind the others from then on.
+    if (t.owed) t.owed -= int64_t(ring.read(nullptr, size_t(t.owed)));
+    const size_t got = t.owed ? 0 : ring.read(to, want);
+    std::fill(to + got, to + want, 0.0f);
+    t.owed += int64_t(want - got);
+    return want - got;
+  };
+  const size_t want = size_t(n) * 2;
+  size_t missed = read(*t.rings[t.live], scratch_.data(), want);
+  const int64_t turn = t.turn.load(std::memory_order_acquire);
+  if (turn >= 0 && at + n > turn) {
+    const size_t keep = size_t(std::max<int64_t>(0, turn - at)) * 2, blend = std::min<size_t>(want - keep, 480);
+    const bool had = missed == 0;
+    t.owed = std::max<int64_t>(0, at - turn) * 2;
+    missed = read(*t.rings[1 - t.live], dry_.data(), want - keep);
+    for (size_t i = 0; i < want - keep; ++i) {
+      const float x = had && i < blend ? float(i / 2 + 1) / float(blend / 2 + 1) : 1.0f;
+      scratch_[keep + i] += (dry_[i] - scratch_[keep + i]) * x;
+    }
+    t.live = 1 - t.live;
+    t.turn.store(-1, std::memory_order_release);
+  }
+  if (missed) missed_.fetch_add(int64_t(missed) / 2, std::memory_order_relaxed);
+}
+
 void Session::block(const float* in, float* out, int n) noexcept {
   std::fill(out, out + n * 2, 0.0f);
   if (faded_.load(std::memory_order_relaxed) || ended_.load(std::memory_order_relaxed)) return;
@@ -302,15 +380,7 @@ void Session::block(const float* in, float* out, int n) noexcept {
     Track& t = *tracks_[k];
     TrackControls& c = *ctl.tracks[k];
     const size_t want = size_t(n) * 2;
-    // After a dropout the late audio is thrown away, not played late.
-    // Otherwise this track would run behind the others from then on.
-    if (t.owed) t.owed -= int64_t(t.ring.read(nullptr, size_t(t.owed)));
-    size_t got = t.owed ? 0 : t.ring.read(scratch_.data(), want);
-    if (got < want) {
-      std::fill(scratch_.begin() + long(got), scratch_.begin() + long(want), 0.0f);
-      t.owed += int64_t(want - got);
-      missed_.fetch_add(int64_t(want - got) / 2, std::memory_order_relaxed);
-    }
+    take(t, run_, n);
 
     for (size_t e = 0; e < t.effects.size(); ++e) {
       Slot& s = t.effects[e];
@@ -371,6 +441,8 @@ void Session::block(const float* in, float* out, int n) noexcept {
   const float click = ctl.click.load(std::memory_order_relaxed);
   if (click > 0 && !fading) clicks(at, out, n, click);
   first_ = false;
+  run_ += n;
+  played_.store(run_, std::memory_order_release);
   const int64_t now = at + n;
   position_.store(now, std::memory_order_relaxed);
   if (fading && fade_ <= 0) faded_.store(true);

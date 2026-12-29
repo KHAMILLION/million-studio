@@ -1,0 +1,117 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#pragma once
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "million/wav.h"
+
+namespace million {
+
+// ---- What was sung. Worked out once for a recording and kept in a small file. ----
+
+struct PitchTrack {
+  static constexpr int kHop = 240;  // a look every 5 ms
+  int64_t frames = 0;
+  std::vector<float> hz;       // one for each look, 0 where nothing with a pitch is heard
+  std::vector<double> marks;   // one in each swing of the voice, the places where it may be cut. Finer than a sample
+  bool voiced(int64_t frame) const {
+    const auto h = size_t(frame < 0 ? 0 : frame / kHop);
+    return h < hz.size() && hz[h] > 0;
+  }
+};
+bool analysePitch(const std::string& wav, PitchTrack& out, std::string& error,
+                  const std::function<bool(float)>& progress = {});
+bool savePitch(const PitchTrack& p, const std::string& path);
+std::shared_ptr<const PitchTrack> loadPitch(const std::string& path);
+
+// ---- How it should sound. ----
+
+struct TuneVoice {        // one more voice beside the lead, always in key
+  float interval = 4;     // about how many semitones away. The nearest note of the key is sung
+  float gain = 0.5f, pan = 0, delayMs = 0, cents = 0;
+};
+struct NoteEdit {         // one note placed by hand, in frames of the recording
+  int64_t from = 0, to = 0;
+  float note = 60;        // MIDI, 60 is middle C
+  bool keep = false;      // leave it as it was sung
+};
+struct TuneSettings {
+  float speedMs = 20;     // 0 jumps from note to note, 200 leaves the natural movement
+  float amount = 1;       // 0 to 1
+  float humanize = 0;     // 0 to 1, long notes are held less strictly
+  float vibrato = 0;      // cents, comes in on long notes
+  float tone = 0;         // semitones, deeper or brighter voice at the same pitch
+  unsigned notes = 0xFFF; // allowed notes, bit 0 is C
+  float cents = 0;        // tuning of the song against A = 440 Hz
+  float lead = 1;         // volume of the voice itself, 0 leaves only the other voices
+  std::vector<TuneVoice> voices;
+};
+/** Reads `name=value;` pairs and `voice=interval,gain,pan,delay,cents;`. */
+bool parseTune(const std::string& text, TuneSettings& out);
+/** Reads `from,to,note;` triples. A note below 0 keeps the sound as it was sung. */
+bool parseEdits(const std::string& text, std::vector<NoteEdit>& out);
+
+struct TunedNote {
+  int64_t from = 0, to = 0;  // frames of the recording
+  float sung = 0;            // MIDI with fractions
+  float note = 0;            // where it is taken
+  bool edited = false, kept = false;
+};
+
+// Everything about one recording with one setting, ready to be played from any
+// place. Making it takes a few milliseconds, so a knob can be turned while the
+// song plays. It is never changed afterwards, so threads may share it.
+class TunePlan {
+ public:
+  TunePlan(std::shared_ptr<const PitchTrack> pitch, const TuneSettings& s, std::vector<NoteEdit> edits);
+  const PitchTrack& pitch() const { return *pitch_; }
+  const std::vector<TunedNote>& notes() const { return notes_; }
+  const std::vector<float>& sung() const { return in_; }      // MIDI for each look, 0 is no pitch
+  const std::vector<float>& result() const { return out_; }
+
+ private:
+  friend class TuneReader;
+  struct Grain { double at; int32_t mark; float gain; };
+  struct Part { std::vector<Grain> grains; float gain, pan; };
+  void lay(const std::vector<float>& midi, const std::vector<char>& still, float gain, float pan, double delay, float air);
+  std::shared_ptr<const PitchTrack> pitch_;
+  std::vector<float> in_, out_;
+  std::vector<TunedNote> notes_;
+  std::vector<Part> parts_;
+  double tone_ = 1;
+};
+
+/** The plan for a recording. Empty when the pitch was never looked for, or `tune` is empty. */
+std::shared_ptr<const TunePlan> planFor(const std::string& pitch, const std::string& tune, const std::string& edits);
+
+// Reads a recording as a plan wants it to sound. Any part, in any order.
+class TuneReader {
+ public:
+  // Adds nothing: writes `frames` stereo frames, starting at frame `from` of the recording.
+  void read(WavReader& wav, const TunePlan& plan, int64_t from, float* stereo, int frames);
+
+ private:
+  void hold(WavReader& wav, int64_t from, int64_t to);
+  std::vector<float> have_, norm_;
+  int64_t start_ = 0, end_ = 0;
+};
+
+// ---- The key of a song ----
+
+struct KeyFound {
+  bool ok = false;
+  std::string error;
+  int root = 0;          // 0 is C
+  bool minor = false;
+  double clarity = 0;    // 0 to 1, how far ahead of the next best key
+  double cents = 0;      // how far the song is from A = 440 Hz
+};
+KeyFound findKey(const std::string& wav);
+
+}  // namespace million

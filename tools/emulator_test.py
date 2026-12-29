@@ -13,7 +13,8 @@ MUST_PASS = {"Import an MP3 beat", "Import an M4A beat", "Take the sound out of 
              "Save, close and reopen the project", "Rescue a take after a crash", "Export the song as WAV",
              "Export the song as M4A and read it back", "Export the song as MP3 and read it back", "Count in, then record on the beat", "Find the tempo of a beat",
              "Change a clip: pitch, speed, reverse and noise", "Make a cover and put it inside an MP3",
-             "Follow a finger while playing, and measure the level"}
+             "Follow a finger while playing, and measure the level",
+             "Tune a voice: find the notes, follow the key, sing in harmony"}
 
 
 def adb(*args, check=True):
@@ -130,6 +131,8 @@ def screenshots():
         return done
     step("3-clip-menu", "More for this clip"); step("3-clip-gain", "Gain"); step("3-tracks", "Done")
     step("4-effects", "Effects"); step("4-tracks", "Close panel")
+    step("5-pitch", "Pitch"); step("5-pitch-hard", "Hard tune", 4); tap("Set key"); shot("5-pitch-key"); tap("Key of A"); tap("Minor"); shot("5-pitch-key-set")
+    adb("shell", "input", "keyevent", "BACK"); time.sleep(1); step("5-pitch-notes", "Edit notes"); tap("Back to pitch correction"); tap("Close panel")
     step("5-mixer", "Mixer"); step("5-mixer-playing", "Play"); tap("Play")
     step("6-lyrics-empty", "Lyrics"); step("6-lyrics", "Add Verse"); adb("shell", "input", "text", "City%slights"); time.sleep(1)
     step("6-lyrics-second", "Add Chorus")

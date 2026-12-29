@@ -87,6 +87,7 @@ export class Player {
     const level = (await S.loadSettings()).level ?? suggestedLevel(engine.deviceInfo());
     await engine.setLevel(level);
     engine.setLoop(0, 0);
+    await S.findNotes(p).catch(() => {});
     await engine.setSong(toEngineSong(p, S.assetUri(p)).song);
     if (this.position >= this.view.length - 2400) this.at(0);
     await engine.play(this.position);

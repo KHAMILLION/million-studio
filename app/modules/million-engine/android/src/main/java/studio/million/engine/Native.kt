@@ -14,6 +14,8 @@ internal object Native {
   external fun songFree(song: Long)
   external fun songTrack(song: Long, gain: Float, pan: Float, mute: Boolean, solo: Boolean)
   external fun songClip(song: Long, path: String, start: Long, sourceStart: Long, length: Long, gain: Float, fadeIn: Long, fadeOut: Long)
+  external fun songTune(song: Long, tune: String)
+  external fun songSung(song: Long, pitch: String, edits: String)
   external fun songEffect(song: Long, type: String, enabled: Boolean)
   external fun songParam(song: Long, key: String, value: Float)
 
@@ -31,6 +33,11 @@ internal object Native {
   external fun setClick(volume: Float): Boolean
   external fun scrubStart(from: Long): String
   external fun scrubTo(frame: Long)
+  external fun setTune(track: Int, tune: String, edits: String): Boolean
+  external fun findPitch(wav: String, target: String): String
+  external fun pitchProgress(): Float
+  external fun notes(pitch: String, tune: String, edits: String): String
+  external fun findKey(path: String): String
   external fun setMeter(track: Int)
   external fun clearOver()
   external fun levels(): String
@@ -77,11 +84,14 @@ internal object Native {
       for (i in 0 until tracks.length()) {
         val t = tracks.getJSONObject(i)
         songTrack(song, t.getDouble("gain").toFloat(), t.getDouble("pan").toFloat(), t.getBoolean("mute"), t.getBoolean("solo"))
+        songTune(song, t.optString("tune"))
         val clips = t.getJSONArray("clips")
         for (k in 0 until clips.length()) {
           val c = clips.getJSONObject(k)
           songClip(song, Files.path(c.getString("uri")), c.getLong("start"), c.getLong("sourceStart"), c.getLong("length"),
             c.getDouble("gain").toFloat(), c.getLong("fadeIn"), c.getLong("fadeOut"))
+          val sung = c.optString("sung")
+          if (sung.isNotEmpty()) songSung(song, Files.path(sung), c.optString("edits"))
         }
         val effects = t.getJSONArray("effects")
         for (k in 0 until effects.length()) {

@@ -18,6 +18,7 @@
 #include "million/engine.h"
 #include "million/import_writer.h"
 #include "million/media_file.h"
+#include "million/pitch.h"
 #include "million/tempo.h"
 #include "million/treat.h"
 #include "mp3_export.h"
@@ -35,7 +36,7 @@ Engine& engine() {
 std::atomic<float> g_exportProgress{0};
 std::atomic<bool> g_exportCancel{false};
 std::atomic<int> g_treat{0};
-std::atomic<float> g_treatProgress{0};
+std::atomic<float> g_treatProgress{0}, g_pitchProgress{0};
 bool exportStep(float f) { g_exportProgress = f; return !g_exportCancel.load(); }
 
 std::string text(JNIEnv* env, jstring s) {
@@ -112,6 +113,11 @@ FN(void, songEffect)(JNIEnv* env, jobject, jlong p, jstring type, jboolean enabl
 FN(void, songParam)(JNIEnv* env, jobject, jlong p, jstring key, jfloat value) {
   song(p)->tracks.back().effects.back().params.emplace_back(text(env, key), value);
 }
+// Pitch correction of the last track, and what was sung in its last clip.
+FN(void, songTune)(JNIEnv* env, jobject, jlong p, jstring tune) { song(p)->tracks.back().tune = text(env, tune); }
+FN(void, songSung)(JNIEnv* env, jobject, jlong p, jstring pitch, jstring edits) {
+  ClipSpec& c = song(p)->tracks.back().clips.back(); c.pitch = text(env, pitch); c.edits = text(env, edits);
+}
 
 // ---- Engine ----
 FN(jstring, setPerformance)(JNIEnv* env, jobject, jint tracks, jint bursts, jint prefetchMs, jint bits) {
@@ -146,6 +152,12 @@ FN(jboolean, setClick)(JNIEnv*, jobject, jfloat volume) { return engine().setCli
 FN(void, setLoop)(JNIEnv*, jobject, jlong from, jlong to) { engine().setLoop(from, to); }
 FN(jstring, scrubStart)(JNIEnv* env, jobject, jlong from) { return result(env, engine().scrubStart(from)); }
 FN(void, scrubTo)(JNIEnv*, jobject, jlong frame) { engine().scrubTo(frame); }
+// `edits` has one line for each clip.
+FN(jboolean, setTune)(JNIEnv* env, jobject, jint track, jstring tune, jstring edits) {
+  std::vector<std::string> each; const std::string all = text(env, edits);
+  for (size_t at = 0; at < all.size();) { const size_t end = std::min(all.find('\n', at), all.size()); each.push_back(all.substr(at, end - at)); at = end + 1; }
+  return engine().setTune(track, text(env, tune), each);
+}
 FN(void, setMeter)(JNIEnv*, jobject, jint track) { engine().setMeter(track); }
 FN(void, clearOver)(JNIEnv*, jobject) { engine().clearOver(); }
 FN(jstring, levels)(JNIEnv* env, jobject) {
@@ -226,6 +238,37 @@ FN(void, treatCancel)(JNIEnv*, jobject) { ++g_treat; }
 FN(jstring, tempo)(JNIEnv* env, jobject, jstring path) {
   const Tempo r = findTempo(text(env, path));
   return Json().add("ok", r.ok).add("error", r.error).add("bpm", r.bpm).add("clarity", r.clarity).add("firstSound", r.firstSound).done(env);
+}
+// Finds what was sung and keeps it in a small file beside the recording.
+FN(jstring, findPitch)(JNIEnv* env, jobject, jstring wav, jstring target) {
+  static std::mutex one;
+  std::lock_guard<std::mutex> lock(one);
+  PitchTrack p; Result r; g_pitchProgress = 0;
+  r.ok = analysePitch(text(env, wav), p, r.error, [](float f) { g_pitchProgress = f; return true; });
+  if (r.ok && !savePitch(p, text(env, target))) r = Result::fail("The notes could not be saved. Storage may be full.");
+  return result(env, r);
+}
+FN(jfloat, pitchProgress)(JNIEnv*, jobject) { return g_pitchProgress.load(); }
+// The notes of a recording for drawing: `from,to,sung,note,flags;` for each, and
+// the sung and the tuned line in cents, four hex digits for every 10 ms.
+FN(jstring, notes)(JNIEnv* env, jobject, jstring pitch, jstring tune, jstring edits) {
+  const auto plan = planFor(text(env, pitch), text(env, tune), text(env, edits));
+  if (!plan) return Json().add("ok", false).add("error", "The notes of this recording were not found").done(env);
+  std::string list; char b[96];
+  for (const TunedNote& n : plan->notes()) {
+    std::snprintf(b, sizeof b, "%lld,%lld,%d,%d,%d;", static_cast<long long>(n.from), static_cast<long long>(n.to), int(std::lround(n.sung * 100)), int(std::lround(n.note * 100)), (n.edited ? 1 : 0) | (n.kept ? 2 : 0));
+    list += b;
+  }
+  const auto line = [](const std::vector<float>& v) {
+    std::string s; s.reserve(v.size() * 2);
+    for (size_t i = 0; i < v.size(); i += 2) { const int c = std::clamp(int(std::lround(v[i] * 100)), 0, 0xFFFF); for (int k = 12; k >= 0; k -= 4) s += "0123456789abcdef"[c >> k & 15]; }
+    return s;
+  };
+  return Json().add("ok", true).add("error", "").add("notes", list).add("sung", line(plan->sung())).add("result", line(plan->result())).done(env);
+}
+FN(jstring, findKey)(JNIEnv* env, jobject, jstring path) {
+  const KeyFound k = findKey(text(env, path));
+  return Json().add("ok", k.ok).add("error", k.error).add("root", k.root).add("minor", k.minor).add("clarity", k.clarity).add("cents", k.cents).done(env);
 }
 FN(jstring, loudness)(JNIEnv* env, jobject, jstring path) {
   const Loudness r = measureLoudness(text(env, path));

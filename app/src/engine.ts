@@ -90,6 +90,15 @@ export const engine = {
   setInputDevice: (id: number): void => native.setInputDevice(id),
   /** How fast a sound is, in beats per minute. `bpm` is 0 when it has no steady beat. */
   tempo: (wav: string) => read<TempoFound>(native.tempo(wav)),
+  /** Finds the notes of a recording and keeps them in `target`. Takes a moment, once for each recording. */
+  findPitch: (wav: string, target: string) => read<Reply>(native.findPitch(wav, target)),
+  pitchProgress: (): number => native.pitchProgress(),
+  /** What was sung and what it becomes, for drawing. */
+  notes: (sung: string, tune: string, edits: string) => read<Reply & { notes: string; sung: string; result: string }>(native.notes(sung, tune, edits)),
+  /** Another tuning for a track, heard at once while playing. One text of placed notes for each clip. */
+  setTune: (track: number, tune: string, edits: string[]): Promise<boolean> => native.setTune(track, tune, edits.map((e) => `${e}\n`).join('')),
+  /** The key of a song. `clarity` is 0 when there is nothing to go by, and `cents` its distance from A = 440 Hz. */
+  findKey: (wav: string) => read<Reply & { root: number; minor: boolean; clarity: number; cents: number }>(native.findKey(wav)),
   measureDelay: async (): Promise<DelayResult> => JSON.parse(await native.measureDelay()),
   importAudio: (source: string, destination: string) => read<Imported>(native.importAudio(source, destination)),
   inspectWav: (uri: string) => read<WavInfo>(native.inspectWav(uri)),

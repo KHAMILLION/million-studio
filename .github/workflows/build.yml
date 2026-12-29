@@ -164,7 +164,7 @@ jobs:
           TAG: test-${{ github.run_number }}
         run: |
           {
-            echo "Test build. Not the finished app: pitch correction is still missing."
+            echo "Test build. Not the finished app."
             echo
             echo "- Android build and its checks: ${{ needs.android.result }}"
             echo "- Self test on a virtual phone: ${{ needs.emulator.result }}"

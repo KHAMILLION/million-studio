@@ -44,6 +44,9 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 37 | A new song name does not move the song up in the list | Storage test |
 | 38 | Copy turns into paste. An empty place on a track offers paste | The gesture checks |
 | 39 | No beginner notes for obvious things, short messages, and a green Autosaved when leaving the studio | The gesture checks |
+| 40 | Pitch correction with styles, retune speed, strength, humanize, vibrato, voice tone and harmonies | `native/million-core/src/tune.cpp`, engine tests, the self test on the phone |
+| 41 | One key for the whole song in the studio settings. Changing it moves every tuned track to the new key, also while playing | `app/src/tune.ts`, `Engine::setTune`, the gesture checks |
+| 42 | Every sung note can be seen and moved by hand, split, left as sung or reset | `screens/Pitch.tsx`, engine tests |
 
 Also standing: the first release works offline and has no accounts; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 

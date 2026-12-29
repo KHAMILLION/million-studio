@@ -49,6 +49,7 @@ class MillionEngineModule : Module() {
     Function("setMasterGain") { gain: Float -> Native.setMasterGain(gain) }
     Function("setClick") { volume: Float -> Native.setClick(volume) }
     Function("scrubTo") { frame: Double -> Native.scrubTo(frame.toLong()) }
+    Function("pitchProgress") { Native.pitchProgress() }
     Function("setMeter") { track: Int -> Native.setMeter(track) }
     Function("clearOver") { Native.clearOver() }
     Function("levels") { Native.levels() }
@@ -114,6 +115,18 @@ class MillionEngineModule : Module() {
     }
     AsyncFunction("makeCover") Coroutine { source: String, uri: String, size: Int ->
       withContext(Dispatchers.IO) { Pictures.makeCover(context, source, Files.path(uri), size) }
+    }
+    AsyncFunction("setTune") Coroutine { track: Int, tune: String, edits: String ->
+      withContext(Dispatchers.IO) { Native.setTune(track, tune, edits) }
+    }
+    AsyncFunction("findPitch") Coroutine { wav: String, target: String ->
+      withContext(Dispatchers.IO) { Native.findPitch(Files.path(wav), Files.path(target)) }
+    }
+    AsyncFunction("notes") Coroutine { pitch: String, tune: String, edits: String ->
+      withContext(Dispatchers.IO) { Native.notes(Files.path(pitch), tune, edits) }
+    }
+    AsyncFunction("findKey") Coroutine { uri: String ->
+      withContext(Dispatchers.IO) { Native.findKey(Files.path(uri)) }
     }
     AsyncFunction("tempo") Coroutine { uri: String ->
       withContext(Dispatchers.IO) { Native.tempo(Files.path(uri)) }

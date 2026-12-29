@@ -14,6 +14,7 @@ export function TrackMenu({ trackId, onClose }: { trackId: string; onClose: () =
   return <>
     <Menu pop title={t?.name} onClose={onClose} items={t ? [
       { label: 'Effects', icon: 'tune', more: true, onPress: () => st.set({ trackId: t.id, panel: 'effects', mixer: false, tab: 'tracks' }) },
+      ...(t.role !== 'beat' && t.type === 'audio' ? [{ label: 'Pitch correction', icon: 'transpose' as const, more: true, onPress: () => st.set({ trackId: t.id, panel: 'pitch' as const, mixer: false, tab: 'tracks' as const }) }] : []),
       { label: 'Rename', icon: 'pen', onPress: () => setRename({ id: t.id, name: t.name }) },
       { label: 'Copy track', icon: 'dup', onPress: () => st.edit(copyTrack(p, t.id), 'Copied a track') },
       { label: t.mute ? 'Unmute' : 'Mute', icon: 'gain', on: t.mute, onPress: () => st.mix(t.id, { mute: !t.mute }) },

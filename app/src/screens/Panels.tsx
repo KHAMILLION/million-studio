@@ -17,7 +17,7 @@ import { RATE } from '../ui/time';
 import { ClipWave } from '../ui/wave';
 import { BigLane } from './Timeline';
 
-// The panels that open over the tracks: Voice, Takes, Effects and Pitch.
+// The panels that open over the tracks: Voice, Takes and Effects. Pitch has a file of its own.
 
 export function PanelTop({ title, right }: { title: string; right?: ReactNode }) {
   const close = useClosePanel();
@@ -184,11 +184,6 @@ export function EffectsPanel() {
       </View>
     </View>
   );
-}
-
-export function PitchPanel() {
-  const v = useStudio(), track = v.project.tracks.find((t) => t.id === v.trackId);
-  return <View style={u.grow}><PanelTop title={track?.name ?? 'Pitch'} /><View style={[s.pad, { marginTop: 30, gap: 10 }]}><Txt style={s.saved}>Pitch correction comes next</Txt><Txt style={s.savedNote}>It is not in this test version. It will let you choose the key and how strong the correction is, and your original recording will always be kept.</Txt></View></View>;
 }
 
 const s = StyleSheet.create({

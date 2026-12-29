@@ -1,0 +1,307 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#include "million/pitch.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <mutex>
+
+// Moving a voice to other notes. The voice is cut into its single swings, and
+// the same swings are laid closer together or further apart (pitch-synchronous
+// overlap-add). Each swing keeps its own sound, so the voice stays the same
+// person. Where nothing is moved, the recording comes out exactly as it was.
+
+namespace million {
+namespace {
+constexpr int kHop = PitchTrack::kHop;
+constexpr int kReach = 1700;  // the furthest a cut reaches from its mark, in frames
+float toMidi(float hz) { return 69 + 12 * std::log2(hz / 440); }
+double toHz(double midi) { return 440 * std::pow(2.0, (midi - 69) / 12); }
+
+// Smooths in both directions, so nothing comes late. `w` says what counts.
+std::vector<float> smooth(const std::vector<float>& x, const std::vector<float>& w, float looks) {
+  if (looks < 0.3f) return x;
+  const float a = std::exp(-1 / looks);
+  std::vector<float> num(x.size()), den(x.size());
+  float n = 0, d = 0;
+  for (size_t i = 0; i < x.size(); ++i) { n = n * a + x[i] * w[i]; d = d * a + w[i]; num[i] = n; den[i] = d; }
+  n = d = 0;
+  for (size_t i = x.size(); i-- > 0;) { n = n * a + x[i] * w[i]; d = d * a + w[i]; num[i] += n - x[i] * w[i]; den[i] += d - w[i]; }
+  for (size_t i = 0; i < x.size(); ++i) num[i] = den[i] > 1e-6f ? num[i] / den[i] : x[i];
+  return num;
+}
+bool allowed(unsigned notes, int midi) { return notes >> (((midi % 12) + 12) % 12) & 1; }
+int nearest(unsigned notes, double midi) {
+  int best = int(std::lround(midi)); double far = 99;
+  for (int m = int(std::floor(midi)) - 11; m <= int(std::ceil(midi)) + 11; ++m)
+    if (allowed(notes, m) && std::fabs(m - midi) < far - 1e-6) { far = std::fabs(m - midi); best = m; }
+  return best;
+}
+
+// Eight points around a place between two samples.
+constexpr int kTaps = 8, kSteps = 256;
+struct Between {
+  float h[kSteps + 1][kTaps];
+  Between() {
+    for (int s = 0; s <= kSteps; ++s) {
+      double sum = 0;
+      for (int k = 0; k < kTaps; ++k) {
+        const double t = k - 3 - double(s) / kSteps, w = std::fabs(t) < 4 ? 0.5 + 0.5 * std::cos(M_PI * t / 4) : 0;
+        h[s][k] = float((std::fabs(t) < 1e-9 ? 1 : std::sin(M_PI * t) / (M_PI * t)) * w); sum += h[s][k];
+      }
+      for (float& v : h[s]) v = float(v / sum);
+    }
+  }
+};
+const Between kBetween;
+}  // namespace
+
+bool parseTune(const std::string& text, TuneSettings& s) {
+  s = {};
+  for (size_t at = 0; at < text.size();) {
+    const size_t end = std::min(text.find(';', at), text.size()), eq = text.find('=', at);
+    if (eq == std::string::npos || eq > end) return false;
+    const std::string name = text.substr(at, eq - at), rest = text.substr(eq + 1, end - eq - 1);
+    float v[5] = {0, 0, 0, 0, 0}; const char* c = rest.c_str();
+    for (int i = 0; i < 5 && *c; ++i) { char* stop = nullptr; v[i] = std::strtof(c, &stop); if (stop == c || !std::isfinite(v[i])) return false; c = *stop == ',' ? stop + 1 : stop; }
+    if (name == "speed") s.speedMs = std::clamp(v[0], 0.0f, 1000.0f);
+    else if (name == "amount") s.amount = std::clamp(v[0], 0.0f, 1.0f);
+    else if (name == "humanize") s.humanize = std::clamp(v[0], 0.0f, 1.0f);
+    else if (name == "vibrato") s.vibrato = std::clamp(v[0], 0.0f, 200.0f);
+    else if (name == "tone") s.tone = std::clamp(v[0], -12.0f, 12.0f);
+    else if (name == "notes") s.notes = unsigned(v[0]) & 0xFFF;
+    else if (name == "cents") s.cents = std::clamp(v[0], -100.0f, 100.0f);
+    else if (name == "lead") s.lead = std::clamp(v[0], 0.0f, 2.0f);
+    else if (name == "voice" && s.voices.size() < 6) s.voices.push_back({std::clamp(v[0], -24.0f, 24.0f), std::clamp(v[1], 0.0f, 2.0f), std::clamp(v[2], -1.0f, 1.0f), std::clamp(v[3], 0.0f, 60.0f), std::clamp(v[4], -50.0f, 50.0f)});
+    at = end + 1;
+  }
+  if (!s.notes) s.notes = 0xFFF;
+  return true;
+}
+bool parseEdits(const std::string& text, std::vector<NoteEdit>& out) {
+  out.clear();
+  const char* c = text.c_str();
+  while (*c) {
+    double v[3];
+    for (double& x : v) { char* stop = nullptr; x = std::strtod(c, &stop); if (stop == c || !std::isfinite(x)) return false; c = *stop ? stop + 1 : stop; }
+    if (v[1] > v[0]) out.push_back({int64_t(v[0]), int64_t(v[1]), std::clamp(float(v[2]), 0.0f, 127.0f), v[2] < 0});
+  }
+  return true;
+}
+
+TunePlan::TunePlan(std::shared_ptr<const PitchTrack> pitch, const TuneSettings& s, std::vector<NoteEdit> edits) : pitch_(std::move(pitch)) {
+  const size_t looks = pitch_->hz.size();
+  const float off = s.cents / 100;
+  in_.assign(looks, 0); out_.assign(looks, 0);
+  tone_ = std::pow(2.0, double(s.tone) / 12);
+  std::vector<float> weight(looks, 0.0f);
+  for (size_t h = 0; h < looks; ++h) if (pitch_->hz[h] > 0) { in_[h] = toMidi(pitch_->hz[h]); weight[h] = 1; }
+
+  // 1. Which note was meant. The whole phrase decides, so a vibrato or a slide
+  // does not flicker between two notes: leaving a note has a price.
+  constexpr float kLeave = 11;
+  constexpr size_t kPause = 12;  // looks. A longer silence starts a new phrase
+  std::vector<float> goal(looks, 0.0f);
+  const std::vector<float> calm = smooth(in_, weight, 3);
+  std::vector<float> cost, next;
+  std::vector<int16_t> back;
+  for (size_t h = 0; h < looks;) {
+    if (!weight[h]) { ++h; continue; }
+    size_t e = h, rest = 0;
+    for (size_t k = h; k < looks && rest <= kPause; ++k) { if (weight[k]) { e = k + 1; rest = 0; } else ++rest; }
+    float under = 1e9f, over = 0;
+    for (size_t k = h; k < e; ++k) if (weight[k]) { under = std::min(under, calm[k]); over = std::max(over, calm[k]); }
+    const int first = std::max(0, int(under) - 12), kNotes = std::min(127, int(over) + 12) - first + 1;
+    back.assign((e - h) * size_t(kNotes), 0);
+    next.assign(size_t(kNotes), 0); cost.assign(size_t(kNotes), 0);
+    for (int m = 0; m < kNotes; ++m) if (!allowed(s.notes, first + m)) cost[size_t(m)] = 1e9f;
+    for (size_t k = h; k < e; ++k) {
+      const int cheap = int(std::min_element(cost.begin(), cost.end()) - cost.begin());
+      for (int m = 0; m < kNotes; ++m) {
+        const bool stay = cost[size_t(m)] <= cost[size_t(cheap)] + kLeave;
+        back[(k - h) * size_t(kNotes) + size_t(m)] = int16_t(stay ? m : cheap);
+        const float far = weight[k] ? std::min(4.0f, std::fabs(calm[k] - off - float(first + m))) : 0;
+        next[size_t(m)] = !allowed(s.notes, first + m) ? 1e9f : (stay ? cost[size_t(m)] : cost[size_t(cheap)] + kLeave) + far;
+      }
+      cost.swap(next);
+    }
+    int m = int(std::min_element(cost.begin(), cost.end()) - cost.begin());
+    for (size_t k = e; k-- > h;) { goal[k] = float(first + m); m = back[(k - h) * size_t(kNotes) + size_t(m)]; }
+    h = e;
+  }
+
+  // 2. Notes placed by hand win.
+  std::vector<int> hand(looks, -1);
+  std::vector<char> still(looks, 0);
+  for (size_t i = 0; i < edits.size(); ++i)
+    for (int64_t h = std::max<int64_t>(0, edits[i].from / kHop); h < std::min<int64_t>(int64_t(looks), (edits[i].to + kHop - 1) / kHop); ++h) hand[size_t(h)] = int(i);
+  for (size_t h = 0; h < looks; ++h) if (hand[h] >= 0) { const NoteEdit& e = edits[size_t(hand[h])]; still[h] = e.keep; if (!e.keep) goal[h] = e.note; }
+
+  // 3. The notes, as they are drawn and touched.
+  std::vector<float> since(looks, 0.0f), left(looks, 0.0f);  // looks since the note began, and until it ends
+  for (size_t h = 0; h < looks;) {
+    if (!weight[h]) { ++h; continue; }
+    size_t e = h + 1, rest = 0;
+    for (size_t k = h + 1; k < looks && rest <= kPause && hand[k] == hand[h]; ++k) { if (!weight[k]) { ++rest; continue; } if (goal[k] != goal[h]) break; e = k + 1; rest = 0; }
+    std::vector<float> v; for (size_t k = h; k < e; ++k) if (weight[k]) v.push_back(in_[k] - off);
+    std::nth_element(v.begin(), v.begin() + long(v.size() / 2), v.end());
+    TunedNote n; n.from = int64_t(h) * kHop; n.to = std::min(pitch_->frames, int64_t(e) * kHop); n.sung = v[v.size() / 2]; n.kept = still[h]; n.edited = hand[h] >= 0; n.note = n.kept ? n.sung : goal[h];
+    notes_.push_back(n);
+    for (size_t k = h; k < e; ++k) { since[k] = float(k - h); left[k] = float(e - 1 - k); }
+    h = e;
+  }
+
+  // 4. How far each moment is moved. The way to go is smoothed, not the voice:
+  // a slow setting leaves slides and vibrato, and still puts the note in tune.
+  const float looksOf = s.speedMs / 1000 * 48000 / kHop;
+  const auto way = [&](const std::vector<float>& to) {
+    std::vector<float> c(looks, 0.0f);
+    for (size_t h = 0; h < looks; ++h) if (weight[h] && !still[h]) c[h] = to[h] + off - in_[h];
+    std::vector<float> quick = smooth(c, weight, looksOf);
+    if (s.humanize > 0) {
+      const std::vector<float> loose = smooth(c, weight, std::max(looksOf, 40.0f));
+      for (size_t h = 0; h < looks; ++h) { const float held = std::clamp((since[h] - 20) / 30, 0.0f, 1.0f) * std::clamp(left[h] / 10, 0.0f, 1.0f); quick[h] += (loose[h] - quick[h]) * s.humanize * held; }
+    }
+    for (size_t h = 0; h < looks; ++h) quick[h] = still[h] ? 0 : quick[h] * s.amount;
+    return quick;
+  };
+  std::vector<float> shake(looks, 0.0f);
+  if (s.vibrato > 0)
+    for (size_t h = 0; h < looks; ++h) {
+      if (!weight[h] || still[h] || since[h] + left[h] < 100) continue;  // only notes over half a second
+      shake[h] = s.vibrato / 100 * std::clamp((since[h] - 40) / 50, 0.0f, 1.0f) * std::clamp(left[h] / 16, 0.0f, 1.0f) * float(std::sin(2 * M_PI * 5.6 * (since[h] - 40) * kHop / 48000));
+    }
+  const std::vector<float> lead = way(goal);
+  std::vector<char> same(looks, 0);
+  for (size_t h = 0; h < looks; ++h) if (weight[h]) { out_[h] = in_[h] + lead[h] + shake[h]; same[h] = std::fabs(lead[h] + shake[h]) < 0.002f; }
+  if (s.lead > 0) lay(out_, same, s.lead, 0, 0, 1);
+
+  // 5. The other voices sing the note of the key that lies about as far away.
+  for (const TuneVoice& v : s.voices) {
+    std::vector<float> to(looks, 0.0f), midi(looks, 0.0f);
+    for (size_t h = 0; h < looks; ++h) if (weight[h]) {
+      const float from = still[h] ? std::round(in_[h] - off) : goal[h];
+      to[h] = std::fabs(v.interval) < 0.5f || std::fabs(std::fmod(v.interval, 12.0f)) < 0.01f ? from + v.interval : float(nearest(s.notes, from + v.interval - 0.01));
+    }
+    std::vector<float> c(looks, 0.0f);
+    for (size_t h = 0; h < looks; ++h) if (weight[h]) c[h] = to[h] + off - in_[h];
+    c = smooth(c, weight, std::max(3.0f, looksOf));
+    for (size_t h = 0; h < looks; ++h) if (weight[h]) midi[h] = in_[h] + c[h] + 0.6f * shake[h] + v.cents / 100;
+    lay(midi, std::vector<char>(looks, 0), v.gain, v.pan, v.delayMs * 48, 0.55f);
+  }
+}
+
+void TunePlan::lay(const std::vector<float>& midi, const std::vector<char>& still, float gain, float pan, double delay, float air) {
+  Part part; part.gain = gain; part.pan = pan;
+  const auto& m = pitch_->marks;
+  const size_t count = m.size();
+  part.grains.reserve(count + count / 4);
+  const auto look = [&](double f) { return size_t(std::clamp<int64_t>(int64_t(f) / kHop, 0, int64_t(midi.size()) - 1)); };
+  for (size_t i = 0; i < count;) {
+    if (midi.empty() || !pitch_->voiced(int64_t(m[i])) || still[look(m[i])]) { part.grains.push_back({double(m[i]) + delay, int32_t(i), pitch_->voiced(int64_t(m[i])) ? 1.0f : air}); ++i; continue; }
+    size_t e = i; while (e < count && pitch_->voiced(int64_t(m[e])) && !still[look(m[e])]) ++e;
+    // Lay new swings from the first mark to the end of this stretch, each a copy of the nearest old one.
+    const double end = e < count ? 0.5 * (m[e - 1] + m[e]) : m[e - 1];
+    size_t k = i;
+    for (double at = m[i]; at <= end;) {
+      while (k + 1 < e && std::fabs(m[k + 1] - at) <= std::fabs(m[k] - at)) ++k;
+      const float note = midi[look(at)];
+      const double period = 48000 / toHz(note > 0 ? note : midi[look(m[k])] > 0 ? midi[look(m[k])] : 60);
+      const double old = k + 1 < e ? m[k + 1] - m[k] : k > i ? m[k] - m[k - 1] : period, ratio = old / period;
+      part.grains.push_back({at + delay, int32_t(k), float(std::sqrt(std::max(ratio, 1 / ratio)))});
+      at += period;
+    }
+    i = e;
+  }
+  parts_.push_back(std::move(part));
+}
+
+void TuneReader::hold(WavReader& wav, int64_t from, int64_t to) {
+  if (from >= start_ && to <= end_) return;
+  const int64_t end = to + 8192;  // some more, so the next blocks find it here
+  const size_t ch = size_t(wav.channels());
+  std::vector<float> next(size_t(end - from) * ch, 0.0f);
+  int64_t known = from;
+  if (from >= start_ && from < end_) { std::copy(have_.begin() + long(size_t(from - start_) * ch), have_.begin() + long(size_t(end_ - start_) * ch), next.begin()); known = end_; }
+  const int64_t first = std::max<int64_t>(0, known), count = std::min(end, wav.frames()) - first;
+  if (count > 0) wav.read(first, next.data() + size_t(first - from) * ch, count);
+  have_.swap(next); start_ = from; end_ = end;
+}
+
+void TuneReader::read(WavReader& wav, const TunePlan& plan, int64_t from, float* out, int frames) {
+  const auto& m = plan.pitch_->marks;
+  const int ch = wav.channels();
+  std::fill(out, out + frames * 2, 0.0f);
+  if (m.empty() || frames <= 0) return;
+  norm_.assign(size_t(frames) * 3, 0.0f);
+  // A swing may come from a little before or after the place it is laid.
+  hold(wav, from - 3 * kReach, from + frames + 3 * kReach);
+  const double tone = plan.tone_;
+  for (const auto& part : plan.parts_) {
+    float* sum = norm_.data();
+    std::fill(norm_.begin(), norm_.end(), 0.0f);
+    auto g = std::lower_bound(part.grains.begin(), part.grains.end(), double(from) - kReach, [](const TunePlan::Grain& a, double t) { return a.at < t; });
+    for (; g != part.grains.end() && g->at < double(from + frames) + kReach; ++g) {
+      const size_t k = size_t(g->mark);
+      const double before = std::min(1500.0, k ? m[k] - m[k - 1] : double(kHop)), after = std::min(1500.0, k + 1 < m.size() ? m[k + 1] - m[k] : double(kHop));
+      const int64_t a = std::max<int64_t>(from, int64_t(std::ceil(g->at - before / tone))), b = std::min<int64_t>(from + frames - 1, int64_t(std::floor(g->at + after / tone)));
+      for (int64_t f = a; f <= b; ++f) {
+        const double u = (double(f) - g->at) * tone, x = u < 0 ? u / before : u / after;
+        const float w = float(0.5 + 0.5 * std::cos(M_PI * x));
+        const double place = m[k] + u;
+        const int64_t whole = int64_t(std::floor(place)), base = whole - 3 - start_;
+        if (base < 0 || whole + 5 > end_) continue;
+        const double between = (place - double(whole)) * kSteps;
+        const int step = int(between); const float rest = float(between - step);
+        float* o = sum + (f - from) * 3;
+        const float *h0 = kBetween.h[step], *h1 = kBetween.h[std::min(step + 1, kSteps)];
+        for (int c = 0; c < 2; ++c) {
+          if (c == 1 && ch == 1) { o[1] = 0; break; }
+          const float* p = &have_[size_t(base * ch + c)];
+          float v = 0;
+          if (between < 1e-4 || between > kSteps - 1e-4) v = p[(between < 1 ? 3 : 4) * ch];
+          else for (int t = 0; t < kTaps; ++t) v += p[t * ch] * (h0[t] + (h1[t] - h0[t]) * rest);
+          o[c] += v * w * g->gain;
+        }
+        o[2] += w;
+      }
+    }
+    const float l = part.gain * std::min(1.0f, 1 - part.pan), r = part.gain * std::min(1.0f, 1 + part.pan);
+    for (int i = 0; i < frames; ++i) {
+      const float* o = sum + i * 3; const float n = 1 / std::max(0.6f, o[2]);
+      out[2 * i] += o[0] * n * l;
+      out[2 * i + 1] += (ch == 1 ? o[0] : o[1]) * n * r;
+    }
+  }
+}
+
+// The last plans are kept, so pressing play again or cutting a clip in two does
+// not work everything out once more.
+std::shared_ptr<const TunePlan> planFor(const std::string& pitch, const std::string& tune, const std::string& edits) {
+  if (pitch.empty() || tune.empty()) return nullptr;
+  struct Kept { std::string pitch, name; std::shared_ptr<const PitchTrack> track; std::shared_ptr<const TunePlan> plan; };
+  static std::mutex mutex;
+  static std::vector<Kept> kept;  // the newest is last
+  const std::string name = pitch + '\n' + tune + '\n' + edits;
+  std::shared_ptr<const PitchTrack> track;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    for (size_t i = 0; i < kept.size(); ++i) {
+      if (kept[i].name == name) { std::rotate(kept.begin() + long(i), kept.begin() + long(i) + 1, kept.end()); return kept.back().plan; }
+      if (kept[i].pitch == pitch) track = kept[i].track;
+    }
+  }
+  if (!track) track = loadPitch(pitch);
+  TuneSettings s; std::vector<NoteEdit> e;
+  if (!track || !parseTune(tune, s) || !parseEdits(edits, e)) return nullptr;
+  auto plan = std::make_shared<const TunePlan>(track, s, std::move(e));
+  std::lock_guard<std::mutex> lock(mutex);
+  if (kept.size() >= 12) kept.erase(kept.begin());
+  kept.push_back({pitch, name, track, plan});
+  return plan;
+}
+
+}  // namespace million

@@ -7,6 +7,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { addTake, songLength, unusedSounds } from './edit';
 import { afterWrites, engine, type InputKind, type Level } from './engine';
 import { newId, parseProject, serialiseProject, type Asset, type Project } from './format';
+import { sungUri, toListenTo } from './tune';
 
 // Where things live on the phone. Each project is one ordinary folder:
 //   projects/<id>/project.json   the song (project.json.bak is the version before)
@@ -183,7 +184,7 @@ export async function tidySounds(p: Project): Promise<Project> {
   if (!gone.length) return p;
   const next = { ...p, assets: p.assets.filter((a) => !gone.includes(a)) };
   await saveProject(next, true);
-  for (const a of gone) for (const f of [new File(folder(p.id), ...a.file.split('/')), new File(folder(p.id), 'cache', `${a.id}.shape`)]) if (f.exists) f.delete();
+  for (const a of gone) for (const f of [new File(folder(p.id), ...a.file.split('/')), new File(folder(p.id), 'cache', `${a.id}.shape`), new File(folder(p.id), 'cache', `${a.id}.pitch`)]) if (f.exists) f.delete();
   return next;
 }
 export async function readVersion(id: string, name: string): Promise<Project> {
@@ -209,6 +210,19 @@ export function soundShape(p: Project, a: Asset): Promise<string> {
   work.catch(() => shapes.delete(uri));
   shapes.set(uri, work);
   return work;
+}
+
+const listening = new Map<string, Promise<unknown>>();
+/** Finds the notes in every tuned recording that was not listened to yet. Each one only once, and never two at a time. */
+export async function findNotes(p: Project, begun?: () => void, all: Asset[] = toListenTo(p)): Promise<void> {
+  for (const a of all) {
+    const uri = assetUri(p)(a), kept = sungUri(a, uri);
+    ensure(new Directory(folder(p.id), 'cache'));
+    if (new File(kept).exists) continue;
+    begun?.();
+    if (!listening.has(kept)) listening.set(kept, engine.findPitch(uri, kept).finally(() => listening.delete(kept)));
+    await listening.get(kept);
+  }
 }
 
 // ---- The last session. Android may close an app at any moment, most of all

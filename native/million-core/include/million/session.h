@@ -13,6 +13,7 @@
 
 #include "million/effects.h"
 #include "million/meter.h"
+#include "million/pitch.h"
 #include "million/spsc_ring.h"
 #include "million/wav.h"
 
@@ -27,6 +28,7 @@ struct ClipSpec {
   int64_t length = 0;
   float gain = 1.0f;
   int64_t fadeIn = 0, fadeOut = 0;
+  std::string pitch, edits;  // what was sung, and notes placed by hand, see pitch.h
 };
 
 struct EffectSpec {
@@ -41,6 +43,7 @@ struct TrackSpec {
   bool mute = false, solo = false;
   std::vector<ClipSpec> clips;
   std::vector<EffectSpec> effects;
+  std::string tune;  // pitch correction, see parseTune. Empty is off
 };
 
 struct SongSpec {
@@ -123,23 +126,38 @@ class Session {
   // Effects rest meanwhile. Call before open().
   void follow(const std::atomic<int64_t>* target);
 
+  // Gives the clips of a track another tuning while it plays. It is heard
+  // within a tenth of a second, without a gap, and effects run on. Call with
+  // the same lock as fill().
+  void retune(size_t track, const std::vector<std::shared_ptr<const TunePlan>>& plans);
+
   Recorder* recorder = nullptr;  // set before the session is published
   bool runPastEnd = false;       // recording continues after the last clip
   // Clicks heard before the song and the recording start. Set before publishing.
   void setCountIn(int64_t frames) { countIn_ = std::max<int64_t>(0, frames); position_.store(start_ - countIn_); }
 
  private:
-  struct Clip { ClipSpec spec; WavReader reader; };
+  struct Clip { ClipSpec spec; WavReader reader; std::shared_ptr<const TunePlan> plan; TuneReader tuner; };
   struct Slot { std::unique_ptr<Effect> effect; float wet = 0; bool idle = true; };
   struct Track {
-    explicit Track(size_t ring) : ring(ring) {}
+    explicit Track(size_t size) : rings{std::make_unique<SpscRing>(size), nullptr} {}
     std::vector<std::unique_ptr<Clip>> clips;
     std::vector<Slot> effects;
-    SpscRing ring;          // interleaved stereo
+    // Interleaved stereo. After a new tuning the sound that is still ahead is
+    // made again in the second one, and the audio thread changes over at `turn`.
+    std::unique_ptr<SpscRing> rings[2];
+    int into = 0;                   // disk thread
+    bool stale = false;             // disk thread: what lies ahead has to be made again
+    int live = 0;                   // audio thread
+    std::atomic<int64_t> turn{-1};  // which frame of this run, -1 is none
     int64_t owed = 0;       // samples to skip after a dropout, to stay in time
     float left = 0, right = 0;  // smoothed gains
   };
   void readTrack(Track& t, int64_t frame, float* stereo, int frames);
+  void render(Track& t, int64_t at, float* stereo, int frames);  // `at` counts from the start of this run
+  int straight(int64_t at, int frames) const;                    // how many of them come without a jump
+  void refresh(Track& t);
+  void take(Track& t, int64_t at, int frames) noexcept;
   void block(const float* in, float* out, int frames) noexcept;
   void clicks(int64_t frame, float* out, int frames, float gain) noexcept;
   bool fillAround();                                       // disk thread, while following
@@ -147,9 +165,8 @@ class Session {
 
   SongSpec song_;
   std::shared_ptr<MixControls> controls_;
-  int64_t start_, end_, fillAt_;
+  int64_t start_, end_, filled_ = 0;  // `filled_`: frames made in this run
   int64_t loopFrom_ = 0, loopTo_ = 0;  // loopTo_ is 0 without a loop
-  bool wrapped_ = false;               // disk side: has come round at least once
   std::vector<std::unique_ptr<Track>> tracks_;
   std::vector<float> diskMix_, diskMono_;
   std::vector<float> scratch_, dry_;
@@ -165,6 +182,8 @@ class Session {
   MeterReader meter_;
   int metered_ = -1;
   std::vector<float> measured_;
+  int64_t run_ = 0;                   // audio thread: frames played in this run
+  std::atomic<int64_t> played_{0};    // the same, for the disk thread
   std::atomic<int64_t> position_, missed_{0};
   std::atomic<bool> ended_{false}, fadeRequested_{false}, faded_{false};
 };

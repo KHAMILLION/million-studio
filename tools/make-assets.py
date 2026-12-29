@@ -45,6 +45,41 @@ def beat():
                os.path.join(OUT, "test-video.mp4"))
 
 
+def voice():
+    """A made singer for the pitch test: pulses of a throat through three
+    resonances of a mouth. C D E G, a breath, A G E C, each 35 cents flat."""
+    rate, midi, last = 48000, [], 59.65
+    for step in (0, 2, 4, 7, None, 9, 7, 4, 0):
+        if step is None:
+            midi += [0.0] * (rate // 5)
+            continue
+        for i in range(rate * 6 // 10):
+            g = min(1.0, i / 3000)
+            midi.append((59.65 + step) * g + last * (1 - g) + (0.3 * math.sin(2 * math.pi * 5.5 * i / rate) if i > 9600 else 0))
+        last = 59.65 + step
+    rnd, phase, before, x = random.Random(3), 0.0, 0.0, []
+    mouth = [[f, math.exp(-math.pi * b / rate), a, 0.0, 0.0] for f, b, a in ((700, 90, 1), (1220, 110, 0.5), (2600, 170, 0.25))]
+    for m in midi:
+        e = 0.0
+        if m:
+            phase += 440 * 2 ** ((m - 69) / 12) / rate
+            p = phase % 1
+            e = 0.5 - 0.5 * math.cos(math.pi * p / 0.4) if p < 0.4 else math.cos(math.pi * (p - 0.4) / 0.4) if p < 0.6 else 0.0
+        d, before, o = e - before + (0.002 if m else 0.04) * (rnd.random() - 0.5), e, 0.0
+        for r in mouth:
+            v = d + 2 * r[1] * math.cos(2 * math.pi * r[0] / rate) * r[3] - r[1] * r[1] * r[4]
+            r[3], r[4] = v, r[3]
+            o += r[2] * v * (1 - r[1])
+        x.append(o)
+    peak = max(abs(v) for v in x)
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "voice.wav")
+        with wave.open(p, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+            w.writeframes(b"".join(struct.pack("<h", int(v / peak * 16000)) for v in x))
+        ffmpeg("-i", p, "-codec:a", "libmp3lame", "-b:a", "96k", os.path.join(OUT, "test-voice.mp3"))
+
+
 def ffmpeg(*args):
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *args[:-1], "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", args[-1]], check=True)
 
@@ -83,4 +118,5 @@ def decoder_samples():
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     beat()
+    voice()
     decoder_samples()

@@ -13,7 +13,7 @@ import { NOTICES } from '../generated/notices';
 import { PROMPTS, SECTIONS, SONG_SHAPES } from '../guide';
 import { useNav } from '../nav';
 import { reportText, runSelfTest, type Report } from '../selftest';
-import { assetUri, coverUri, deleteFile, exportFile, type ExportType } from '../storage';
+import { findNotes, assetUri, coverUri, deleteFile, exportFile, type ExportType } from '../storage';
 import { studio, useStudio } from '../studio';
 import { Icon } from '../ui/icons';
 import { Button, Card, Heading, Line, Radio, Round, Row, Tap, Txt, u } from '../ui/parts';
@@ -56,7 +56,7 @@ export function Export() {
   useEffect(() => { if (!step) return; const t = setInterval(() => { const w = work.current; setShare((old) => Math.max(old, Math.min(1, (w.step + engine.exportProgress()) / w.steps))); }, 200); return () => clearInterval(t); }, [step]);
   const cancel = useCallback(() => { work.current.stopped = true; engine.exportCancel(); }, []);
   const next = () => { if (work.current.stopped) throw new Error('Export cancelled'); work.current.step++; engine.exportBegin(); };
-  const mix = async (song: Project, uri: string) => { next(); return engine.exportWav(toEngineSong(song, assetUri(p)).song, uri, 24); };
+  const mix = async (song: Project, uri: string) => { next(); await findNotes(song); return engine.exportWav(toEngineSong(song, assetUri(p)).song, uri, 24); };
   /** Shows the export screen while `job` runs. Cancelling is not an error. */
   const busy = (steps: number, job: () => Promise<void>) => st.run('', async () => {
     work.current = { step: -1, steps, stopped: false }; setShare(0);
@@ -124,7 +124,7 @@ export function Settings() {
         <View style={[s.in, s.gap]}><Heading>Recording</Heading></View>
         <Card><Row title="Microphone" note={mic.missing ? 'Not plugged in. Another one is used' : undefined} value={mic.name} onPress={mic.show} /><Line /><Row title="Delay fix" note={v.settings.speakerDelayMs === undefined ? 'Lines your voice up with the beat' : 'Measured. Tap to measure again'} value={v.settings.speakerDelayMs === undefined ? undefined : `${v.settings.speakerDelayMs.toFixed(0)} ms`} onPress={askDelay} /></Card>
         <View style={[s.in, s.gap]}><Heading>About</Heading></View>
-        <Card><Row title="Test the engine" note="Shows whether everything works on this phone" onPress={() => nav.go({ name: 'phoneTest' })} /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /><Line /><Row title="Million Studio" note="Test version 0.5.0. Works without internet, adverts or an account." /></Card>
+        <Card><Row title="Test the engine" note="Shows whether everything works on this phone" onPress={() => nav.go({ name: 'phoneTest' })} /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /><Line /><Row title="Million Studio" note="Test version 0.6.0. Works without internet, adverts or an account." /></Card>
       </ScrollView>
       {mic.menu}
     </View>

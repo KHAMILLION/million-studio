@@ -10,6 +10,7 @@
 #include "million/engine.h"
 #include "million/import_writer.h"
 #include "million/media_file.h"
+#include "million/pitch.h"
 #include "million/tempo.h"
 #include "million/treat.h"
 
@@ -556,6 +557,147 @@ TEST(peakPart, "The peak of a part of a file is exact") {
 TEST(treatBad, "Clip change: problems are reported, cancelling leaves nothing behind") {
   Treatment t; t.speed = 0; CHECK(!treat(tmp("st.wav"), tmp("no.wav"), 0, 48000, t).ok); t.speed = 1; CHECK(!treat(tmp("gone.wav"), tmp("no.wav"), 0, 48000, t).ok); CHECK(!treat(tmp("st.wav"), tmp("no.wav"), 0, 10, t).ok); t.semitones = 1;
   CHECK(!treat(tmp("st.wav"), tmp("no.wav"), 0, 48000 * 4, t, [](float f) { return f < 0.5f; }).ok); for (auto n : {"no.wav", "no.wav.part"}) { FILE* f = std::fopen(tmp(n).c_str(), "rb"); CHECK(!f); }
+}
+// ---- Pitch correction ----
+
+// A made singer: pulses of a throat through the resonances of a mouth, with
+// breath, and hiss where nothing is sung. One MIDI note for every frame, 0 is silence.
+static std::vector<float> sing(const std::vector<double>& midi, double breath = 0.01) {
+  std::vector<float> y(midi.size()); double phase = 0, last = 0, s[3][2] = {}; uint32_t seed = 1;
+  const double at[3] = {700, 1220, 2600}, wide[3] = {90, 110, 170}, loud[3] = {1, 0.5, 0.25};
+  for (size_t i = 0; i < midi.size(); ++i) {
+    double e = 0;
+    if (midi[i] > 0) { phase += 440 * std::pow(2, (midi[i] - 69) / 12) / 48000; const double p = phase - std::floor(phase); e = p < 0.4 ? 0.5 - 0.5 * std::cos(M_PI * p / 0.4) : p < 0.6 ? std::cos(M_PI * (p - 0.4) / 0.4) : 0; }
+    seed = seed * 1664525u + 1013904223u; const double noise = double(seed) / 4294967296.0 - 0.5, d = e - last + (midi[i] > 0 ? breath * 0.2 : 0.04) * noise; last = e;
+    double o = 0;
+    for (int k = 0; k < 3; ++k) { const double r = std::exp(-M_PI * wide[k] / 48000), v = d + 2 * r * std::cos(2 * M_PI * at[k] / 48000) * s[k][0] - r * r * s[k][1]; s[k][1] = s[k][0]; s[k][0] = v; o += loud[k] * v * (1 - r) * 3; }
+    y[i] = float(0.8 * o);
+  }
+  return y;
+}
+// Notes of 0.6 seconds, 35 cents flat, with slides between them and a vibrato at the end of each. -99 is a breath.
+static std::vector<double> phrase(double base, const std::vector<int>& steps, double off = -0.35) {
+  std::vector<double> m; double last = base + off;
+  for (int s : steps) {
+    if (s == -99) { m.insert(m.end(), 9600, 0.0); continue; }
+    for (int i = 0; i < 28800; ++i) { const double g = std::min(1.0, i / 3000.0); m.push_back((base + s + off) * g + last * (1 - g) + (i > 9600 ? 0.3 * std::sin(2 * M_PI * 5.5 * i / 48000) : 0)); }
+    last = base + s + off;
+  }
+  return m;
+}
+static double midiOf(double hz) { return 69 + 12 * std::log2(hz / 440); }
+static double middle(std::vector<double> v) { if (v.empty()) return 1e9; std::nth_element(v.begin(), v.begin() + long(v.size() / 2), v.end()); return v[v.size() / 2]; }
+static std::string scale(int root, std::vector<int> steps) { int m = 0; for (int s : steps) m |= 1 << ((root + s) % 12); return "notes=" + std::to_string(m) + ";"; }
+static const std::vector<int> kMajorScale{0, 2, 4, 5, 7, 9, 11}, kMinorScale{0, 2, 3, 5, 7, 8, 10};
+static std::string sung(const std::string& name, const std::vector<float>& x) {
+  saveWav(tmp(name + ".wav"), x, 1); PitchTrack p; std::string e; CHECK(analysePitch(tmp(name + ".wav"), p, e)); CHECK(savePitch(p, tmp(name + ".pitch"))); return tmp(name + ".pitch");
+}
+static std::vector<float> tuned(const std::string& name, const std::string& tune, const std::string& edits = "") {
+  auto song = oneClip(tmp(name + ".wav"), int64_t(loadWav(tmp(name + ".wav")).size())); song.tracks[0].tune = tune; song.tracks[0].clips[0].pitch = tmp(name + ".pitch"); song.tracks[0].clips[0].edits = edits;
+  CHECK(Engine::exportWav(song, tmp("tuned.wav"), 24).ok); return loadWav(tmp("tuned.wav"));
+}
+// The pitch in the middle of each 0.6 second note.
+static std::vector<double> notesOf(const std::vector<float>& stereo, size_t count, size_t gapAfter = 99) {
+  saveWav(tmp("n.wav"), stereo, 2); PitchTrack p; std::string e; CHECK(analysePitch(tmp("n.wav"), p, e)); std::vector<double> out;
+  for (size_t k = 0; k < count; ++k) { const size_t from = (k * 28800 + (k > gapAfter ? 9600 : 0)) / 240; std::vector<double> v; for (size_t h = from + 30; h < from + 110 && h < p.hz.size(); ++h) if (p.hz[h] > 0) v.push_back(midiOf(p.hz[h])); out.push_back(middle(v)); }
+  return out;
+}
+
+TEST(pitchFind, "Pitch: what was sung is found to a few cents, from a deep to a high voice, without wrong octaves") {
+  for (double base : {43.0, 55.0, 67.0, 77.0}) {
+    const auto m = phrase(base, {0, 2, 4, 5, 7, -99, 9, 7, 4, 0}); saveWav(tmp("find.wav"), sing(m), 1); PitchTrack p; std::string e; CHECK(analysePitch(tmp("find.wav"), p, e));
+    std::vector<double> off; int wrong = 0, missed = 0, made = 0;
+    for (size_t h = 2; h + 2 < p.hz.size(); ++h) { const double want = m[h * 240 + 120]; if (want <= 0) { made += p.hz[h] > 0; continue; } if (p.hz[h] <= 0) { ++missed; continue; } const double c = std::fabs(midiOf(p.hz[h]) - want) * 100; off.push_back(c); wrong += c > 60; }
+    CHECK(middle(off) < 2); CHECK(wrong < 4); CHECK(missed < 8); CHECK(made < 8);
+    std::vector<double> gaps; for (size_t i = 1; i < p.marks.size(); ++i) { CHECK(p.marks[i] > p.marks[i - 1]); }
+  }
+  // Hiss and silence have no pitch, and an empty file is no problem.
+  std::vector<float> hiss(48000); uint32_t s = 5; for (float& v : hiss) { s = s * 1664525u + 1013904223u; v = 0.1f * float(double(s) / 4294967296.0 - 0.5); }
+  PitchTrack p; std::string e; saveWav(tmp("hiss.wav"), hiss, 1); CHECK(analysePitch(tmp("hiss.wav"), p, e)); CHECK(std::count_if(p.hz.begin(), p.hz.end(), [](float v) { return v > 0; }) < 10);
+  saveWav(tmp("none.wav"), {}, 1); CHECK(analysePitch(tmp("none.wav"), p, e)); CHECK(p.hz.empty()); CHECK(!analysePitch(tmp("gone.wav"), p, e)); CHECK(!analysePitch(tmp("find.wav"), p, e, [](float f) { return f < 0.3f; }));
+}
+TEST(tuneSame, "Tuning: with nothing to change, the recording comes out as it went in, to the sample") {
+  const auto x = sing(phrase(57, {0, 4, -99, 7})); sung("same", x);
+  for (const char* t : {"amount=0;", "speed=0;amount=0;humanize=1;"}) { const auto y = tuned("same", t); double worst = 0; for (size_t i = 0; i < x.size(); ++i) worst = std::max(worst, std::fabs(double(x[i]) - y[2 * i])); CHECK(worst < 1e-6); }
+  // Without a pitch file, or with a damaged one, it plays untuned instead of failing.
+  auto song = oneClip(tmp("same.wav"), int64_t(x.size())); song.tracks[0].tune = "speed=0;"; song.tracks[0].clips[0].pitch = tmp("nothing.pitch"); CHECK(Engine::exportWav(song, tmp("u.wav"), 24).ok);
+  FILE* f = std::fopen(tmp("bad.pitch").c_str(), "wb"); std::fputs("MPITCH02 and then nonsense that is long enough to be read as numbers", f); std::fclose(f); song.tracks[0].clips[0].pitch = tmp("bad.pitch"); CHECK(Engine::exportWav(song, tmp("u.wav"), 24).ok);
+  const auto y = loadWav(tmp("u.wav")); double worst = 0; for (size_t i = 0; i < x.size(); ++i) worst = std::max(worst, std::fabs(double(x[i]) - y[2 * i])); CHECK(worst < 1e-6);
+}
+TEST(tuneKey, "Tuning: a flat singer lands on the notes of the key, and on others when the key changes") {
+  // C D E F G, breath, A G E C, each 35 cents flat.
+  const std::vector<int> steps{0, 2, 4, 5, 7, -99, 9, 7, 4, 0}; const auto x = sing(phrase(60, steps)); sung("key", x);
+  auto check = [&](const std::string& tune, std::vector<double> want, double tol) { const auto y = tuned("key", tune); const auto got = notesOf(y, 9, 4); for (size_t i = 0; i < want.size(); ++i) NEAR(got[i], want[i], tol); std::vector<float> left(x.size()); for (size_t i = 0; i < left.size(); ++i) left[i] = y[2 * i]; NEAR(db(rms(left, 0) / rms(x, 0)), 0, 0.7); };
+  check("speed=0;" + scale(0, kMajorScale), {60, 62, 64, 65, 67, 69, 67, 64, 60}, 0.04);
+  check("speed=0;" + scale(9, kMinorScale), {60, 62, 64, 65, 67, 69, 67, 64, 60}, 0.04);  // the same notes under another name
+  check("speed=0;" + scale(0, kMinorScale), {60, 62, 63, 65, 67, 68, 67, 63, 60}, 0.04);
+  check("speed=0;" + scale(3, kMajorScale), {60, 62, 63, 65, 67, 68, 67, 63, 60}, 0.04);
+  check("speed=0;notes=" + std::to_string(1 << 0 | 1 << 7) + ";", {60, 60, 67, 67, 67, 67, 67, 67, 60}, 0.04);  // only C and G
+  check("speed=0;cents=-30;" + scale(0, kMajorScale), {59.7, 61.7, 63.7, 64.7, 66.7, 68.7, 66.7, 63.7, 59.7}, 0.04);
+  check("speed=0;amount=0.5;" + scale(0, kMajorScale), {59.83, 61.83, 63.83, 64.83, 66.83, 68.83, 66.83, 63.83, 59.83}, 0.12);
+}
+TEST(tuneFeel, "Tuning: a quick setting holds the note still, a slow one keeps the vibrato and is still in tune") {
+  const auto m = phrase(57, {0, 0, 0, 0}); sung("feel", sing(m)); auto wobble = [&](const std::string& t) {
+    saveWav(tmp("w.wav"), tuned("feel", t), 2); PitchTrack p; std::string e; CHECK(analysePitch(tmp("w.wav"), p, e)); double lo = 1e9, hi = -1e9, sum = 0; int n = 0; for (size_t h = 160; h < 235; ++h) if (p.hz[h] > 0) { const double v = midiOf(p.hz[h]); lo = std::min(lo, v); hi = std::max(hi, v); sum += v; ++n; } NEAR(sum / n, 57, 0.06); return hi - lo; };
+  const double hard = wobble("speed=0;"), pop = wobble("speed=25;"), soft = wobble("speed=150;"), human = wobble("speed=0;humanize=1;"), more = wobble("speed=0;vibrato=60;");
+  std::cout << "    movement of the note, in semitones: " << hard << " hard, " << pop << " pop, " << soft << " natural, " << human << " humanised, " << more << " with added vibrato\n";
+  CHECK(hard < 0.1); CHECK(pop > hard); CHECK(soft > 0.45); CHECK(human > 0.35); CHECK(more > 0.8);
+}
+TEST(tuneHand, "Tuning: notes placed by hand win over the key, and a note can be left as it was sung") {
+  const auto x = sing(phrase(60, {0, 2, 4, 5})); sung("hand", x); const std::string key = "speed=0;" + scale(0, kMajorScale);
+  const auto first = planFor(tmp("hand.pitch"), key, ""); CHECK(first && first->notes().size() == 4); const auto& f = first->notes(); auto at = [&](size_t i, int note) { return std::to_string(f[i].from) + "," + std::to_string(f[i].to) + "," + std::to_string(note) + ";"; };
+  const std::string edits = at(1, 66) + at(3, -1);
+  auto got = notesOf(tuned("hand", key, edits), 4); NEAR(got[0], 60, 0.04); NEAR(got[1], 66, 0.04); NEAR(got[2], 64, 0.04); NEAR(got[3], 64.65, 0.1);
+  const auto plan = planFor(tmp("hand.pitch"), key, edits); CHECK(plan != nullptr); CHECK(plan->notes().size() == 4);
+  if (plan->notes().size() == 4) { const auto& n = plan->notes(); CHECK(n[1].edited && !n[1].kept && n[1].note == 66); NEAR(n[1].sung, 61.65, 0.05); CHECK(n[3].kept); CHECK(!n[0].edited); CHECK(n[0].from < 2000 && n[1].from == f[1].from && std::llabs(n[1].from - 28800) < 4000); }
+  CHECK(!planFor(tmp("hand.pitch"), "", "")); CHECK(!planFor(tmp("hand.pitch"), "speed", "")); CHECK(!planFor(tmp("hand.pitch"), "speed=0;", "1,2"));
+}
+TEST(tuneVoices, "Tuning: harmonies sing the right note of the key, major or minor, and the voice tone changes without the pitch") {
+  sung("harm", sing(phrase(60, {0, 2, 4, 5, 7})));
+  // Only the harmony on the right side, the lead stays in the middle.
+  auto side = [&](const std::string& t) { auto y = tuned("harm", t + "voice=4,1,1,0,0;"); const auto lead = tuned("harm", t); std::vector<float> r(y.size()); for (size_t i = 0; i < y.size() / 2; ++i) r[2 * i] = r[2 * i + 1] = y[2 * i + 1] - lead[2 * i + 1]; return notesOf(r, 5); };
+  auto up = side("speed=0;" + scale(0, kMajorScale)); const double third[] = {64, 65, 67, 69, 71}; for (size_t i = 0; i < 5; ++i) NEAR(up[i], third[i], 0.05);
+  up = side("speed=0;" + scale(0, kMinorScale)); const double minor[] = {63, 65, 67, 68, 70}; for (size_t i = 0; i < 5; ++i) NEAR(up[i], minor[i], 0.05);
+  // Tone: the same note, but the strongest resonance moves from 700 Hz.
+  auto place = [&](const std::string& t) { const auto y = tuned("harm", t); std::vector<float> l(y.size() / 2); for (size_t i = 0; i < l.size(); ++i) l[i] = y[2 * i]; double best = 0, at = 0; const double f0 = 440 * std::pow(2, (60 - 69) / 12.0); for (int k = 1; k < 8; ++k) { const double s = strength(l, k * f0, 12000, 9600); if (s > best) { best = s; at = k * f0; } } return at; };
+  const double normal = place("speed=0;"), deep = place("speed=0;tone=-6;"), bright = place("speed=0;tone=6;"); std::cout << "    strongest place " << normal << " Hz, deeper " << deep << ", brighter " << bright << "\n"; CHECK(deep < normal); CHECK(bright > normal); NEAR(notesOf(tuned("harm", "speed=0;tone=-5;"), 1)[0], 60, 0.05);
+}
+TEST(tuneLive, "Tuning: a knob or a new key is heard within a moment while playing, without a gap or a shift in time") {
+  sung("live", sing(phrase(60, {0, 2, 4, 5, 7, 9, 7, 5, 4, 2, 0, 2, 4, 5, 7, 9}))); const std::string a = "speed=0;" + scale(0, kMajorScale), b = "speed=0;" + scale(0, kMinorScale);
+  const auto one = tuned("live", a), two = tuned("live", b);
+  SimDevice::Options o; o.speed = 2; auto sim = std::make_unique<SimDevice>(o); SimDevice* d = sim.get(); Engine e(std::move(sim), {4, 4, 1000, 16});
+  auto song = oneClip(tmp("live.wav"), int64_t(one.size() / 2)); song.tracks[0].tune = a; song.tracks[0].clips[0].pitch = tmp("live.pitch"); song.tracks.push_back(song.tracks[0]); song.tracks[1].gain = 0;
+  CHECK(e.setSong(song).ok); CHECK(e.play(0).ok); waitUntil([&] { return d->played > 48000 * 2; }); const int64_t asked = d->played; CHECK(e.setTune(0, b, {""})); waitUntil([&] { return d->played > 48000 * 4; });
+  CHECK(e.setTune(0, a, {""})); CHECK(e.setTune(0, b, {""})); CHECK(e.setTune(0, a, {""})); waitUntil([&] { return d->played > 48000 * 6; }); CHECK(!e.setTune(0, a, {"", ""})); CHECK(!e.setTune(7, a, {""})); CHECK(e.status().missedFrames == 0); e.stop();
+  const auto& c = d->captured; size_t lag = 0; double least = 1e9;
+  for (size_t l = 0; l < 6000; ++l) { double s = 0; for (size_t i = 24000; i < 24400; ++i) s += std::pow(double(c[2 * (i + l)]) - one[2 * i], 2); if (s < least) { least = s; lag = l; } }
+  auto off = [&](const std::vector<float>& y, double from, double to) { double w = 0; for (size_t i = size_t(from * 48000); i < size_t(to * 48000); ++i) w = std::max(w, std::fabs(double(c[2 * (i + lag)]) - y[2 * i])); return w; };
+  const double when = double(asked) / 48000; CHECK(off(one, 0.1, when - 0.05) < 1e-5); CHECK(off(two, when + 0.35, 3.8) < 1e-5); CHECK(off(one, 4.7, 5.8) < 1e-5);
+  // In between one becomes the other. No sample may stand out.
+  double jump = 0, usual = 0; for (size_t i = 1; i < 48000 * 5; ++i) { const double s = std::fabs(double(c[2 * (i + lag)]) - c[2 * (i + lag - 1)]); const double t = double(i) / 48000; (t > when - 0.05 && t < when + 0.35 ? jump : usual) = std::max(t > when - 0.05 && t < when + 0.35 ? jump : usual, s); } CHECK(jump < usual * 1.2);
+}
+TEST(tuneLoop, "Tuning: a change inside a loop comes round correctly, and a finger hears the tuned voice") {
+  sung("tl", sing(phrase(60, {0, 2, 4, 5, 7, 9}))); const std::string a = "speed=0;" + scale(0, kMajorScale), b = "speed=0;" + scale(0, kMinorScale); const auto two = tuned("tl", b);
+  auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); SimDevice* d = sim.get(); Engine e(std::move(sim), {4, 4, 1500, 16});
+  auto song = oneClip(tmp("tl.wav"), int64_t(two.size() / 2)); song.tracks[0].tune = a; song.tracks[0].clips[0].pitch = tmp("tl.pitch"); CHECK(e.setSong(song).ok); e.setLoop(48000 + 777, 48000 * 2 + 1333); CHECK(e.play(48000).ok); waitUntil([&] { return d->played > 48000 * 3; }); CHECK(e.setTune(0, b, {""})); const int64_t then = d->played; waitUntil([&] { return d->played > then + 48000 * 9; }); CHECK(e.status().missedFrames == 0); e.stop();
+  // Every later round is the new tuning, cut to the length of the loop.
+  const int64_t round = 48000 + 556; const auto& c = d->captured; size_t s0 = 0; while (c[s0] == 0 && c[s0 + 1] == 0) s0 += 2; s0 /= 2; double w = 0; const int64_t first = 48000 * 2 + 1333 - 48000;
+  for (int64_t r = 7; r < 10; ++r) for (int64_t i = 100; i < round - 100; ++i) w = std::max(w, std::fabs(double(c[2 * (s0 + size_t(first + r * round + i))]) - two[2 * size_t(48000 + 777 + i)])); CHECK(w < 1e-5);
+}
+TEST(keyFind, "Key: made songs with chords, melody and drums are heard in the right key and tuning") {
+  uint32_t seed = 3; auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return double(seed) / 4294967296.0; }; int right = 0, near = 0;
+  for (int t = 0; t < 24; ++t) {
+    const int root = t % 12; const bool minor = t >= 12; const auto& sc = minor ? kMinorScale : kMajorScale; const double cents = (rnd() - 0.5) * 50; const int progress[3][4] = {{0, 5, 3, 4}, {0, 3, 4, 0}, {0, 5, 2, 6}}; const int* pr = progress[minor ? 2 * (t % 2) : t % 2]; std::vector<float> x(48000 * 16);
+    auto hz = [&](int midi) { return 440 * std::pow(2, (midi + cents / 100 - 69) / 12); };
+    for (size_t bar = 0; bar < 8; ++bar) {
+      for (int v = 0; v < 4; ++v) { const int deg = pr[bar % 4] + (v < 3 ? 2 * v : 0); const double f = hz((v == 3 ? 36 : 60) + root + sc[size_t(deg % 7)] + 12 * (deg / 7)); for (size_t i = 0; i < 96000; ++i) { double o = 0; for (int k = 1; k < 6; ++k) o += std::sin(2 * M_PI * f * k * double(i) / 48000) / k; x[bar * 96000 + i] += float(0.08 * o * std::exp(-double(i) / 40000)); } }
+      for (size_t q = 0; q < 8; ++q) { const double f = hz(72 + root + sc[size_t(rnd() * 7)]); for (size_t i = 0; i < 12000; ++i) x[bar * 96000 + q * 12000 + i] += float(0.05 * std::sin(2 * M_PI * f * double(i) / 48000) * std::exp(-double(i) / 8000)); }
+      for (size_t q = 0; q < 4; ++q) for (size_t i = 0; i < 12000; ++i) x[bar * 96000 + q * 24000 + i] += float(std::exp(-double(i) / 2500) * (0.4 * std::sin(2 * M_PI * 55 * double(i) / 48000) + (q % 2 ? 0.3 * (rnd() - 0.5) : 0)));
+    }
+    saveWav(tmp("k.wav"), x, 1); const KeyFound k = findKey(tmp("k.wav")); CHECK(k.ok); NEAR(k.cents, cents, 4); const bool same = k.root == root && k.minor == minor; right += same; near += !same && k.minor != minor && k.root == (root + (minor ? 3 : 9)) % 12;
+  }
+  std::cout << "    right " << right << " of 24, and its relative key " << near << "\n"; CHECK(right >= 18); CHECK(right + near == 24);
+  saveWav(tmp("k0.wav"), std::vector<float>(48000), 1); CHECK(findKey(tmp("k0.wav")).clarity == 0); CHECK(!findKey(tmp("gone.wav")).ok);
 }
 TEST(speed, "Speed: how much faster than real time 8 tracks with 17 effects render") {
   auto song = eightTracks(60, true); auto a = std::chrono::steady_clock::now(); CHECK(Engine::exportWav(song, tmp("s.wav"), 16).ok);

@@ -76,6 +76,8 @@ class Engine : private AudioCallback {
   Result scrubStart(int64_t fromFrame);
   void scrubTo(int64_t frame) { scrub_.store(std::max<int64_t>(0, frame)); }
   // The live meter: of one track, or of the whole song with -1.
+  /** Another pitch correction for a track, heard at once while playing. One text of edits for each clip. */
+  bool setTune(int track, const std::string& tune, const std::vector<std::string>& edits);
   void setMeter(int track);
   struct Levels { float left = 0, right = 0, loudness = -120; bool over = false; };
   Levels levels();   // the highest since the last call

@@ -177,6 +177,26 @@ Result Engine::scrubStart(int64_t from) {
   return r;
 }
 
+bool Engine::setTune(int t, const std::string& tune, const std::vector<std::string>& edits) {
+  std::vector<std::string> pitch;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!track(t) || edits.size() != song_.tracks[size_t(t)].clips.size()) return false;
+    TrackSpec& spec = song_.tracks[size_t(t)];
+    spec.tune = tune;
+    for (size_t i = 0; i < edits.size(); ++i) { spec.clips[i].edits = edits[i]; pitch.push_back(spec.clips[i].pitch); }
+    if (!open_) return true;
+  }
+  // Worked out without a lock, so nothing on the screen or in the sound waits for it.
+  std::vector<std::shared_ptr<const TunePlan>> plans;
+  for (size_t i = 0; i < pitch.size(); ++i) plans.push_back(planFor(pitch[i], tune, edits[i]));
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (size_t(t) >= song_.tracks.size() || song_.tracks[size_t(t)].tune != tune) return true;  // something newer came in between
+  std::lock_guard<std::mutex> inner(sessionMutex_);
+  if (Session* s = current_.load()) s->retune(size_t(t), plans);
+  return true;
+}
+
 void Engine::setMeter(int track) {
   std::lock_guard<std::mutex> lock(mutex_);
   meter_ = track;

@@ -13,6 +13,7 @@ import { newId, type LyricSection } from '../format';
 import { nameSections, SECTIONS, syllables } from '../guide';
 import { useNav } from '../nav';
 import { studio, useStudio, type Tab } from '../studio';
+import { keyName, tuned } from '../tune';
 import { Icon, type IconName } from '../ui/icons';
 import { AskName, Bare, Card, Dots, Heading, Line, Menu, MenuButton, Round, Row, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
 import { C, shade } from '../ui/theme';
@@ -20,7 +21,8 @@ import { useKeyboard } from '../ui/keyboard';
 import { closeMixer, SlideMixer, SlidePanel } from '../ui/slide';
 import { ClipTool } from './ClipTool';
 import { Mixer } from './Mixer';
-import { EffectsPanel, PitchPanel, TakesPanel, useMicMenu, VoicePanel } from './Panels';
+import { KeySheet, PitchPanel } from './Pitch';
+import { EffectsPanel, TakesPanel, useMicMenu, VoicePanel } from './Panels';
 import { Ruler, Tracks } from './Timeline';
 
 // The studio: three tabs on top, the song in the middle, the controls below.
@@ -62,7 +64,7 @@ export function StudioScreen() {
           : <><Tracks />{v.mixer && <SlideMixer><Mixer /></SlideMixer>}</>}
       </View>
       {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{v.tab === 'tracks' && <View style={s.voice}><View style={s.pills}>
-        {([['voice', 'Voice', 'mic'], ['effects', 'Effects', null], ['pitch', 'Pitch', null]] as const).map(([name, label, icon]) => <Tap key={name} label={label} on={v.panel === name} disabled={recording} onPress={() => st.set({ panel: v.panel === name ? '' : name, mixer: false })} style={[s.pill, v.panel === name && { backgroundColor: C.white }]}>{icon && <Icon name={icon} size={17} color={v.panel === name ? C.black : C.white} />}<Txt style={[s.pillText, v.panel === name && { color: C.black }]}>{label}</Txt></Tap>)}
+        {([['voice', 'Voice', 'mic'], ['effects', 'Effects', null], ['pitch', 'Pitch', null]] as const).map(([name, label, icon]) => <Tap key={name} label={label} on={v.panel === name} disabled={recording} onPress={() => st.set({ panel: v.panel === name ? '' : name, mixer: false })} style={[s.pill, v.panel === name && { backgroundColor: C.white }]}>{icon && <Icon name={icon} size={17} color={v.panel === name ? C.black : C.white} />}<Txt style={[s.pillText, v.panel === name && { color: C.black }]}>{label}</Txt>{name === 'pitch' && v.project.tracks.some((t) => t.id === v.trackId && tuned(t)) && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: v.panel === name ? C.black : C.brand }} />}</Tap>)}
       </View></View>}
       {!keys && <Transport />}</>}
     </View>
@@ -136,7 +138,7 @@ function LyricBox({ item, write, typing: open, onPlace, onLine, onFocus, onLabel
 // ---- Song settings ----
 
 function SongSettings() {
-  const v = useStudio(), st = studio(), p = v.project, taps = useRef<number[]>([]), mic = useMicMenu(), [typing, setTyping] = useState<string | null>(null), [sign, setSign] = useState(false), [bars, setBars] = useState(false), bpm = p.tempoMap[0].bpm, meter = p.timeSignatures[0] ?? { numerator: 4, denominator: 4 };
+  const v = useStudio(), st = studio(), p = v.project, taps = useRef<number[]>([]), mic = useMicMenu(), [typing, setTyping] = useState<string | null>(null), [sign, setSign] = useState(false), [keyOpen, setKeyOpen] = useState(false), [bars, setBars] = useState(false), bpm = p.tempoMap[0].bpm, meter = p.timeSignatures[0] ?? { numerator: 4, denominator: 4 };
   const tempo = (n: number) => st.edit(setTempo(p, n), 'Changed the tempo');
   const beat = () => { const t = Date.now(); taps.current = [...taps.current.filter((x) => t - x < 6000 && t - taps.current[taps.current.length - 1] < 2000), t].slice(-9); const n = taps.current.length; if (n >= 4) tempo(Math.round((60000 * (n - 1)) / (t - taps.current[0]))); else st.say(`Keep tapping on the beat (${n} of 4)`); };
   const countIn = v.settings.countInBars ?? 1;
@@ -146,7 +148,9 @@ function SongSettings() {
       <Card><View style={{ padding: 16 }}><Txt style={u.rowTitle}>Tempo</Txt>
         <View style={s.tempo}><Tap label="Slower" onPress={() => tempo(bpm - 1)} style={s.tempoButton}><Txt style={{ fontSize: 28 }}>−</Txt></Tap><Tap label={`Tempo ${bpm}. Type another one`} onPress={() => setTyping(String(bpm))} style={u.grow}><Txt style={s.bpm}>{bpm}</Txt></Tap><Tap label="Faster" onPress={() => tempo(bpm + 1)} style={s.tempoButton}><Txt style={{ fontSize: 26 }}>+</Txt></Tap></View>
         <View style={s.tempoRow}>{([['Half', () => tempo(bpm / 2), bpm < 80], ['Tap the beat', beat, false], ['Double', () => tempo(bpm * 2), bpm > 120]] as const).map(([label, act, off], i) => <Tap key={label} label={label} disabled={off} onPress={act} style={[s.tapBeat, { flex: i === 1 ? 2 : 1 }]}><Txt style={{ fontWeight: '600', fontSize: 14 }}>{label}</Txt></Tap>)}</View></View><Line />
-        <Row title="Time signature" value={`${meter.numerator}/${meter.denominator}`} onPress={() => setSign(true)} /></Card>
+        <Row title="Time signature" value={`${meter.numerator}/${meter.denominator}`} onPress={() => setSign(true)} /><Line />
+        <Row title="Key" note="Every tuned track follows it" value={keyName(p.key)} onPress={() => setKeyOpen(true)} /></Card>
+      {keyOpen && <KeySheet onClose={() => setKeyOpen(false)} />}
       <View style={{ paddingLeft: 6, marginTop: 24 }}><Heading>Studio</Heading></View>
       <Card><Row title="Metronome" right={<Toggle label="Metronome" value={v.click} onChange={st.toggleClick} />} /><Line />
         <View style={[u.row, { gap: 16 }]}><Txt style={u.rowTitle}>Metronome volume</Txt><Slider label="Metronome volume" value={v.settings.clickVolume ?? 0.5} onDone={(clickVolume) => st.changeSettings({ clickVolume })} /></View><Line />

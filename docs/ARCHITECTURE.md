@@ -37,6 +37,14 @@ If storage stalls, a track misses audio. When it catches up, the late part is sk
 
 A singer hears the beat late, and the microphone signal arrives later still. The take is placed by skipping that total delay at its start. The delay comes from the app's own test through the speaker, or from Android's estimate, and the user can move the vocal by hand.
 
+### Pitch correction
+
+1. **Listening, once.** The pitch of a recording is looked for every 5 ms (YIN), and the best path through all looks is chosen as a whole. Every swing of the voice gets a mark. The result is a small file in the song's cache folder.
+2. **Planning, a few milliseconds.** The key, the knobs and the notes placed by hand become a plan: where each swing of the voice has to lie. A plan is never changed after it is made.
+3. **Playing.** The same swings of the recording are laid closer together or further apart (pitch-synchronous overlap-add), so the voice stays the same person. This happens while audio is read ahead, not in the audio thread, so it cannot cause a dropout.
+
+When a knob is turned while the song plays, the sound that is still ahead is made again beside the old one, and the audio thread changes over on an exact frame. Playing, scrolling by hand and exporting use the same code, so they sound the same. The method and the code are our own, from published descriptions.
+
 ### Following a finger, and the meter
 
 While the song is moved during playing, the screen only says where the finger is. The engine reads the sound around that place ahead of time and plays it as fast as the place moves, both ways, inside the audio thread. The level meter is measured there too: the peak of both sides and the loudness of the last 400 ms (EBU R 128, momentary), of one track after its volume, or of the whole song. The screen reads the numbers twenty times a second.

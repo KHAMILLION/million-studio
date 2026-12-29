@@ -9,7 +9,8 @@ import { AppState, PermissionsAndroid } from 'react-native';
 import { tell } from './ask';
 import * as E from './edit';
 import { engine, suggestedLevel, type DeviceInfo, type Level } from './engine';
-import { createProject, dbToGain, toEngineSong, type Project, type TakeGroup, type Track } from './format';
+import * as T from './tune';
+import { createProject, dbToGain, toEngineSong, type Project, type Asset, type SongKey, type TakeGroup, type Track, type Tune } from './format';
 import { player } from './player';
 import { glideCurve, HARD, landing, magnet, restingLine, type Glide } from './scroll';
 import * as S from './storage';
@@ -297,6 +298,108 @@ export class Studio {
     if (this.view.mode === 'stopped') this.seek(r.end);
   };
 
+  // ---- Pitch correction ----
+  private known = new Set<string>(); // tracks whose notes the engine has, in the song it plays now
+  private toTune = new Set<string>();
+  private tuning = false;
+  private tuneNow: Project | null = null;
+  /** Hands a new tuning to the playing song. The newest one wins, and only one is on its way. */
+  private async sendTune(): Promise<void> {
+    if (this.tuning) return;
+    this.tuning = true;
+    try {
+      while (this.toTune.size && this.tuneNow && this.view.mode !== 'stopped') {
+        const p = this.tuneNow, ids = [...this.toTune], { song } = toEngineSong(p, S.assetUri(p));
+        this.toTune.clear();
+        for (const id of ids) { const i = p.tracks.findIndex((t) => t.id === id); if (song.tracks[i]) await engine.setTune(i, song.tracks[i].tune, song.tracks[i].clips.map((c) => c.edits)); }
+      }
+    } catch { /* heard with the next play */ } finally { this.tuning = false; }
+  }
+  private heardTune(p: Project, ids: string[]): void {
+    if (this.view.mode === 'stopped') return;
+    if (this.view.mode === 'playing' && ids.some((id) => !this.known.has(id))) { void this.reload(); return; }
+    this.tuneNow = p;
+    ids.forEach((id) => this.toTune.add(id));
+    void this.sendTune();
+  }
+  /** Turns a knob of the chosen track. `live` while the finger moves: heard, but not saved yet. */
+  tune = (change: Partial<Tune>, live = false): void => {
+    const id = this.view.trackId, next = T.changeTune(this.view.project, id, change);
+    if (!live) this.edit(next, 'Tuned the voice', { sound: false });
+    if (!live || this.known.has(id)) this.heardTune(next, [id]);
+  };
+  /** A whole style. The first time, the key is looked for as well. */
+  tuneStyle = (i: number): Promise<unknown> => this.run('', async () => {
+    const id = this.view.trackId, before = this.view.project;
+    let p = before, said = '';
+    if (!p.key) { const k = await this.hearKey(p); if (k) { p = T.setKey(p, k.key); said = `${T.keyName(k.key)}, from ${k.from}`; } }
+    p = T.changeTune(p, id, T.STYLES[i].set);
+    await this.listen(p);
+    this.edit(p, `Voice style: ${T.STYLES[i].name}`, { sound: false });
+    this.heardTune(p, p.key === before.key ? [id] : p.tracks.filter(T.tuned).map((t) => t.id));
+    if (said) this.say(said, null, true);
+  });
+  /** The key of the song. Every tuned track follows at once. */
+  setKey = (key: SongKey): void => {
+    const p = T.setKey(this.view.project, key);
+    this.edit(p, 'Changed the key', { sound: false });
+    this.heardTune(p, p.tracks.filter(T.tuned).map((t) => t.id));
+  };
+  /** Listens for the key: to the beat if there is one, otherwise to the voice. */
+  private async hearKey(p: Project): Promise<{ key: SongKey; from: string } | null> {
+    const longest = (voice: boolean) => p.assets.filter((a) => p.tracks.some((t) => (t.role === 'voice') === voice && t.clips.some((c) => c.type === 'audio' && c.asset === a.id))).sort((a, b) => b.frames - a.frames)[0];
+    for (const [a, from] of [[longest(false), 'the beat'], [longest(true), 'your voice']] as const) {
+      if (!a) continue;
+      this.set({ busy: 'Finding the key' });
+      const k = await engine.findKey(S.assetUri(p)(a)).catch(() => null);
+      this.set({ busy: '' });
+      if (k && k.clarity > 0) return { from, key: { root: k.root, scale: k.minor ? 'minor' : 'major', ...(from === 'the beat' && Math.abs(k.cents) >= 8 ? { cents: Math.round(k.cents) } : {}) } };
+    }
+    return null;
+  }
+  findKey = (): Promise<unknown> => this.run('', async () => {
+    const k = await this.hearKey(this.view.project);
+    if (!k) { this.say('No key was heard. Import a beat or sing first'); return; }
+    this.setKey(k.key);
+    this.say(`${T.keyName(k.key)}, from ${k.from}`, null, true);
+  });
+  /** Finds the notes of recordings that were not listened to yet. */
+  private listen = async (p: Project, all?: Asset[]): Promise<void> => {
+    const words = 'Listening to your voice', before = this.view.busy;
+    try { await S.findNotes(p, () => { if (this.view.busy !== words) this.set({ busy: words }); }, all); }
+    catch (e) { this.say(e instanceof Error ? e.message : String(e)); }
+    finally { if (this.view.busy === words) this.set({ busy: before === words ? '' : before }); }
+  };
+  /** The notes of one recording, sung and tuned, as they are with these settings. */
+  notesIn = async (p: Project, track: Track, asset: Asset): Promise<T.SungLines> => {
+    await this.listen(p, [asset]);
+    return T.readNotes(await engine.notes(T.sungUri(asset, S.assetUri(p)(asset)), T.tuneText(p, { ...track, tune: { ...(track.tune ?? T.NEW_TUNE), on: true, voices: [], only: undefined } }), T.editsText(track, asset)));
+  };
+  /** Puts notes where the finger left them, and plays them once when the song is not running. */
+  placeNotes = (asset: string, from: number, to: number, notes: { from: number; to: number; note: number | null }[], what: string, hear?: { from: number; to: number }): void => {
+    const id = this.view.trackId, p = T.placeNotes(this.view.project, id, asset, from, to, notes);
+    this.edit(p, what, { sound: false });
+    if (this.view.mode === 'playing') this.heardTune(p, [id]);
+    else if (hear && this.view.mode === 'stopped') void this.hearPart(hear.from, hear.to);
+  };
+  clearNotes = (): void => { const id = this.view.trackId, p = T.clearNotes(this.view.project, id); this.edit(p, 'Reset the notes', { sound: false }); this.heardTune(p, [id]); };
+  private partEnd = 0;
+  private partBack = 0;
+  /** Plays a short part once and puts the line back where it was. */
+  private hearPart = async (from: number, to: number): Promise<void> => {
+    const back = this.clock.position;
+    this.tick({ position: Math.max(0, from) });
+    await this.play();
+    if (this.view.mode === 'playing') { this.partEnd = Math.min(to, E.songLength(this.view.project) - 2400); this.partBack = back; } else this.tick({ position: back });
+  };
+  /** Each harmony becomes a track of its own. */
+  splitVoices = (): void => {
+    const { project, count } = T.splitVoices(this.view.project, this.view.trackId), most = this.level() === 'fast' ? 16 : 8;
+    if (!count) return;
+    if (project.tracks.length > most) { this.say(`There is room for ${most} tracks`); return; }
+    this.edit(project, 'Split the harmonies');
+  };
+
   addVoice = (): string => { const t = E.voiceTrack(this.view.project); if (this.full()) return ''; this.edit(E.addTrack(this.view.project, t), 'Added a track'); this.set({ trackId: t.id, regionId: '' }); return t.id; };
   private full(): boolean {
     const most = this.level() === 'fast' ? 16 : 8;
@@ -324,9 +427,11 @@ export class Studio {
         next = E.setTempo(next, bpm);
         if (found && found.firstSound > 240 && found.firstSound < 48000 * 3) next = E.skipSilence(next, E.regions(next, track)[0].id, found.firstSound);
       }
+      if (!next.key && role !== 'other') { const k = await this.hearKey(next); if (k?.from === 'the beat') next = T.setKey(next, k.key); }
       this.edit(next, 'Added a beat');
       this.set({ trackId: track.id });
-      if (first) this.say(bpm ? `Tempo set to ${next.tempoMap[0].bpm} BPM` : `No steady beat found. The tempo stays at ${p.tempoMap[0].bpm} BPM`);
+      const key = next.key && !p.key ? `, ${T.keyName(next.key)}` : '';
+      if (first) this.say(bpm ? `${next.tempoMap[0].bpm} BPM${key}` : `No steady beat found. The tempo stays at ${p.tempoMap[0].bpm} BPM${key}`);
       else if (bpm && Math.abs(bpm - p.tempoMap[0].bpm) >= 0.5) this.say(`This is ${bpm} BPM, your song is ${p.tempoMap[0].bpm}`, { label: 'Match', run: () => this.matchTempo(E.regions(this.view.project, this.view.project.tracks.find((t) => t.id === track.id)!)[0]?.id ?? '') });
     });
   };
@@ -346,8 +451,10 @@ export class Studio {
 
   private async load(recordOn = ''): Promise<void> {
     await player().close();
+    await this.listen(this.view.project);
     await engine.setLevel(this.level());
     await engine.setSong(this.song(this.view.project, recordOn));
+    this.known = new Set(this.view.project.tracks.filter((t) => t.tune).map((t) => t.id));
     this.applyMeter();
   }
   private reloading = false;
@@ -418,6 +525,7 @@ export class Studio {
   });
 
   private begin(mode: Mode): void {
+    this.partEnd = 0;
     this.set({ mode });
     this.tick({ mode, output: 0, input: 0 });
     if (this.timer) clearInterval(this.timer);
@@ -438,6 +546,7 @@ export class Studio {
       if (!left || left < 0) this.livePeaks.push({ frame: s.position, peak: s.inputPeak });
     }
     this.tick({ ...(this.grabbed || this.clock.glide ? {} : { position: s.position }), output: s.outputPeak, input: s.inputPeak });
+    if (this.partEnd && s.position >= this.partEnd) { const back = this.partBack; this.partEnd = 0; void this.stop().then(() => this.seek(back)); return; }
     if (Date.now() - this.noted > 3000) void this.writeSession();
     const why = s.state === 'deviceLost' ? 'The earphones or sound device were disconnected.' : s.interrupted ? 'Another app or a call took over the sound.' : s.recordingFailed ? 'Storage is full.' : '';
     if (why) void this.stop(why); else if (s.state === 'ended') void this.stop();
@@ -467,6 +576,7 @@ export class Studio {
     this.edit(next, 'Recorded a take');
     await this.save();
     S.endTake(p);
+    void S.findNotes(next).catch(() => {}); // a tuned track is ready before it is played
     const region = E.regions(next, next.tracks.find((t) => t.id === take.trackId)!).find((r) => r.group.takes.some((k) => k.asset === take.id));
     this.set({ lastTake: region?.id ?? '', regionId: region?.id ?? '' });
     // Ready to listen to what was just sung.

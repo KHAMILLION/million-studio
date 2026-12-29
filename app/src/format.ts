@@ -3,11 +3,13 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The Million Studio project format. This file is the reference
-// implementation of docs/PROJECT_FORMAT.md. It has no dependencies and knows
-// nothing about React Native, Android or the audio engine.
+// implementation of docs/PROJECT_FORMAT.md. It knows nothing about React
+// Native, Android or the audio engine.
+
+import { editsText, sungUri, tuneText } from './tune.ts';
 
 export const FORMAT = 'million-studio-project';
-export const FORMAT_VERSION = '0.5.0';
+export const FORMAT_VERSION = '0.6.0';
 export const SAMPLE_RATE = 48000;
 export const TICKS_PER_BEAT = 960;
 
@@ -61,6 +63,23 @@ export interface MidiClip {
   notes: Note[];
   controls: { tick: number; controller: number; value: number }[];
 }
+/** One note placed by hand: MIDI, or null to leave it as it was sung. Frames and pitch are those of the first recording. */
+export interface TuneEdit { asset: string; from: number; to: number; note: number | null }
+/** Pitch correction of a voice. The recording itself is never changed. */
+export interface Tune {
+  on: boolean;
+  speed: number; // ms, 0 jumps from note to note
+  amount: number; // 0 to 1
+  humanize: number; // 0 to 1, long notes are held less strictly
+  vibrato: number; // cents
+  tone: number; // semitones, a deeper or brighter voice at the same pitch
+  voices: string[]; // harmonies beside the lead: "up3", "down8", "double"...
+  voicesDb: number;
+  only?: string; // this track is one harmony and leaves the lead out
+  edits: TuneEdit[];
+}
+/** The one key of the song. `scale` "own" takes the notes from the list, 0 is C. */
+export interface SongKey { root: number; scale: string; notes?: number[]; cents?: number }
 export interface Track {
   id: string;
   type: 'audio' | 'midi';
@@ -72,6 +91,7 @@ export interface Track {
   solo: boolean;
   instrument?: { type: string; params: Record<string, number> };
   effects: Effect[];
+  tune?: Tune;
   effectsOff?: boolean; // all of them resting at once, each keeping its own switch
   automation: AutomationLane[];
   clips: (AudioClip | MidiClip)[];
@@ -106,6 +126,7 @@ export interface Project {
   ticksPerBeat: number;
   tempoMap: { tick: number; bpm: number }[];
   timeSignatures: { tick: number; numerator: number; denominator: number }[];
+  key?: SongKey;
   master: { gainDb: number; effects: Effect[]; automation: AutomationLane[] };
   assets: Asset[];
   tracks: Track[];
@@ -192,6 +213,8 @@ const MIGRATIONS: { from: string; to: string; run: (p: Json) => void }[] = [
   { from: '0.3.0', to: '0.4.0', run() {} },
   // 0.5 adds one switch for all effects of a track, which may be left out.
   { from: '0.4.0', to: '0.5.0', run() {} },
+  // 0.6 adds the key of the song and pitch correction, both of which may be left out.
+  { from: '0.5.0', to: '0.6.0', run() {} },
 ];
 
 export function tickToFrame(tick: number, tempo: { tick: number; bpm: number }[], ticksPerBeat = TICKS_PER_BEAT, rate = SAMPLE_RATE): number {
@@ -244,6 +267,11 @@ function validate(p: Json): void {
   if (!tempo.length || tempo[0].tick !== 0) bad('tempoMap');
   tempo.forEach((t, i) => { int(t.tick, 'tempo tick', i ? tempo[i - 1].tick + 1 : 0); num(t.bpm, 'bpm', 1, 1000); });
   list(p.timeSignatures, 'timeSignatures');
+  if (p.key !== undefined) {
+    int(p.key?.root, 'key'); if (p.key.root > 11 || typeof p.key.scale !== 'string') bad('key');
+    if (p.key.notes !== undefined) for (const n of list(p.key.notes, 'key notes')) { int(n, 'key note'); if ((n as unknown as number) > 11) bad('key note'); }
+    if (p.key.cents !== undefined) num(p.key.cents, 'tuning', -100, 100);
+  }
   const effects = (v: unknown, where: string) => {
     const ids = new Set<string>();
     for (const e of list(v, `${where} effects`)) {
@@ -286,6 +314,13 @@ function validate(p: Json): void {
     if (!['voice', 'beat', 'other'].includes(t.role)) bad('track role');
     if (typeof t.name !== 'string' || typeof t.mute !== 'boolean' || typeof t.solo !== 'boolean') bad('track');
     if (t.effectsOff !== undefined && typeof t.effectsOff !== 'boolean') bad('track effects switch');
+    if (t.tune !== undefined) {
+      const x = t.tune ?? bad('pitch correction');
+      if (typeof x.on !== 'boolean' || (x.only !== undefined && typeof x.only !== 'string')) bad('pitch correction');
+      num(x.speed, 'retune speed', 0, 1000); num(x.amount, 'retune strength', 0, 1); num(x.humanize, 'humanize', 0, 1); num(x.vibrato, 'vibrato', 0, 200); num(x.tone, 'voice tone', -12, 12); num(x.voicesDb, 'harmony volume', -60, 12);
+      for (const v of list(x.voices, 'harmonies')) if (typeof v !== 'string') bad('harmony');
+      for (const e of list(x.edits, 'placed notes')) { if (typeof e.asset !== 'string') bad('placed note'); int(e.from, 'placed note', Number.MIN_SAFE_INTEGER); int(e.to, 'placed note', e.from + 1); if (e.note !== null) num(e.note, 'placed note', -24, 151); }
+    }
     num(t.gainDb, 'track volume', -200, 24); num(t.pan, 'pan', -1, 1);
     effects(t.effects, 'track'); lanes(t.automation, 'track');
     for (const g of list(t.takeGroups, 'take groups')) {
@@ -332,7 +367,8 @@ export interface EngineSong {
   click: number; // metronome volume, 0 is off
   tracks: {
     gain: number; pan: number; mute: boolean; solo: boolean;
-    clips: { uri: string; start: number; sourceStart: number; length: number; gain: number; fadeIn: number; fadeOut: number }[];
+    tune: string; // see parseTune in million/pitch.h, empty is off
+    clips: { uri: string; start: number; sourceStart: number; length: number; gain: number; fadeIn: number; fadeOut: number; sung: string; edits: string }[];
     effects: { type: string; enabled: boolean; params: Record<string, number> }[];
   }[];
 }
@@ -349,9 +385,9 @@ export function toEngineSong(p: Project, assetUri: (a: Asset) => string): { song
   const tracks = p.tracks.map((t) => {
     if (t.clips.some((c) => c.type !== 'audio')) skipped.add('MIDI');
     return {
-      gain: dbToGain(t.gainDb), pan: t.pan, mute: t.mute, solo: t.solo,
+      gain: dbToGain(t.gainDb), pan: t.pan, mute: t.mute, solo: t.solo, tune: tuneText(p, t),
       clips: t.clips.filter((c): c is AudioClip => c.type === 'audio').map((c) => ({
-        uri: assetUri(assets.get(c.asset)!), start: c.startFrame, sourceStart: c.sourceStartFrame, length: c.lengthFrames,
+        uri: assetUri(assets.get(c.asset)!), sung: t.tune ? sungUri(assets.get(c.asset)!, assetUri(assets.get(c.asset)!)) : '', edits: t.tune ? editsText(t, assets.get(c.asset)!) : '', start: c.startFrame, sourceStart: c.sourceStartFrame, length: c.lengthFrames,
         gain: dbToGain(c.gainDb), fadeIn: c.fadeInFrames, fadeOut: c.fadeOutFrames,
       })),
       effects: t.effects.map((e) => {

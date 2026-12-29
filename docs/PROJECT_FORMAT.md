@@ -1,4 +1,4 @@
-# Million Studio project format, version 0.5.0
+# Million Studio project format, version 0.6.0
 
 This document may be used by anyone, for any program, under CC BY 4.0. The reference implementation is `app/src/format.ts`.
 
@@ -24,6 +24,7 @@ A project is a folder. For sharing it will be packed as a zip file ending in `.m
 | `ticksPerBeat` | Musical resolution, normally 960 |
 | `tempoMap` | List of `{ tick, bpm }`. The first is at tick 0 |
 | `timeSignatures` | List of `{ tick, numerator, denominator }` |
+| `key` | May be left out. `{ root, scale, notes?, cents? }`. `root` 0 is C. `scale` is `major`, `minor`, `dorian` and so on, or `own` with the allowed notes in `notes`. `cents` is the distance from A = 440 Hz. There is one key, and every tuned track uses it |
 | `master` | `{ gainDb, effects, automation }` for the whole song |
 | `assets` | Audio files: `{ id, file, kind, name, channels, frames, sampleRate }`. `kind` is `import` or `recording`. `bpm`, its own tempo, may be there. `origin` says how a sound was made from another one: `{ asset, from, length, semitones, speed, reverse, denoise }`, always from a first recording, never from another made sound |
 | `cover` | May be left out. A square JPEG inside the project folder. It belongs to the song, so every version shows it |
@@ -33,9 +34,15 @@ A project is a folder. For sharing it will be packed as a zip file ending in `.m
 
 ### Track
 
-`{ id, type, role, name, gainDb, pan, mute, solo, instrument?, effects, effectsOff?, automation, clips, takeGroups }`
+`{ id, type, role, name, gainDb, pan, mute, solo, instrument?, tune?, effects, effectsOff?, automation, clips, takeGroups }`
 
 `type` is `audio` or `midi`. `role` is `voice`, `beat` or `other`, and decides what belongs in an instrumental or an acapella. `pan` runs from -1 (left) to 1 (right).
+
+### Pitch correction (`tune`)
+
+`{ on, speed, amount, humanize, vibrato, tone, voices, voicesDb, only?, edits }`
+
+`speed` is in ms, 0 jumps from note to note. `amount` and `humanize` run from 0 to 1, `vibrato` is in cents, `tone` in semitones. `voices` are harmonies: `up3`, `up5`, `up8`, `down3`, `down4`, `down8`, `double`. A track with `only` sings just that harmony. `edits` are notes placed by hand, `{ asset, from, to, note }`, in frames and MIDI pitch of the first recording. A `note` of null stays as it was sung. The recording itself is never changed.
 
 ### Audio clip
 
@@ -95,3 +102,4 @@ Sound is placed in frames and notes in ticks. A vocal must stay exactly where it
 | 0.3.0 | Take groups, lyrics and track roles |
 | 0.4.0 | Covers, the tempo of a sound, and how a changed sound was made |
 | 0.5.0 | `effectsOff` on a track: all its effects rest, while each keeps its own switch and settings |
+| 0.6.0 | `key` of the song, and `tune` on a track: pitch correction |

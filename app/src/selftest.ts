@@ -8,7 +8,8 @@ import { addImport, addTake, regions, setVocalEffect, treatRegion, UNTREATED, so
 import { engine, LEVELS, suggestedLevel, type Level, type Status } from './engine';
 import { createProject, toEngineSong, type Project } from './format';
 import { player } from './player';
-import { assetUri, beginTake, coverUri, deleteFile, deleteProject, setCover, exportFile, newAudioFile, openProject, saveProject } from './storage';
+import { changeTune, readNotes, setKey, sungUri, tuneText } from './tune';
+import { assetUri, findNotes, beginTake, coverUri, deleteFile, deleteProject, setCover, exportFile, newAudioFile, openProject, saveProject } from './storage';
 
 // The feasibility test. It drives the same code as the buttons on the screen:
 // import, play, record, save, reopen, export. Pass marks were fixed before
@@ -230,6 +231,33 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     return { pass: Math.abs(tempo - TEST_BEAT_BPM * 0.8) < 0.3 && high.frames === project.assets[0].frames && peak > 0.05 && same.match > 0.999 && same.lagFrames === 0 && near.match > 0.8 && near.lagFrames === 0, detail: `At 0.8 speed the beat is ${tempo} BPM, reversed twice it is the same (${percent(same.match)}), ${heard - 8} seconds of sound made in ${seconds.toFixed(1)} seconds` };
   });
 
+  await check('Tune a voice: find the notes, follow the key, sing in harmony', async () => {
+    const { target, r } = await bring(require('../assets/test-voice.mp3')), seconds = r.frames / 48000;
+    const asset = { id: target.id, file: target.file, kind: 'import' as const, name: 'Test voice', channels: r.channels, frames: r.frames, sampleRate: 48000 };
+    let song = addImport({ ...project, tracks: [] }, asset, 'voice');
+    const id = song.tracks[0].id;
+    song = changeTune({ ...song, key: { root: 0, scale: 'major' } }, id, { speed: 0, humanize: 0 });
+    const begin = Date.now(), sungFile = sungUri(asset, assetUri(song)(asset));
+    await findNotes(song);
+    const listened = (Date.now() - begin) / 1000, long = <T extends { from: number; to: number }>(list: T[]) => list.filter((n) => n.to - n.from > 9600);
+    const goal = async (p: Project) => long(readNotes(await engine.notes(sungFile, tuneText(p, p.tracks[0]), '')).notes).map((n) => n.note).join(' ');
+    const major = await goal(song), inMinor = setKey(song, { root: 0, scale: 'minor' }), minor = await goal(inMinor);
+    // What comes out of the engine is listened to again, as if somebody had sung it.
+    const out = newAudioFile(project), begun = Date.now(), heard = `${out.uri}.pitch`;
+    await engine.exportWav(toEngineSong(inMinor, assetUri(song)).song, out.uri, 24);
+    const made = (Date.now() - begun) / 1000;
+    await engine.findPitch(out.uri, heard);
+    const again = long(readNotes(await engine.notes(heard, 'amount=0;', '')).notes).map((n) => n.sung), off = Math.max(...again.map((n) => Math.abs(n - Math.round(n)))) * 100;
+    // And while it plays: harmonies and another key, without a gap.
+    await load(song); await engine.play(0); await wait(700);
+    const busy = toEngineSong(changeTune(inMinor, id, { voices: ['up3', 'up5', 'down8'] }), assetUri(song)).song.tracks[0];
+    await engine.setTune(0, busy.tune, busy.clips.map((c) => c.edits)); await wait(1200);
+    const s = engine.status();
+    await engine.stop();
+    for (const uri of [target.uri, sungFile, out.uri, heard]) deleteFile(uri);
+    return { pass: major === '60 62 64 67 69 67 64 60' && minor === '60 62 63 67 68 67 63 60' && again.map(Math.round).join(' ') === minor && off < 12 && s.missedFrames === 0, detail: `${seconds.toFixed(0)} seconds of voice listened to in ${listened.toFixed(1)}, tuned in ${made.toFixed(1)}. Major ${major}, minor ${minor}, at most ${off.toFixed(0)} cents off, ${s.missedFrames} missed frames` };
+  });
+
   await check('Make a cover and put it inside an MP3', async () => {
     const [picture] = await BundledFile.loadAsync(require('../assets/icon-foreground.png')), at = picture.localUri ?? picture.uri;
     // In a finished app, bundled pictures are Android resources and have only a name.
@@ -254,7 +282,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   deleteProject(project.id);
   return {
-    app: '0.5.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: '0.6.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }
