@@ -139,18 +139,23 @@ bool analysePitch(const std::string& path, PitchTrack& out, std::string& error, 
   }
   out.frames = frames;
   out.hz.assign(looks, 0.0f);
+  std::vector<float> doubt(looks, 0.0f);
   if (looks) {
     int i = int(std::min_element(cost.back().begin(), cost.back().end()) - cost.back().begin());
     for (size_t h = looks; h-- > 0;) {
-      if (i < int(choices[h].size())) out.hz[h] = float(kLowRate) / choices[h][size_t(i)].lag;
+      if (i < int(choices[h].size())) { out.hz[h] = float(kLowRate) / choices[h][size_t(i)].lag; doubt[h] = choices[h][size_t(i)].cost; }
       i = back[h][size_t(i)];
     }
   }
-  // Anything shorter than 30 ms is a click or a consonant.
+  // Anything shorter than 50 ms is a click or a consonant, and so is a little
+  // more of it when the swings hardly look alike.
   for (size_t h = 0; h < looks;) {
     if (out.hz[h] <= 0) { ++h; continue; }
-    size_t e = h; while (e < looks && out.hz[e] > 0) ++e;
-    if (e - h < 6) std::fill(out.hz.begin() + long(h), out.hz.begin() + long(e), 0.0f);
+    // A leap of more than three semitones begins something else. As the voice
+    // sets in, a moment of breath can look like another note.
+    size_t e = h + 1; while (e < looks && out.hz[e] > 0 && std::fabs(std::log2(out.hz[e] / out.hz[e - 1])) < 0.26f) ++e;
+    float unsure = 0; for (size_t k = h; k < e; ++k) unsure += doubt[k] / float(e - h);
+    if (e - h < 10 || (e - h < 24 && unsure > 0.22f)) std::fill(out.hz.begin() + long(h), out.hz.begin() + long(e), 0.0f);
     h = e;
   }
   if (progress && !progress(0.85f)) { error = "Cancelled"; return false; }

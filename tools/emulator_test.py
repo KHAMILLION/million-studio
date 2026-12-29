@@ -184,7 +184,7 @@ def pitch():
     shot("12-pitch")
     tap("Edit notes", 3)
     shot("12-pitch-notes")
-    note("The notes of the made singer are found", bool(tap("8 notes", 0) or tap("9 notes", 0)))
+    note("The notes of the made singer are found", tap("8 notes", 0))
     # The first note begins at the line. Its place is read from the row of its name.
     x0, y0, x1, y1 = bounds("C4")
     adb("shell", "input", "swipe", str(340 + 20), str((y0 + y1) // 2), str(340 + 20), str((y0 + y1) // 2 - 110), "900")

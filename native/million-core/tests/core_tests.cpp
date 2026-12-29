@@ -608,6 +608,7 @@ TEST(pitchFind, "Pitch: what was sung is found to a few cents, from a deep to a 
     const auto m = phrase(base, {0, 2, 4, 5, 7, -99, 9, 7, 4, 0}); saveWav(tmp("find.wav"), sing(m), 1); PitchTrack p; std::string e; CHECK(analysePitch(tmp("find.wav"), p, e));
     std::vector<double> off; int wrong = 0, missed = 0, made = 0;
     for (size_t h = 2; h + 2 < p.hz.size(); ++h) { const double want = m[h * 240 + 120]; if (want <= 0) { made += p.hz[h] > 0; continue; } if (p.hz[h] <= 0) { ++missed; continue; } const double c = std::fabs(midiOf(p.hz[h]) - want) * 100; off.push_back(c); wrong += c > 60; }
+    CHECK(savePitch(p, tmp("find.pitch"))); const auto plan = planFor(tmp("find.pitch"), "speed=0;amount=" + std::to_string(base / 100) + ";", ""); CHECK(plan && plan->notes().size() == 9);  // nine were sung
     CHECK(middle(off) < 2); CHECK(wrong < 4); CHECK(missed < 8); CHECK(made < 8);
     std::vector<double> gaps; for (size_t i = 1; i < p.marks.size(); ++i) { CHECK(p.marks[i] > p.marks[i - 1]); }
   }
