@@ -161,7 +161,7 @@ def screenshots():
     a, b = bounds("Lyrics"), bounds("Advanced"); adb("shell", "input", "swipe", str((a[0] + a[2]) // 2), str((a[1] + a[3]) // 2), str((b[0] + b[2]) // 2), str((a[1] + a[3]) // 2), "500"); time.sleep(2); shot("7-advanced")
     note("Sliding along the menu opens Advanced", bounds("Vocal Align") != (0, 300, 1080, 1500))
     step("7-automation", "Automation"); tap("Add a line"); tap("Vocal", last=True); step("7-automation-knobs", "Volume", last=True); lane = bounds("Line of Volume, Vocal. 0 points")
-    for x, y in ((420, 30), (520, 100), (640, 40)): adb("shell", "input", "tap", str(x), str(lane[1] + y)); time.sleep(1.5); print("      " + named("Line of Volume"))
+    for x, y in ((420, 30), (520, 100), (600, 40)): adb("shell", "input", "tap", str(x), str(lane[1] + y)); time.sleep(1.5); print("      " + named("Line of Volume"))
     shot("7-automation-points"); note("Taps put points on a line", bounds("Line of Volume, Vocal. 3 points") != (0, 300, 1080, 1500)); tap("Back")
     step("7-routing", "Routing"); tap("Add a group or a shared effect"); step("7-routing-add", "Group", last=True); tap("Add a group or a shared effect"); step("7-routing-shared", "Shared reverb"); tap("Back")
     for x in ("Vocal Align", "Time FX", "Mix Snapshots"): down(1100, 500); step("7-" + x.lower().replace(" ", "-"), x); tap("Back")
@@ -205,11 +205,14 @@ def screenshots():
 def background():
     """The song goes on when the app is left, and the phone's own buttons reach it."""
     state = lambda: (re.search(r"package=" + re.escape(PACKAGE) + r".*?state=PlaybackState \{state=(?:[A-Z]+\()?(\d)", adb("shell", "dumpsys", "media_session", check=False), re.S) or [0, "0"])[1]
+    heard = lambda: "      the system says: " + (re.findall(r"PlaybackState \{state=[^,]*, position=\d+", adb("shell", "dumpsys", "media_session", check=False)) or ["nothing"])[0]
     print("      before: " + state())
-    if state() != "3": tap("Play", 2, True)
-    print("      playing: " + state()); adb("shell", "input", "keyevent", "HOME"); time.sleep(4)
-    note(f"The song plays on outside the app, state {state()}", state() == "3")
+    if state() != "3": adb("shell", "input", "keyevent", "126"); time.sleep(3)
+    print("      playing: " + state()); adb("shell", "input", "keyevent", "HOME"); time.sleep(25)
+    note(f"The song plays on outside the app, state {state()}", state() == "3"); print(heard()); time.sleep(3); print(heard())
     adb("shell", "cmd", "statusbar", "expand-notifications"); time.sleep(3); shot("10-outside"); adb("shell", "cmd", "statusbar", "collapse"); time.sleep(1)
+    adb("shell", "input", "keyevent", "SLEEP"); time.sleep(45); note(f"And with the screen off, state {state()}", state() == "3")
+    adb("shell", "input", "keyevent", "WAKEUP"); time.sleep(2); shot("10-lock-screen"); adb("shell", "wm", "dismiss-keyguard", check=False); time.sleep(1)
     adb("shell", "input", "keyevent", "127"); time.sleep(2); note(f"The phone's pause button reaches it, state {state()}", state() == "2")
     adb("shell", "input", "keyevent", "126"); time.sleep(2); note(f"And its play button, state {state()}", state() == "3")
     adb("shell", "input", "keyevent", "127"); time.sleep(1)
