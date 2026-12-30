@@ -11,7 +11,7 @@ import { masterChain } from './master.ts';
 import { editsText, sungUri, tuneText } from './tune.ts';
 
 export const FORMAT = 'million-studio-project';
-export const FORMAT_VERSION = '0.9.0';
+export const FORMAT_VERSION = '0.10.0';
 export const SAMPLE_RATE = 48000;
 export const TICKS_PER_BEAT = 960;
 
@@ -91,6 +91,8 @@ export interface Track {
   type: 'audio' | 'midi';
   role: 'voice' | 'beat' | 'other'; // tells an instrumental from an acapella
   name: string;
+  color?: string; // "#4DA3FF". Left out: our green
+  input?: string; // the microphone this track is sung into: "phone", "earphones", "usb". Left out: the one from the settings
   gainDb: number;
   pan: number;
   mute: boolean;
@@ -253,6 +255,8 @@ const MIGRATIONS: { from: string; to: string; run: (p: Json) => void }[] = [
       }
     },
   },
+  // 0.10 adds a colour and a microphone for each track, and lyrics without a label. All of them may be left out.
+  { from: '0.9.0', to: '0.10.0', run() {} },
 ];
 
 export function tickToFrame(tick: number, tempo: { tick: number; bpm: number }[], ticksPerBeat = TICKS_PER_BEAT, rate = SAMPLE_RATE): number {
@@ -352,6 +356,8 @@ function validate(p: Json): void {
     unique(trackIds, t.id, 'track id');
     if (!['voice', 'beat', 'other'].includes(t.role)) bad('track role');
     if (typeof t.name !== 'string' || typeof t.mute !== 'boolean' || typeof t.solo !== 'boolean') bad('track');
+    if (t.color !== undefined && (typeof t.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(t.color))) bad('track colour');
+    if (t.input !== undefined && typeof t.input !== 'string') bad('track microphone');
     if (t.effectsOff !== undefined && typeof t.effectsOff !== 'boolean') bad('track effects switch');
     if (t.preset !== undefined) { if (typeof t.preset?.id !== 'string' || (t.preset.edited !== undefined && typeof t.preset.edited !== 'boolean')) bad('effect preset'); }
     if (t.blend !== undefined) num(t.blend, 'effect blend', 0, 1);

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import * as E from '../src/edit.ts';
-import { createProject, newId, parseProject, serialiseProject, toEngineSong, type Asset, type AudioClip, type Project } from '../src/format.ts';
+import { createProject, newId, newTrack, parseProject, serialiseProject, toEngineSong, type Asset, type AudioClip, type Project } from '../src/format.ts';
 
 const sound = (name: string, seconds: number, kind: Asset['kind'] = 'recording'): Asset => ({ id: newId('a'), file: `audio/${name}.wav`, kind, name, channels: 1, frames: Math.round(seconds * 48000), sampleRate: 48000 });
 const s = (n: number) => Math.round(n * 48000);
@@ -184,4 +184,33 @@ test('a copied clip can be pasted again and again, on any track, and never lands
   assert.deepEqual(E.regions(c.project, c.project.tracks.find((t) => t.id === other.id)!).map((r) => [r.id, r.start, r.end]), [[c.id, s(33.3), s(43.3)]]);
   const ids = c.project.tracks.flatMap((t) => [...t.takeGroups.map((g) => g.id), ...t.clips.map((x) => x.id)]); assert.equal(new Set(ids).size, ids.length); parseProject(serialiseProject(c.project));
   assert.equal(E.pasteRegion(createProject('Other song'), copied, id, 0), null);
+});
+
+test('a recording in rounds becomes takes over the same part', () => {
+  const p = E.addTrack(createProject('Rounds'), newTrack('Vocal', 'audio', 'voice')), id = p.tracks[0].id, L = 96000;
+  const asset = { id: 'a1', file: 'audio/a1.wav', kind: 'recording' as const, name: 'x', channels: 1, frames: 4800 + L * 3 + 60000, sampleRate: 48000 };
+  const q = E.addRounds(p, asset, { start: 48000, length: L }, 100, 5, id), [r, ...others] = E.regions(q, q.tracks[0]);
+  assert.equal(others.length, 0); assert.equal(r.takes, 4); assert.deepEqual([r.start, r.end], [48000, 48000 + L]);
+  assert.deepEqual(r.group.takes.map((k) => k.name).sort(), ['Take 5', 'Take 6', 'Take 7', 'Take 8']);
+  // The third round is heard, from the right place in the file; the short fourth one waits.
+  const heard = r.group.takes.find((k) => k.id === E.takeAt(r.group, 60000))!;
+  assert.equal(heard.name, 'Take 7'); assert.equal(r.clips[0].sourceStartFrame, 4800 + 2 * L);
+  assert.equal(E.songLength(q), 48000 + L); parseProject(serialiseProject(q));
+  // One round alone is an ordinary take.
+  const one = E.addRounds(p, { ...asset, frames: 50000 }, { start: 0, length: L }, 0, 1, id);
+  assert.equal(E.regions(one, one.tracks[0])[0].takes, 1); assert.equal(E.songLength(one), 50000);
+});
+test('a clip can be doubled, and moved to a track of its own with the same sound', () => {
+  const beat = { id: 'b', file: 'audio/b.wav', kind: 'import' as const, name: 'Loop', channels: 2, frames: 48000, sampleRate: 48000 };
+  let p = E.addImport(createProject('Dup'), beat), id = E.regions(p, p.tracks[0])[0].id;
+  for (let i = 0; i < 3; i++) { const r = E.duplicateRegion(p, id)!; p = r.project; id = r.id; }
+  assert.deepEqual(E.regions(p, p.tracks[0]).map((r) => r.start), [0, 48000, 96000, 144000]);
+  // From the first one again: the place behind it is taken, so it goes behind the last.
+  assert.equal(E.regions(E.duplicateRegion(p, E.regions(p, p.tracks[0])[0].id)!.project, p.tracks[0]).length, 4);
+  assert.equal(E.duplicateRegion(p, E.regions(p, p.tracks[0])[0].id)!.end, 48000 * 5);
+  p = E.setTrack(p, p.tracks[0].id, { gainDb: -6, color: '#4DA3FF' });
+  const own = E.clipToTrack(p, id)!;
+  assert.deepEqual(own.project.tracks.map((t) => [t.name, t.clips.length, t.gainDb, t.color]), [['Loop', 3, -6, '#4DA3FF'], ['Loop part', 1, -6, '#4DA3FF']]);
+  assert.equal(own.project.tracks[1].id, own.track); assert.equal(E.clipToTrack(own.project, E.regions(own.project, own.project.tracks[1])[0].id)!.project, own.project);
+  parseProject(serialiseProject(own.project));
 });

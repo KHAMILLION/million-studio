@@ -42,9 +42,9 @@ export interface DeviceInfo {
 
 export type Level = 'basic' | 'standard' | 'fast';
 export const LEVELS: Record<Level, { tracks: number; bursts: number; prefetchMs: number; bits: number; about: string }> = {
-  basic: { tracks: 8, bursts: 6, prefetchMs: 2000, bits: 16, about: 'Largest buffer and 8 tracks. For phones with 2 to 3 GB of memory' },
-  standard: { tracks: 16, bursts: 3, prefetchMs: 1000, bits: 24, about: 'Medium buffer and 16 tracks. Right for most phones' },
-  fast: { tracks: 16, bursts: 2, prefetchMs: 500, bits: 24, about: 'Smallest buffer and 16 tracks. For strong phones' },
+  basic: { tracks: 12, bursts: 6, prefetchMs: 2000, bits: 16, about: 'Largest buffer and 12 tracks. For phones with 2 to 3 GB of memory' },
+  standard: { tracks: 24, bursts: 3, prefetchMs: 1000, bits: 24, about: 'Medium buffer and 24 tracks. Right for most phones' },
+  fast: { tracks: 32, bursts: 2, prefetchMs: 500, bits: 24, about: 'Smallest buffer and 32 tracks. For strong phones' },
 };
 export function suggestedLevel(d: DeviceInfo): Level {
   if (d.lowMemoryDevice || d.memoryMb < 3300) return 'basic';
@@ -67,8 +67,8 @@ export const engine = {
   setLevel: (l: Level) => read<Reply>(native.setPerformance(LEVELS[l].tracks, LEVELS[l].bursts, LEVELS[l].prefetchMs, LEVELS[l].bits)),
   setSong: (s: EngineSong) => read<Reply>(native.setSong(JSON.stringify(s))),
   play: (from = 0) => read<Reply>(native.play(from)),
-  /** Counts in first, then the song and the recording start together at `from`. */
-  record: (uri: string, from = 0, countInBars = 0) => read<Reply>(native.record(uri, from, countInBars)),
+  /** Counts in first, then the song and the recording start together at `from`. With `rounds` the part of setLoop comes round again and again meanwhile. */
+  record: (uri: string, from = 0, countInBars = 0, rounds = false) => read<Reply>(native.record(uri, from, countInBars, rounds)),
   // A take can be partly damaged and still worth keeping, so no exception here.
   stop: async (): Promise<Take> => JSON.parse(await native.stop()),
   setEffectEnabled: (track: number, effect: number, on: boolean): boolean => native.setEffectEnabled(track, effect, on),
@@ -96,7 +96,7 @@ export const engine = {
   setClick: (volume: number): boolean => native.setClick(volume),
   /** Repeats this part while playing, from the next play() on. 0, 0 is off. */
   setLoop: (from: number, to: number): void => native.setLoop(Math.round(from), Math.round(to)),
-  /** While playing: from here on the song sounds as fast as `scrubTo` moves, both ways. play() ends it. */
+  /** While playing: from here on the song follows `scrubTo`. Forwards it keeps its pitch, backwards it turns like tape. play() ends it. */
   scrubStart: (from: number) => read<Reply>(native.scrubStart(Math.round(from))),
   scrubTo: (frame: number): void => native.scrubTo(Math.max(0, Math.round(frame))),
   /** Which track the meter listens to, -1 is the whole song. */
@@ -104,6 +104,8 @@ export const engine = {
   /** The highest levels since the last call, 0 to 1 and above, and the loudness of the last 400 ms in LUFS. */
   levels: (): { left: number; right: number; loudness: number; over: boolean } => JSON.parse(native.levels()),
   clearOver: (): void => native.clearOver(),
+  /** The highest level of every track since the last call, two hex digits each, from -60 to 0 dB. */
+  trackPeaks: (): string => native.trackPeaks(),
   /** The microphones that can be used right now. */
   inputs: (): Input[] => JSON.parse(native.inputs()),
   /** 0 lets Android choose. */
@@ -129,6 +131,10 @@ export const engine = {
   encodeMp3: (wav: string, uri: string, kbps: number, title: string, cover = '') => read<Encoded>(native.encodeMp3(wav, uri, kbps, title, cover)),
   /** The last step of an export: rate, channels, bits, and a part of the song. */
   finishWav: (wav: string, uri: string, form: Form) => read<Finished>(native.finishWav(wav, uri, JSON.stringify(form))),
+  /** Puts songs into one file, and takes them out again into an empty folder. */
+  packFolders: (folders: string[], note: string, uri: string): Promise<void> => native.packFolders(folders, note, uri),
+  unpackFolders: (source: string, folder: string): Promise<string> => native.unpackFolders(source, folder),
+  saveToDownloads: (uri: string, name: string): Promise<string> => native.saveToDownloads(uri, name),
   encodeAiff: (wav: string, uri: string, bits: 16 | 24) => read<Reply>(native.encodeAiff(wav, uri, bits)),
   /** The highest sample in a part of a file: 1 is full scale. */
   peakBetween: (wav: string, from: number, length: number): Promise<number> => native.peakBetween(wav, from, length),

@@ -16,7 +16,7 @@ const SAME_PART = SAMPLE_RATE / 4; // takes that overlap by this much belong tog
 // ---- Tracks ----
 
 const mapTrack = (p: Project, id: string, f: (t: Track) => Track): Project => ({ ...p, tracks: p.tracks.map((t) => (t.id === id ? f(t) : t)) });
-export const setTrack = (p: Project, id: string, change: Partial<Pick<Track, 'name' | 'gainDb' | 'pan' | 'mute' | 'solo' | 'role'>>): Project => mapTrack(p, id, (t) => ({ ...t, ...change }));
+export const setTrack = (p: Project, id: string, change: Partial<Pick<Track, 'name' | 'gainDb' | 'pan' | 'mute' | 'solo' | 'role' | 'color' | 'input'>>): Project => mapTrack(p, id, (t) => ({ ...t, ...change }));
 export const setTrackGain = (p: Project, id: string, gainDb: number): Project => setTrack(p, id, { gainDb });
 export const removeTrack = (p: Project, id: string): Project => ({ ...p, tracks: p.tracks.filter((t) => t.id !== id) });
 export const addTrack = (p: Project, t: Track): Project => ({ ...p, tracks: [...p.tracks, t] });
@@ -58,9 +58,27 @@ export function addTake(p: Project, asset: Asset, startFrame: number, delayMs: n
   const track = existing ?? voiceTrack(p);
   const q: Project = { ...p, assets: [...p.assets, asset], tracks: existing ? p.tracks : [...p.tracks, track] };
   const skip = Math.min(Math.max(0, Math.round((delayMs * p.sampleRate) / 1000)), asset.frames);
-  const end = startFrame + asset.frames - skip, take: Take = { id: newId('k'), name: asset.name, asset: asset.id, atFrame: startFrame - skip };
+  return placeTake(q, track, { id: newId('k'), name: asset.name, asset: asset.id, atFrame: startFrame - skip }, startFrame, startFrame + asset.frames - skip);
+}
+/**
+ * One recording that went round and round over a part of the song. Every round
+ * becomes a take, and the last whole one is heard. They all use the same file.
+ */
+export function addRounds(p: Project, asset: Asset, part: { start: number; length: number }, delayMs: number, first: number, trackId?: string): Project {
+  const track = p.tracks.find((t) => t.id === trackId) ?? p.tracks.find((t) => t.role === 'voice' && t.type === 'audio') ?? voiceTrack(p);
+  let q: Project = { ...p, assets: [...p.assets, { ...asset, name: `Take ${first}` }], tracks: p.tracks.includes(track) ? p.tracks : [...p.tracks, track] };
+  const skip = Math.min(Math.max(0, Math.round((delayMs * p.sampleRate) / 1000)), asset.frames), sung = asset.frames - skip, all = [];
+  for (let i = 0; i * part.length < sung; i++) { const long = Math.min(part.length, sung - i * part.length); if (i === 0 || long >= SAMPLE_RATE / 2) all.push({ i, long }); }
+  // A round that was cut short is kept, but it is not the one that is heard.
+  const last = all[all.length - 1];
+  if (all.length > 1 && last.long < part.length * 0.9) all.splice(-1, 1), all.splice(-1, 0, last);
+  for (const { i, long } of all) q = placeTake(q, q.tracks.find((t) => t.id === track.id)!, { id: newId('k'), name: `Take ${first + i}`, asset: asset.id, atFrame: part.start - skip - i * part.length }, part.start, part.start + long);
+  return q;
+}
+function placeTake(q: Project, track: Track, take: Take, startFrame: number, end: number): Project {
+  const asset = q.assets.find((a) => a.id === take.asset)!, skip = startFrame - take.atFrame;
   const old = regions(q, track).filter((r) => Math.min(end, r.end) - Math.max(startFrame, r.start) >= Math.min(SAME_PART, r.end - r.start));
-  if (!old.length) return mapTrack(q, track.id, (t) => write(q, t, { ...single(newId('c'), asset, startFrame, skip, asset.frames - skip), takes: [take], parts: [{ startFrame, take: take.id }] }));
+  if (!old.length) return mapTrack(q, track.id, (t) => write(q, t, { ...single(newId('c'), asset, startFrame, skip, end - startFrame), takes: [take], parts: [{ startFrame, take: take.id }] }));
   // Join everything the new take covers into one group, then let it take over.
   const from = Math.min(startFrame, old[0].start), to = Math.max(end, ...old.map((r) => r.end));
   const takes: Take[] = [], parts: Part[] = [];
@@ -203,6 +221,17 @@ export function pasteRegion(p: Project, copied: TakeGroup, trackId: string, at: 
   for (const r of regions(p, track)) if (start >= r.start && start < r.end - 480) start = r.end;
   const g = { ...freshIds(copied), startFrame: copied.startFrame }, placed = slide(g, start - g.startFrame);
   return { project: mapTrack(p, trackId, (t) => write(p, t, placed)), id: placed.id, end: start + placed.lengthFrames };
+}
+/** The same clip once more, right behind it. When something already lies there, right behind that. */
+export const duplicateRegion = (p: Project, id: string): { project: Project; id: string; end: number } | null => { const f = findRegion(p, id); return f && pasteRegion(p, f.region.group, f.track.id, f.region.end); };
+/** Puts a clip on a track of its own, right below, with the same sound. A track that has nothing else on it stays as it is. */
+export function clipToTrack(p: Project, id: string): { project: Project; track: string } | null {
+  const f = findRegion(p, id);
+  if (!f) return null;
+  if (regions(p, f.track).length < 2) return { project: p, track: f.track.id };
+  const t = f.track, own: Track = { ...t, id: newId('t'), name: `${t.name} part`, effects: t.effects.map((e) => ({ ...e, id: newId('fx') })), clips: [], takeGroups: [] };
+  const rest = mapTrack(p, t.id, (x) => erase(x, id)), at = p.tracks.indexOf(t) + 1;
+  return { project: { ...rest, tracks: [...rest.tracks.slice(0, at), write(p, own, f.region.group), ...rest.tracks.slice(at)] }, track: own.id };
 }
 /** A copy straight after the original. */
 export function copyRegion(p: Project, id: string, at?: number): { project: Project; copy: string } | null {

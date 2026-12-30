@@ -5,7 +5,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 
 import type { Preset } from './effects';
-import { addTake, songLength, unusedSounds } from './edit';
+import { addRounds, addTake, songLength, unusedSounds } from './edit';
 import { afterWrites, engine, type InputKind, type Level } from './engine';
 import { newId, parseProject, serialiseProject, type Asset, type Project } from './format';
 import { sungUri, toListenTo } from './tune';
@@ -48,7 +48,7 @@ export async function saveProject(p: Project, quiet = false): Promise<void> {
 // While a take is being recorded, a small note lies beside the project. If the
 // app or the phone dies, the note is still there next time, and the take is
 // put back where it belongs.
-interface OpenTake { id: string; file: string; startFrame: number; trackId?: string; delayMs?: number }
+interface OpenTake { id: string; file: string; startFrame: number; trackId?: string; delayMs?: number; /** Length of the part that came round while it was recorded. */ round?: number }
 const takeNote = (id: string) => new File(folder(id), 'recording.json');
 
 export async function beginTake(p: Project, take: OpenTake): Promise<void> {
@@ -69,7 +69,8 @@ export async function openProject(id: string): Promise<{ project: Project; warni
       const wav = await engine.inspectWav(new File(folder(id), ...take.file.split('/')).uri);
       if (wav.frames > 0) {
         const delay = take.delayMs ?? (await loadSettings()).speakerDelayMs ?? 0;
-        r.project = addTake(r.project, { id: take.id, file: take.file, kind: 'recording', name: 'Rescued take', channels: wav.channels, frames: wav.frames, sampleRate: wav.sampleRate }, take.startFrame, delay, take.trackId);
+        const asset: Asset = { id: take.id, file: take.file, kind: 'recording', name: 'Rescued take', channels: wav.channels, frames: wav.frames, sampleRate: wav.sampleRate };
+        r.project = take.round ? addRounds(r.project, asset, { start: take.startFrame, length: take.round }, delay, r.project.assets.filter((a) => a.kind === 'recording').length + 1, take.trackId) : addTake(r.project, asset, take.startFrame, delay, take.trackId);
         await saveProject(r.project);
         r.warnings.push('The app was closed while you were recording. Your take is saved and back in its place.');
       }
@@ -255,6 +256,46 @@ export const sizeOf = (id?: string): number => each(id).reduce((sum, d) => sum +
 /** Clears finished exports and what the app worked out for itself. It makes the second kind again when it needs it. */
 export async function tidyFiles(id?: string): Promise<void> {
   await afterWrites(() => { for (const d of each(id)) for (const name of ['exports', 'cache']) { const x = new Directory(d, name); if (x.exists) x.delete(); } });
+}
+
+// ---- Songs in one file, to keep somewhere else ----
+
+export const backupFile = (title: string): { uri: string; name: string } => { const name = `${clean(title) || 'Songs'} ${new Date().toISOString().slice(0, 10)}.million`; return { uri: new File(ensure(new Directory(Paths.cache, 'backup')), name).uri, name }; };
+/** Every song with its recordings, covers and versions, and the presets of one's own. */
+export async function packSongs(ids: string[], uri: string, presets: Preset[]): Promise<void> {
+  await afterWrites(() => engine.packFolders(ids.map((id) => folder(id).uri), JSON.stringify({ app: 'million-studio', kind: 'backup', version: 1, at: new Date().toISOString(), songs: ids, presets }), uri));
+}
+/**
+ * Puts the songs of a backup beside those on the phone. A song that is here
+ * already, just as it is in the backup, is left alone. One that was changed
+ * since comes in as a second song, so nothing is ever overwritten.
+ */
+export async function openBackup(source: string): Promise<{ added: number; same: number; presets: Preset[]; first: string }> {
+  const temp = new Directory(Paths.cache, 'unpacked');
+  try {
+    let note: { app?: string; presets?: Preset[] };
+    try { note = JSON.parse(await engine.unpackFolders(source, temp.uri)); } catch (e) { if (e instanceof SyntaxError) throw new Error('This is not a Million Studio backup'); throw e; }
+    if (note.app !== 'million-studio') throw new Error('This is not a Million Studio backup');
+    const songs = new Directory(temp, 'songs');
+    let added = 0, same = 0, first = '';
+    for (const d of songs.exists ? songs.list() : []) {
+      if (!(d instanceof Directory)) continue;
+      const { project } = parseProject(await new File(d, 'project.json').text());
+      if (!/^[\w-]+$/.test(project.id)) throw new Error('This backup is damaged');
+      let id = project.id, title = project.title;
+      if (folder(id).exists) {
+        const here = await readProject(id).catch(() => null);
+        if (here && here.project.modifiedAt === project.modifiedAt) { if (deletedNote(id).exists) { restoreProject(id); added++; first ||= id; } else same++; continue; }
+        id = newId('p'); title = `${project.title} (backup)`;
+      }
+      ensure(root());
+      await d.copy(folder(id));
+      if (id !== project.id) await saveProject({ ...project, id, title }, true);
+      restoreProject(id);
+      added++; first ||= id;
+    }
+    return { added, same, presets: note.presets ?? [], first };
+  } finally { if (temp.exists) temp.delete(); }
 }
 
 // ---- Settings that belong to this phone, not to a song ----

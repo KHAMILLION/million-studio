@@ -176,6 +176,16 @@ class MillionEngineModule : Module() {
       withContext(Dispatchers.IO) { Files.saveToMusic(context, Files.path(uri), name) }
     }
 
+    AsyncFunction("packFolders") Coroutine { folders: List<String>, note: String, uri: String ->
+      withContext(Dispatchers.IO) { Backup.pack(folders.map(Files::path), note, Files.path(uri)) }
+    }
+    AsyncFunction("unpackFolders") Coroutine { source: String, folder: String ->
+      withContext(Dispatchers.IO) { Backup.unpack(context, source, Files.path(folder)) }
+    }
+    AsyncFunction("saveToDownloads") Coroutine { uri: String, name: String ->
+      withContext(Dispatchers.IO) { Backup.saveToDownloads(context, Files.path(uri), name) }
+    }
+
     // Coming back from another app, Android may show its bars again.
     OnActivityEntersForeground { blackWindow(); if (fullScreen) setFullScreen(true) }
     OnDestroy { Native.stop(); end() }

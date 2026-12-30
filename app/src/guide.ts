@@ -15,7 +15,7 @@ export const SECTIONS: Section[] = [
   { kind: 'Outro', job: 'Lets the song land.', tips: ['Repeat one line and take instruments away.', 'Or stop dead on the last word. That works too.'] },
 ];
 /** Verses are numbered in the order they stand. */
-export const nameSections = <T extends { kind: string; name: string }>(list: T[]): T[] => { let n = 0; return list.map((l) => { const name = l.kind === 'Verse' ? `Verse ${++n}` : l.kind; return name === l.name ? l : { ...l, name }; }); };
+export const nameSections = <T extends { kind: string; name: string }>(list: T[]): T[] => { let n = 0; return list.map((l) => { const name = !l.kind ? '' : l.kind === 'Verse' ? `Verse ${++n}` : l.kind; return name === l.name ? l : { ...l, name }; }); };
 export const PROMPTS = [
   'Name one object in the room of this story and give it a line.', 'Write the chorus as a question.', 'Write the line you are scared to sing.', 'Say it to one person. Use their nickname.', 'Start a line with "Nobody told me".',
   'Describe the weather, but mean the feeling.', 'Take your second line and make it the first.', 'Write four bars using no word longer than five letters.', 'What happened five minutes before the song starts?', 'What would the other person sing back?',
