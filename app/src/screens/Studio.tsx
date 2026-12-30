@@ -6,25 +6,26 @@ import { useEffect, useRef, useState } from 'react';
 import { BackHandler, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ask } from '../ask';
-import { setBeatsPerBar, setTempo } from '../edit';
 import { engine } from '../engine';
 import { newId, type LyricSection } from '../format';
 import { nameSections, SECTIONS, syllables } from '../guide';
 import { useNav } from '../nav';
-import { studio, useStudio, type Tab } from '../studio';
+import { studio, useStudio, type Panel, type Tab } from '../studio';
 import { tuned } from '../tune';
 import { Icon, type IconName } from '../ui/icons';
-import { AskName, Bare, Card, Dots, Heading, Line, Menu, MenuButton, Round, Row, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
+import { Bare, Dots, Menu, MenuButton, Round, Tap, Txt, u } from '../ui/parts';
+import { Pills } from '../ui/swipe';
 import { C, shade } from '../ui/theme';
 import { useKeyboard } from '../ui/keyboard';
 import { closeMixer, SlideMixer, SlidePanel } from '../ui/slide';
+import { Advanced } from './Advanced';
 import { ClipTool } from './ClipTool';
+import { EffectsPanel, Rack } from './Effects';
 import { Mixer } from './Mixer';
-import { FindKey, KeyRows, PitchPanel } from './Pitch';
-import { EffectsPanel, TakesPanel, useMicMenu, VoicePanel } from './Panels';
+import { PitchPanel } from './Pitch';
+import { TakesPanel, VoicePanel } from './Panels';
+import { StudioSettings } from './Settings';
 import { Ruler, Tracks } from './Timeline';
-import { Tools } from './Tools';
 
 // The studio: four tabs on top, the song in the middle, the controls below.
 
@@ -45,32 +46,34 @@ export function StudioScreen() {
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       const now = st.view;
-      if (now.mode === 'recording') void st.stop(); else if (now.tool) st.closeTool(); else if (now.panel) st.set({ panel: '' }); else if (now.mixer) closeMixer(wide.current); else if (now.regionId) st.set({ regionId: '' }); else if (now.page) st.set({ page: '' }); else if (now.tab !== 'tracks') st.set({ tab: 'tracks' }); else void goBack.current();
+      if (now.mode === 'recording') void st.stop(); else if (now.tool) st.closeTool(); else if (now.rack) st.set(now.rack === 'add' && now.unit ? { rack: 'chain' } : { rack: '', unit: '' }); else if (now.panel) st.set({ panel: '' }); else if (now.mixer) closeMixer(wide.current); else if (now.regionId) st.set({ regionId: '' }); else if (now.page) st.set({ page: '' }); else if (now.tab !== 'tracks') st.set({ tab: 'tracks' }); else void goBack.current();
       return true;
     });
     return () => sub.remove();
   }, [st]);
-  const recording = v.mode === 'recording', tab = (name: Tab, label: string, icon: IconName) => <Tap label={label} on={v.tab === name} disabled={recording} onPress={() => { st.closeTool(); st.set({ tab: name, regionId: '' }); }} style={[s.tab, v.tab === name && { backgroundColor: C.white }]}><Icon name={icon} color={v.tab === name ? C.black : C.white} /></Tap>;
+  const recording = v.mode === 'recording', names = PANELS.map((x) => x[0] as string), panel = names.includes(v.panel) ? v.panel : '', isTuned = v.project.tracks.some((t) => t.id === v.trackId && tuned(t));
+  // The effects of a track, one by one, have the whole screen. The controls stay where the thumb is.
+  if (v.tab === 'tracks' && v.panel === 'effects' && v.rack) return <View style={[u.grow, { paddingTop: edge.top ? 0 : 6, paddingBottom: edge.bottom || keys ? 0 : 6 }]}><View style={[u.grow, { overflow: 'hidden' }]}><Rack /></View>{!keys && <Transport />}</View>;
   return (
     <View style={[u.grow, { paddingTop: edge.top ? 0 : 8, paddingBottom: edge.bottom || keys ? 0 : 6 }]}>
       <View style={s.head}>
         <Round icon="back" label="Leave the studio" onPress={leave} />
-        <View style={s.tabs}>{tab('tracks', 'Tracks', 'tracks')}{tab('lyrics', 'Lyrics', 'pen')}{tab('tools', 'Tools', 'wand')}{tab('settings', 'Settings', 'gear')}</View>
+        <Pills style={s.tabs} mark={{ borderRadius: 18 }} value={v.tab} onPick={(name) => { engine.feel(); st.closeTool(); st.set({ tab: name as Tab, regionId: '' }); }} items={TABS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: s.tab, face: (on) => <Icon name={icon} color={on ? C.black : C.white} /> }))} />
         <Round icon="share" label="Export" disabled={recording} onPress={async () => { await st.stop(); nav.go({ name: 'export' }); }} />
       </View>
       {(v.tab === 'tracks' || v.tab === 'lyrics') && <Ruler />}
       <View style={[u.grow, { overflow: 'hidden' }]}>
-        {v.tab === 'lyrics' ? <Lyrics /> : v.tab === 'settings' ? <SongSettings /> : v.tab === 'tools' ? <Tools />
+        {v.tab === 'lyrics' ? <Lyrics /> : v.tab === 'settings' ? <StudioSettings /> : v.tab === 'advanced' ? <Advanced />
           : v.panel ? <SlidePanel under={<Tracks />}>{v.panel === 'voice' ? <VoicePanel /> : v.panel === 'effects' ? <EffectsPanel /> : v.panel === 'pitch' ? <PitchPanel /> : <TakesPanel />}</SlidePanel>
           : <><Tracks />{v.mixer && <SlideMixer><Mixer /></SlideMixer>}</>}
       </View>
-      {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{v.tab === 'tracks' && <View style={s.voice}><View style={s.pills}>
-        {([['voice', 'Voice', 'mic'], ['effects', 'Effects', null], ['pitch', 'Pitch', null]] as const).map(([name, label, icon]) => <Tap key={name} label={label} on={v.panel === name} disabled={recording} onPress={() => st.set({ panel: v.panel === name ? '' : name, mixer: false })} style={[s.pill, v.panel === name && { backgroundColor: C.white }]}>{icon && <Icon name={icon} size={17} color={v.panel === name ? C.black : C.white} />}<Txt style={[s.pillText, v.panel === name && { color: C.black }]}>{label}</Txt>{name === 'pitch' && v.project.tracks.some((t) => t.id === v.trackId && tuned(t)) && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: v.panel === name ? C.black : C.brand }} />}</Tap>)}
-      </View></View>}
+      {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{v.tab === 'tracks' && <View style={s.voice}><Pills style={s.pills} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: s.pill, face: (on) => <>{icon && <Icon name={icon} size={17} color={on ? C.black : C.white} />}<Txt style={[s.pillText, on && { color: C.black }]}>{label}</Txt>{id === 'pitch' && isTuned && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: on ? C.black : C.brand }} />}</> }))} /></View>}
       {!keys && <Transport />}</>}
     </View>
   );
 }
+const TABS: [Tab, string, IconName][] = [['tracks', 'Tracks', 'tracks'], ['lyrics', 'Lyrics', 'pen'], ['advanced', 'Advanced', 'rack'], ['settings', 'Settings', 'gear']];
+const PANELS: [Panel, string, IconName | null][] = [['voice', 'Voice', 'mic'], ['effects', 'Effects', null], ['pitch', 'Pitch', null]];
 
 function Transport() {
   const v = useStudio(), st = studio(), recording = v.mode === 'recording', playing = v.mode === 'playing', { width } = useWindowDimensions(), mixing = v.mixer && v.tab === 'tracks' && !v.panel;
@@ -136,35 +139,6 @@ function LyricBox({ item, write, typing: open, onPlace, onLine, onFocus, onLabel
   );
 }
 
-// ---- Song settings ----
-
-function SongSettings() {
-  const v = useStudio(), st = studio(), p = v.project, taps = useRef<number[]>([]), mic = useMicMenu(), [typing, setTyping] = useState<string | null>(null), [sign, setSign] = useState(false), [bars, setBars] = useState(false), bpm = p.tempoMap[0].bpm, meter = p.timeSignatures[0] ?? { numerator: 4, denominator: 4 };
-  const tempo = (n: number) => st.edit(setTempo(p, n), 'Changed the tempo');
-  const beat = () => { const t = Date.now(); taps.current = [...taps.current.filter((x) => t - x < 6000 && t - taps.current[taps.current.length - 1] < 2000), t].slice(-9); const n = taps.current.length; if (n >= 4) tempo(Math.round((60000 * (n - 1)) / (t - taps.current[0]))); else st.say(`Keep tapping on the beat (${n} of 4)`); };
-  const countIn = v.settings.countInBars ?? 1;
-  return (
-    <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 24 }}>
-      <View style={{ paddingLeft: 6 }}><Heading>Song</Heading></View>
-      <Card><View style={{ padding: 16 }}><Txt style={u.rowTitle}>Tempo</Txt>
-        <View style={s.tempo}><Tap label="Slower" onPress={() => tempo(bpm - 1)} style={s.tempoButton}><Txt style={{ fontSize: 28 }}>−</Txt></Tap><Tap label={`Tempo ${bpm}. Type another one`} onPress={() => setTyping(String(bpm))} style={u.grow}><Txt style={s.bpm}>{bpm}</Txt></Tap><Tap label="Faster" onPress={() => tempo(bpm + 1)} style={s.tempoButton}><Txt style={{ fontSize: 26 }}>+</Txt></Tap></View>
-        <View style={s.tempoRow}>{([['Half', () => tempo(bpm / 2), bpm < 80], ['Tap the beat', beat, false], ['Double', () => tempo(bpm * 2), bpm > 120]] as const).map(([label, act, off], i) => <Tap key={label} label={label} disabled={off} onPress={act} style={[s.tapBeat, { flex: i === 1 ? 2 : 1 }]}><Txt style={{ fontWeight: '600', fontSize: 14 }}>{label}</Txt></Tap>)}</View></View><Line />
-        <Row title="Time signature" value={`${meter.numerator}/${meter.denominator}`} onPress={() => setSign(true)} /><Line />
-        <Row title="Key" note="Every tuned track follows it" right={<FindKey />} /><View style={{ paddingBottom: 12, marginTop: -2 }}><KeyRows /></View></Card>
-      <View style={{ paddingLeft: 6, marginTop: 24 }}><Heading>Studio</Heading></View>
-      <Card><Row title="Metronome" right={<Toggle label="Metronome" value={v.click} onChange={st.toggleClick} />} /><Line />
-        <View style={[u.row, { gap: 16 }]}><Txt style={u.rowTitle}>Metronome volume</Txt><Slider label="Metronome volume" value={v.settings.clickVolume ?? 0.5} onDone={(clickVolume) => st.changeSettings({ clickVolume })} /></View><Line />
-        <Row title="Count in" value={countIn ? `${countIn} ${countIn === 1 ? 'bar' : 'bars'}` : 'Off'} onPress={() => setBars(true)} /><Line /><Row title="Snap to beat" right={<Toggle label="Snap to beat" value={v.snap} onChange={(snap) => st.set({ snap })} />} /><Line />
-        <Row title="Microphone" note={mic.missing ? 'Not plugged in. Another one is used' : undefined} value={mic.name} onPress={mic.show} /><Line />
-        <Row title="Delay fix" note={v.settings.speakerDelayMs === undefined ? 'Lines your voice up with the beat' : 'Measured. Tap to measure again'} value={v.settings.speakerDelayMs === undefined ? undefined : `${v.settings.speakerDelayMs.toFixed(0)} ms`} onPress={() => askDelay()} /></Card>
-      {mic.menu}<AskName title="Tempo in BPM" action="Set" numeric value={typing} onClose={() => setTyping(null)} onDone={(t) => { const n = Number(t.replace(',', '.')); if (n >= 40 && n <= 240) tempo(n); else st.say('The tempo can be from 40 to 240.'); }} />
-      <Menu title="Time signature" onClose={() => setSign(false)} items={sign ? [[4, 4], [3, 4], [2, 4], [6, 8]].map(([a, b]) => ({ label: `${a}/${b}`, onPress: () => st.edit(setBeatsPerBar(p, a, b), 'Changed the time signature') })) : null} />
-      <Menu title="Count in" onClose={() => setBars(false)} items={bars ? [0, 1, 2].map((n) => ({ label: n ? `${n} ${n === 1 ? 'bar' : 'bars'}` : 'Off', onPress: () => st.changeSettings({ countInBars: n }) })) : null} />
-    </ScrollView>
-  );
-}
-export const askDelay = async (): Promise<void> => { if (await ask({ title: 'Delay fix', text: 'Your phone will play a few short sounds and listen for them. Unplug earphones, turn the volume up and find a quiet place.', yes: 'Start', no: 'Cancel' })) void studio().measureDelay(); };
-
 const s = StyleSheet.create({
   head: { height: 56, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, tabs: { flexDirection: 'row', padding: 2, borderRadius: 21, backgroundColor: C.glass }, tab: { width: 52, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   voice: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 6, flexDirection: 'row' }, pills: { flexDirection: 'row', padding: 2, borderRadius: 22, backgroundColor: C.glass }, pill: { height: 38, borderRadius: 19, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 6 }, pillText: { fontSize: 14, fontWeight: '600' },
@@ -172,5 +146,4 @@ const s = StyleSheet.create({
   adding: { height: 52, borderTopWidth: 1, borderColor: C.line }, sections: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14 }, section: { height: 34, borderRadius: 17, paddingLeft: 10, paddingRight: 13, flexDirection: 'row', alignItems: 'center', gap: 5 },
   lyricTop: { flexDirection: 'row', alignItems: 'center', gap: 8, marginRight: -12 }, kindTag: { borderRadius: 13, height: 26, paddingLeft: 11, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 4 },
   lyric: { flex: 1, color: C.white, fontSize: 18, lineHeight: 30, padding: 0, textAlignVertical: 'top', includeFontPadding: false }, count: { fontSize: 13, lineHeight: 30, fontWeight: '600', color: C.soft, width: 26, textAlign: 'right' },
-  tempo: { flexDirection: 'row', alignItems: 'center', height: 62, borderRadius: 16, backgroundColor: C.black, marginTop: 10 }, tempoButton: { width: 76, height: 62, alignItems: 'center', justifyContent: 'center' }, bpm: { textAlign: 'center', fontSize: 32, fontWeight: '800' }, tempoRow: { flexDirection: 'row', gap: 8, marginTop: 8 }, tapBeat: { height: 46, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center' },
 });

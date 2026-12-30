@@ -8,9 +8,10 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { NavContext, type Screen } from './nav';
 import { player, usePlayer } from './player';
-import { Bottom, FullPlayer } from './screens/Bottom';
+import { Bottom, FullPlayer, HOME } from './screens/Bottom';
 import { Create, NewTrack, SongPage, Songs } from './screens/Home';
-import { Export, Guide, Licences, PhoneTest, Settings } from './screens/More';
+import { Export, Guide, Licences, PhoneTest } from './screens/More';
+import { Settings } from './screens/Settings';
 import { StudioScreen } from './screens/Studio';
 import { runSelfTest, voiceSong } from './selftest';
 import { clearSession, lastSession, saveSession } from './storage';
@@ -21,6 +22,7 @@ import { Icon } from './ui/icons';
 import { useKeyboard } from './ui/keyboard';
 import { LayerHost } from './ui/layer';
 import { Tap, Txt } from './ui/parts';
+import { Pages } from './ui/swipe';
 import { C } from './ui/theme';
 
 export default function App() {
@@ -62,7 +64,7 @@ export default function App() {
   const inside = stack[stack.length - 1]?.name === 'studio', back = useCallback(() => { if (inside || stack.length < 2) return false; nav.back(); return true; }, [inside, stack.length, nav]);
   useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', back); return () => sub.remove(); }, [back]);
 
-  const top = stack[stack.length - 1], home = !!top && ['create', 'songs', 'song', 'settings'].includes(top.name), listening = home || top?.name === 'guide' || top?.name === 'licences';
+  const top = stack[stack.length - 1], home = !!top && ['create', 'songs', 'song', 'settings'].includes(top.name), place = HOME.findIndex((x) => x === top?.name), listening = home || top?.name === 'guide' || top?.name === 'licences';
   // The engine belongs to the studio while it is open.
   useEffect(() => { if (top && !listening) void player().close(); }, [top, listening]);
   // Android draws the keyboard over the app. What it covers is taken off the bottom, unless Android has already made the window smaller.
@@ -74,8 +76,8 @@ export default function App() {
         <StatusBar barStyle="light-content" />
         <NavContext.Provider value={nav}>
           <View style={{ flex: 1 }}>
-          {!top ? null : top.name === 'create' ? <Create /> : top.name === 'songs' ? <Songs /> : top.name === 'song' ? <SongPage id={top.id} /> : top.name === 'newTrack' ? <NewTrack /> : top.name === 'studio' ? <StudioScreen />
-            : top.name === 'export' ? <Export parts={top.name === 'export' ? top.parts : undefined} /> : top.name === 'settings' ? <Settings /> : top.name === 'phoneTest' ? <PhoneTest /> : top.name === 'guide' ? <Guide kind={top.kind} /> : <Licences />}
+          {!top ? null : place >= 0 ? <Pages at={place} count={HOME.length} onGo={(i) => nav.start({ name: HOME[i] })}>{top.name === 'create' ? <Create /> : top.name === 'songs' ? <Songs /> : <Settings onEdge={() => nav.start({ name: 'create' })} />}</Pages> : top.name === 'song' ? <SongPage id={top.id} /> : top.name === 'newTrack' ? <NewTrack /> : top.name === 'studio' ? <StudioScreen />
+            : top.name === 'export' ? <Export parts={top.name === 'export' ? top.parts : undefined} /> : top.name === 'phoneTest' ? <PhoneTest /> : top.name === 'guide' ? <Guide kind={top.kind} /> : <Licences />}
           {home && !keys && <Bottom on={top.name} />}
           {top && <Notice low={top.name === 'studio' ? 128 : home ? 84 : 24} />}
           </View>

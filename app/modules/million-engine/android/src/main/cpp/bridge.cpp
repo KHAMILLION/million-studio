@@ -163,6 +163,32 @@ FN(jboolean, setEffectParams)(JNIEnv* env, jobject, jint track, jint effect, jst
   }
   return engine().setEffectParams(track, effect, each);
 }
+// One effect on each line: type, 1 or 0, then name=value; name=value;
+FN(jboolean, setEffects)(JNIEnv* env, jobject, jint track, jstring lines) {
+  std::vector<EffectSpec> chain; const std::string all = text(env, lines);
+  for (size_t at = 0; at < all.size();) {
+    const size_t end = std::min(all.find('\n', at), all.size()), type = all.find(' ', at);
+    if (type == std::string::npos || type + 2 > end) return false;
+    EffectSpec e; e.type = all.substr(at, type - at); e.enabled = all[type + 1] == '1';
+    for (size_t k = type + 2; k < end;) {
+      const size_t stop = std::min(all.find(';', k), end), eq = all.find('=', k);
+      if (eq == std::string::npos || eq > stop) break;
+      e.params.emplace_back(all.substr(k, eq - k), std::strtof(all.c_str() + eq + 1, nullptr)); k = stop + 1;
+    }
+    chain.push_back(std::move(e)); at = end + 1;
+  }
+  return engine().setEffects(track, chain);
+}
+FN(void, watchEffect)(JNIEnv*, jobject, jint track, jint effect) { engine().watchEffect(track, effect); }
+// Two hex digits for each value: tones from -90 to 0 dB, sides from -1 to 1.
+FN(jstring, seen)(JNIEnv* env, jobject) {
+  const auto s = engine().seen();
+  std::string bands, sides;
+  const auto put = [](std::string& to, float share) { static const char kHex[] = "0123456789abcdef"; const int v = std::clamp(int(share * 255.0f + 0.5f), 0, 255); to += kHex[v >> 4]; to += kHex[v & 15]; };
+  if (s.fresh) { for (float v : s.bands) put(bands, (v + 90) / 90); for (float v : s.sides) put(sides, (v + 1) / 2); }
+  return Json().add("fresh", s.fresh).add("reduction", double(s.reduction)).add("peak", double(s.peak)).add("bands", bands).add("sides", sides).done(env);
+}
+FN(jdouble, effectCost)(JNIEnv* env, jobject, jstring type) { return effectCost(text(env, type)); }
 FN(jstring, listenStart)(JNIEnv* env, jobject) { return result(env, engine().listenStart()); }
 FN(jstring, listen)(JNIEnv* env, jobject) {
   const Heard h = engine().listen();

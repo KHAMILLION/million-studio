@@ -17,6 +17,7 @@ import { studio } from '../studio';
 import { Cover } from '../ui/Cover';
 import { Icon, type IconName } from '../ui/icons';
 import { anchorAt, AskName, Button, Dots, Heading, Menu, Round, Tap, Txt, u } from '../ui/parts';
+import { Sideways } from '../ui/swipe';
 import { C } from '../ui/theme';
 import { useBelow } from './Bottom';
 import { dayText, lengthText, momentText } from '../ui/time';
@@ -40,7 +41,7 @@ function useNaming() {
 }
 
 export function Create() {
-  const nav = useNav(), below = useBelow(), { songs } = useSongs(), naming = useNaming();
+  const nav = useNav(), open = useOpen(), below = useBelow(), { songs } = useSongs(), naming = useNaming(), [held, setHeld] = useState<S.SongInfo | null>(null);
   const start = (then?: () => unknown) => naming.ask(async () => { nav.go({ name: 'studio' }); await then?.(); });
   const tool = (label: string, icon: IconName, go: () => void) => <Tap label={label} onPress={go} style={s.tool}><View style={s.toolIcon}><Icon name={icon} size={24} /></View><Txt style={s.toolText}>{label}</Txt></Tap>;
   return (
@@ -53,12 +54,11 @@ export function Create() {
             <Tap label="Import file" onPress={() => start(() => studio().importFile())} style={s.half}><Icon name="note" size={23} /><Txt style={u.rowTitle}>Import file</Txt></Tap>
             <Tap label="Record audio" onPress={() => start(() => studio().set({ panel: 'voice' }))} style={s.half}><Icon name="mic" size={23} /><Txt style={u.rowTitle}>Record audio</Txt></Tap>
           </View>
-          <Tap label="Move from BandLab" onPress={() => start(() => studio().importStems())} style={s.move}><Icon name="down" size={19} /><Txt style={u.rowTitle}>Move from BandLab</Txt></Tap>
         </View>
         {songs && songs.length > 0 && <View><View style={s.pad}><Heading>Recent songs</Heading></View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recent}>
-            {songs.slice(0, 8).map((x) => <Tap key={x.id} label={`Open ${x.title}`} onPress={() => nav.go({ name: 'song', id: x.id })} style={s.recentItem}><Cover seed={x.id} uri={x.cover} /><View style={{ maxWidth: 140 }}><Txt style={u.rowTitle} lines={1}>{x.title}</Txt><Txt style={u.note}>{dayText(x.modifiedAt).split(',')[0]}</Txt></View></Tap>)}
-          </ScrollView></View>}
+          <Sideways><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recent}>
+            {songs.slice(0, 8).map((x) => <Tap key={x.id} label={`Open ${x.title}`} onPress={() => nav.go({ name: 'song', id: x.id })} onLongPress={(px, py) => { anchorAt(px, py); setHeld(x); }} style={s.recentItem}><Cover seed={x.id} uri={x.cover} /><View style={{ maxWidth: 140 }}><Txt style={u.rowTitle} lines={1}>{x.title}</Txt><Txt style={u.note}>{dayText(x.modifiedAt).split(',')[0]}</Txt></View></Tap>)}
+          </ScrollView></Sideways></View>}
         <View style={s.pad}><Heading>Tools</Heading>
           <View style={s.tools}>
             {tool('Lyrics', 'pen', () => start(() => studio().set({ tab: 'lyrics' })))}
@@ -75,6 +75,7 @@ export function Create() {
         </View>
       </ScrollView>
       {naming.dialog}
+      <Menu pop title={held?.title} onClose={() => setHeld(null)} items={held && [{ label: 'Play', icon: 'play', disabled: !held.frames, onPress: () => player().toggle(held.id, '') }, { label: 'Open in studio', icon: 'mixer', onPress: () => open.studio(held.id) }, { label: 'Export', icon: 'down', disabled: !held.frames, onPress: () => open.export(held.id) }]} />
     </View>
   );
 }
@@ -237,7 +238,6 @@ const s = StyleSheet.create({
   page: { paddingTop: 16, paddingBottom: 30 }, pad: { paddingHorizontal: 20, marginTop: 24 }, title: { fontSize: 30, fontWeight: '800', letterSpacing: -0.6, paddingHorizontal: 20 },
   start: { margin: 16, padding: 14, gap: 10, borderRadius: 28, backgroundColor: '#0D0F0D' }, big: { height: 92, borderRadius: 20, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center', gap: 6 }, bigText: { color: C.ink, fontSize: 16, fontWeight: '700' },
   half: { flex: 1, height: 88, borderRadius: 20, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', gap: 8 },
-  move: { height: 52, borderRadius: 20, backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   recent: { paddingHorizontal: 20, gap: 22 }, recentItem: { flexDirection: 'row', alignItems: 'center', gap: 12 }, tools: { flexDirection: 'row', marginHorizontal: -8 }, tool: { flex: 1, alignItems: 'center', gap: 8 }, toolIcon: { width: 60, height: 60, borderRadius: 30, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }, toolText: { fontSize: 13, fontWeight: '500' },
   learn: { minHeight: 62, borderRadius: 20, backgroundColor: C.card, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, minHeight: 50 }, switch: { flexDirection: 'row', gap: 26, paddingHorizontal: 20, marginTop: 8 }, switchItem: { height: 42, justifyContent: 'center', borderBottomWidth: 2, borderColor: 'transparent' }, switchOn: { borderColor: C.white },

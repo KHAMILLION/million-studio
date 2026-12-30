@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import type { Asset, AudioClip, Effect, Origin, Part, Project, Take, TakeGroup, Track } from './format.ts';
+import type { Asset, AudioClip, Origin, Part, Project, Take, TakeGroup, Track } from './format.ts';
 import { beatsPerBar, newId, newTrack, SAMPLE_RATE, tempoOf } from './format.ts';
 
 // Editing steps, kept apart from the screen so they can be tested alone.
@@ -12,58 +12,6 @@ import { beatsPerBar, newId, newTrack, SAMPLE_RATE, tempoOf } from './format.ts'
 export const VOCAL_TRACK = 'Vocal';
 const CROSSFADE = 240; // 5 ms on each side where one take hands over to another
 const SAME_PART = SAMPLE_RATE / 4; // takes that overlap by this much belong together
-
-// ---- Effects ----
-
-const chain = (eq: number[], comp: number[], delay: number[] | null, verb: number[] | null): Omit<Effect, 'id'>[] => [
-  { type: 'million.eq', version: 1, enabled: true, params: { lowCutHz: eq[0], lowGainDb: eq[1], midHz: eq[2], midGainDb: eq[3], midQ: eq[4], highGainDb: eq[5] } },
-  { type: 'million.compressor', version: 1, enabled: true, params: { thresholdDb: comp[0], ratio: comp[1], attackMs: comp[2], releaseMs: comp[3], makeupDb: comp[4] } },
-  { type: 'million.delay', version: 1, enabled: !!delay, params: { timeMs: delay?.[0] ?? 320, feedback: delay?.[1] ?? 0.25, mix: delay?.[2] ?? 0.18 } },
-  { type: 'million.reverb', version: 1, enabled: !!verb, params: { decaySec: verb?.[0] ?? 1.6, damping: verb?.[1] ?? 0.4, mix: verb?.[2] ?? 0.22 } },
-];
-export const PRESETS: { name: string; about: string; effects: Omit<Effect, 'id'>[] }[] = [
-  { name: 'Clean lead', about: 'Clear and steady, a little room', effects: chain([90, -1, 3000, 3, 0.9, 2], [-20, 3, 8, 120, 4], null, [1.2, 0.5, 0.1]) },
-  { name: 'Warm', about: 'Fuller low end, softer top', effects: chain([70, 2.5, 2200, 1.5, 0.8, -1.5], [-22, 2.5, 15, 180, 4], null, [1.6, 0.65, 0.12]) },
-  { name: 'Radio', about: 'Thin and pushed forward', effects: chain([380, -14, 1800, 8, 0.7, -9], [-28, 8, 2, 80, 8], null, null) },
-  { name: 'Wide hook', about: 'Echo and room for choruses', effects: chain([110, -2, 3400, 3, 0.9, 3], [-22, 3.5, 6, 110, 5], [240, 0.2, 0.16], [2.2, 0.35, 0.24]) },
-  { name: 'Dark room', about: 'Deep, long reverb', effects: chain([80, 1, 1800, 1, 0.8, -5], [-20, 3, 12, 160, 4], null, [3.4, 0.75, 0.34]) },
-  { name: 'Ad-lib echo', about: 'Repeats that fade away', effects: chain([160, -4, 2800, 3, 1, 1], [-24, 4, 5, 100, 5], [375, 0.45, 0.34], [1.8, 0.45, 0.16]) },
-];
-
-/** A starting chain with ordinary, gentle settings, all switched off. */
-export const vocalEffects = (): Effect[] => PRESETS[0].effects.map((e) => ({ ...e, params: { ...e.params, ...(e.type === 'million.reverb' ? { decaySec: 1.6, damping: 0.4, mix: 0.22 } : {}) }, enabled: false, id: newId('fx') }));
-/** An effect turned back towards doing nothing. 1 is the preset as it was made, 0 the voice as it was sung. */
-function less(e: Omit<Effect, 'id'>, x: number): Record<string, number> {
-  if (x === 1) return { ...e.params };
-  const v = e.params;
-  if (e.type === 'million.eq') return { ...v, lowCutHz: 20 * Math.pow(v.lowCutHz / 20, x), lowGainDb: v.lowGainDb * x, midGainDb: v.midGainDb * x, highGainDb: v.highGainDb * x };
-  if (e.type === 'million.compressor') return { ...v, thresholdDb: v.thresholdDb * x, ratio: 1 + (v.ratio - 1) * x, makeupDb: v.makeupDb * x };
-  return { ...v, mix: v.mix * x };
-}
-const withPreset = (t: Track, index: number, amount: number): Track => ({
-  ...t, effectsOff: undefined, preset: { id: PRESETS[index].name, amount },
-  // The same effects keep their names, so a playing song only has to turn them.
-  effects: PRESETS[index].effects.map((e, i) => ({ ...e, params: less(e, amount), id: t.effects[i]?.type === e.type ? t.effects[i].id : newId('fx') })),
-});
-export const applyPreset = (p: Project, trackId: string, index: number | null): Project =>
-  mapTrack(p, trackId, (t) => (index === null ? { ...t, preset: undefined, effectsOff: undefined, effects: t.effects.map((e) => ({ ...e, enabled: false })) } : withPreset(t, index, 1)));
-/** How much of the preset, 0 to 1. */
-export const setAmount = (p: Project, trackId: string, amount: number): Project => mapTrack(p, trackId, (t) => { const i = presetOf(t); return i < 0 ? t : withPreset(t, i, amount); });
-export const amountOf = (t: Track): number => t.preset?.amount ?? 1;
-export const changeEffect = (p: Project, trackId: string, index: number, change: Partial<Pick<Effect, 'enabled' | 'params'>>): Project =>
-  mapTrack(p, trackId, (t) => ({ ...t, preset: undefined, effectsOff: undefined, effects: t.effects.map((e, i) => (i === index ? { ...e, ...change } : e)) }));
-/** Are effects heard on this track? */
-export const fxOn = (t: Track): boolean => !t.effectsOff && t.effects.some((e) => e.enabled);
-/** One switch for all effects. Switched on where none was chosen yet, it starts with the first preset. */
-export const switchEffects = (p: Project, trackId: string, on: boolean): Project => {
-  const t = p.tracks.find((x) => x.id === trackId);
-  return !t ? p : on && !t.effects.some((e) => e.enabled) ? applyPreset(p, trackId, 0) : mapTrack(p, trackId, (x) => ({ ...x, effectsOff: on ? undefined : true }));
-};
-/** The preset a track uses, or -1 when it was changed by hand or uses none. */
-export const presetOf = (t: Track): number => (t.preset ? PRESETS.findIndex((x) => x.name === t.preset!.id) : PRESETS.findIndex((x) => x.effects.length === t.effects.length && x.effects.every((e, i) => {
-  const o = t.effects[i];
-  return o.type === e.type && o.enabled === e.enabled && Object.keys(e.params).every((k) => o.params[k] === e.params[k]);
-})));
 
 // ---- Tracks ----
 
@@ -76,7 +24,7 @@ export function voiceTrack(p: Project): Track {
   const names = new Set(p.tracks.map((t) => t.name));
   let name = VOCAL_TRACK;
   for (let n = 2; names.has(name); n++) name = `${VOCAL_TRACK} ${n}`;
-  return { ...newTrack(name, 'audio', 'voice'), effects: vocalEffects() };
+  return newTrack(name, 'audio', 'voice');
 }
 export function moveTrack(p: Project, from: number, to: number): Project {
   const tracks = [...p.tracks], [t] = tracks.splice(from, 1);
@@ -388,10 +336,6 @@ export const snapFrame = (p: Project, frame: number, stepsPerBeat = 1): number =
 /** How many lines the ruler and the snap have for each beat, so that they are never too close to use. */
 export const gridSteps = (p: Project, scale: number): number => { const w = framesPerBeat(p) * scale; return w > 160 ? 4 : w > 90 ? 2 : 1; };
 
-export function setVocalEffect(p: Project, index: number, enabled: boolean): Project {
-  const at = vocalIndex(p);
-  return at < 0 ? p : changeEffect(p, p.tracks[at].id, index, { enabled });
-}
 export const vocalIndex = (p: Project) => p.tracks.findIndex((t) => t.role === 'voice' && t.type === 'audio');
 
 export function songLength(p: Project): number {
@@ -401,35 +345,4 @@ export function songLength(p: Project): number {
 /** The song with only some of its tracks heard, for stems and acapellas. */
 export function onlyTracks(p: Project, keep: (t: Track) => boolean): Project {
   return { ...p, tracks: p.tracks.map((t) => ({ ...t, mute: t.mute || !keep(t), solo: false })) };
-}
-
-// ---- Moving a song over from another app ----
-
-const BEAT_WORDS = /beat|instrumental|\binst\b|drum|kick|snare|hat|808|bass|perc|guitar|piano|keys|synth|pad|strings|melody|loop|sample|music/i, VOICE_WORDS = /vocal|voice|vox|lead|hook|verse|chorus|ad.?lib|harmon|backing|\bbv|double|sing|rap|mic/i;
-/** What a file name says about the sound in it, if anything. */
-export const roleInName = (name: string): Track['role'] | null => (VOICE_WORDS.test(name) ? 'voice' : BEAT_WORDS.test(name) ? 'beat' : null);
-/**
- * Track names out of file names. What stands in front of all of them is the
- * song and not the track, and long numbers and endings mean nothing to a singer.
- */
-export function stemNames(files: string[]): string[] {
-  const bare = files.map((f) => f.replace(/\.[^.]+$/, '').replace(/_+/g, ' ').replace(/\s*\(\d+\)$/, '').replace(/[\s.-]*\d{9,}$/, '').trim());
-  let same = bare.length > 1 ? bare[0].length : 0;
-  for (const b of bare) { let i = 0; while (i < same && i < b.length && b[i].toLowerCase() === bare[0][i].toLowerCase()) i++; same = i; }
-  // Only whole words are left out in front, and a number belongs to the word before it.
-  while (same > 0 && !/[\s-]/.test(bare[0][same - 1])) same--;
-  if (bare.some((b) => /^\d*$/.test(b.slice(same).replace(/^[\s-]+/, '')))) same = Math.max(0, bare[0].slice(0, same).trimEnd().search(/[^\s-]+[\s-]*$/));
-  const used = new Map<string, number>();
-  return bare.map((b, i) => {
-    const name = b.slice(same).replace(/^[\s-]+|[\s-]+$/g, '').slice(0, 40) || b || `Track ${i + 1}`, n = (used.get(name.toLowerCase()) ?? 0) + 1;
-    used.set(name.toLowerCase(), n);
-    return n > 1 ? `${name} ${n}` : name;
-  });
-}
-/** Tracks that belong together: all of them begin at the start of the song and none is moved. */
-export function addStems(p: Project, stems: { asset: Asset; name: string; role: Track['role'] }[]): Project {
-  return stems.reduce((q, x) => {
-    const next = addImport(q, x.asset, x.role), t = next.tracks[next.tracks.length - 1];
-    return { ...next, tracks: next.tracks.map((k) => (k === t ? { ...k, name: x.name, effects: x.role === 'voice' ? vocalEffects() : k.effects } : k)) };
-  }, p);
 }

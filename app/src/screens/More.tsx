@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, ScrollView, Share, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
 import { onlyTracks, songLength } from '../edit';
-import { engine, LEVELS, suggestedLevel, type Level, type Loudness } from '../engine';
+import { engine, type Loudness } from '../engine';
 import { toEngineSong, type Project } from '../format';
 import { NOTICES } from '../generated/notices';
 import { PROMPTS, SECTIONS, SONG_SHAPES } from '../guide';
@@ -17,12 +17,9 @@ import { unfinished } from '../master';
 import { findNotes, assetUri, coverUri, deleteFile, exportFile, type ExportType } from '../storage';
 import { studio, useStudio } from '../studio';
 import { Icon } from '../ui/icons';
-import { Button, Card, Heading, Line, Radio, Round, Row, Tap, Txt, u } from '../ui/parts';
+import { Button, Card, Heading, Line, Round, Tap, Txt, u } from '../ui/parts';
 import { C } from '../ui/theme';
 import { Working } from '../ui/Working';
-import { useBelow } from './Bottom';
-import { useMicMenu } from './Panels';
-import { askDelay } from './Studio';
 
 // Export, the app's own settings, the phone test, the guide and the licences.
 
@@ -90,7 +87,7 @@ export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
   });
   const place = () => st.run('Saving', async () => { let where = ''; for (const f of made) where = await engine.saveToMusic(f.uri, f.name); setPlaced(where.includes('Music/Million Studio') ? 'Saved in your Music folder, under Million Studio.' : `Saved in ${where}`); });
   const verdict = !check ? '' : check.lufs <= -60 ? 'Silent' : check.peakDb > -1 ? 'Too loud' : check.lufs < -17 ? 'Quiet' : 'Ready';
-  const advice = !check ? 'Measures how loud streaming services will hear your song.' : verdict === 'Silent' ? 'Nothing can be heard in this mix.' : verdict === 'Too loud' ? `The peaks may distort online. Mastering, under Tools, keeps them safe.` : verdict === 'Quiet' ? 'Quieter than most songs. Mastering, under Tools, brings it up.' : 'Loudness and peaks are fine for streaming.';
+  const advice = !check ? 'Measures how loud streaming services will hear your song.' : verdict === 'Silent' ? 'Nothing can be heard in this mix.' : verdict === 'Too loud' ? `The peaks may distort online. Mastering, under Advanced, keeps them safe.` : verdict === 'Quiet' ? 'Quieter than most songs. Mastering, under Advanced, brings it up.' : 'Loudness and peaks are fine for streaming.';
   return (
     <View style={u.grow}>
       <Top title="Export" />
@@ -115,25 +112,6 @@ export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
 }
 
 // ---- Settings of this phone ----
-
-export function Settings() {
-  const nav = useNav(), v = useStudio(), st = studio(), level = st.level(), d = st.phone, mic = useMicMenu(), below = useBelow();
-  return (
-    <View style={u.grow}>
-      <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: below }}>
-        <Txt style={s.title}>Settings</Txt>
-        <View style={s.in}><Heading>Audio performance</Heading></View>
-        <Card>{(Object.keys(LEVELS) as Level[]).map((l, i) => <View key={l}>{i > 0 && <Line />}<Radio title={{ basic: 'High stability', standard: 'Balanced', fast: 'Low latency' }[l]} note={`${LEVELS[l].about}${l === suggestedLevel(d) ? '. Recommended' : ''}`} on={l === level} onPress={() => st.changeSettings({ level: l })} /></View>)}</Card>
-        <Txt style={s.hint}>If playback crackles, choose High stability. Low latency reacts faster, but a slower phone may drop sound.</Txt>
-        <View style={[s.in, s.gap]}><Heading>Recording</Heading></View>
-        <Card><Row title="Microphone" note={mic.missing ? 'Not plugged in. Another one is used' : undefined} value={mic.name} onPress={mic.show} /><Line /><Row title="Delay fix" note={v.settings.speakerDelayMs === undefined ? 'Lines your voice up with the beat' : 'Measured. Tap to measure again'} value={v.settings.speakerDelayMs === undefined ? undefined : `${v.settings.speakerDelayMs.toFixed(0)} ms`} onPress={askDelay} /></Card>
-        <View style={[s.in, s.gap]}><Heading>About</Heading></View>
-        <Card><Row title="Test the engine" note="Shows whether everything works on this phone" onPress={() => nav.go({ name: 'phoneTest' })} /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /><Line /><Row title="Million Studio" note="Test version 0.8.0. Works without internet, adverts or an account." /></Card>
-      </ScrollView>
-      {mic.menu}
-    </View>
-  );
-}
 
 export function PhoneTest() {
   const st = studio(), v = useStudio(), [report, setReport] = useState<Report | null>(null), [step, setStep] = useState('');

@@ -5,7 +5,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, PanResponder, ScrollView, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { fxOn, moveTrack, setTrack } from '../edit';
+import { moveTrack, setTrack } from '../edit';
+import { fxOn } from '../effects';
 import { engine } from '../engine';
 import type { Track } from '../format';
 import { useNav } from '../nav';

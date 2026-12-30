@@ -4,9 +4,10 @@
 
 import { Asset as BundledFile } from 'expo-asset';
 
-import { addImport, addTake, regions, setVocalEffect, treatRegion, UNTREATED, songLength, vocalIndex } from './edit';
+import { addImport, addTake, regions, treatRegion, UNTREATED, songLength, vocalIndex } from './edit';
+import { addEffect, applyPreset, PRESETS, UNITS } from './effects';
 import { engine, LEVELS, suggestedLevel, type Level, type Status } from './engine';
-import { createProject, toEngineSong, type Project } from './format';
+import { createProject, engineEffects, toEngineSong, type Project } from './format';
 import { player } from './player';
 import { masterChain, setFinish } from './master';
 import { changeTune, NOTES, notesOf, readNotes, setKey, sungUri, tuneText } from './tune';
@@ -160,16 +161,29 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     return { pass: !!back && back.frames > 48000 && warnings.length === 1 && second.length === 0, detail: back ? `${(back.frames / 48000).toFixed(1)} seconds put back into the project` : 'The take was not found again' };
   });
 
-  await check('Play with all four effects on the vocal', async () => {
+  await check('Play with a preset on each of eight voices', async () => {
     const at = vocalIndex(project);
     if (at < 0) throw new Error('There is no recording to test with');
-    let wet = project;
-    for (let i = 0; i < 4; i++) wet = setVocalEffect(wet, i, true);
-    // Eight tracks, each with the full chain: heavier than a real song.
-    const vocal = wet.tracks[at];
-    await load({ ...wet, tracks: Array.from({ length: 8 }, (_, i) => ({ ...vocal, id: `t${i}` })) });
+    // Eight tracks, each with a full chain: heavier than a real song.
+    const vocal = applyPreset(project, project.tracks[at].id, PRESETS[0]).tracks[at];
+    await load({ ...project, tracks: Array.from({ length: 8 }, (_, i) => ({ ...vocal, id: `t${i}` })) });
     const s = await playFor(Math.min(options.seconds, 60));
-    return { pass: s.missedFrames === 0 && s.load95 < 0.7, detail: `32 effects running: ${describe(s)} (limit 70%)` };
+    return { pass: s.missedFrames === 0 && s.load95 < 0.7, detail: `${8 * vocal.effects.length} effects running: ${describe(s)} (limit 70%)` };
+  });
+
+  await check('Every Milli effect, and another preset without a gap', async () => {
+    const id = project.tracks[0].id; let full = project;
+    for (const x of UNITS) full = addEffect(full, id, x)!.project;
+    await load(full);
+    await engine.play(0); await wait(900);
+    const comp = UNITS.findIndex((x) => x.id === 'comp');
+    engine.watchEffect(0, comp); await wait(300);
+    const seen = engine.seen(), ok: boolean[] = [];
+    for (const x of PRESETS) { ok.push(await engine.setEffects(0, engineEffects(applyPreset(project, id, x).tracks[0]))); await wait(120); }
+    await wait(300);
+    const s = engine.status(), cost = await Promise.all(UNITS.map(async (x) => [x.name, await engine.effectCost(x.type)] as const)), top = [...cost].sort((a, b) => b[1] - a[1])[0];
+    engine.watchEffect(-2, -1); await engine.stop();
+    return { pass: ok.every(Boolean) && s.missedFrames === 0 && s.state === 'playing' && seen.peak > 0.001 && cost.every(([, x]) => x > 0 && x < 0.5), detail: `${UNITS.length} effects on one track, then ${PRESETS.length} presets one after the other, ${s.missedFrames} missed frames. The heaviest is ${top[0]} with ${(top[1] * 100).toFixed(1)}% of one core` };
   });
 
   await check('Follow a finger while playing, and measure the level', async () => {
@@ -306,7 +320,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   deleteProject(project.id);
   return {
-    app: '0.8.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: '0.9.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }

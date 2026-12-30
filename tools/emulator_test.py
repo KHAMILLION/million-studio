@@ -12,7 +12,7 @@ PACKAGE = "studio.million.poc"
 MUST_PASS = {"Import an MP3 beat", "Import an M4A beat", "Take the sound out of a video", "Record while playing",
              "Save, close and reopen the project", "Rescue a take after a crash", "Export the song as WAV",
              "Export the song as M4A and read it back", "Export the song as MP3 and read it back", "Count in, then record on the beat", "Find the tempo of a beat",
-             "Change a clip: pitch, speed, reverse and noise", "Master the song, and hear a turned knob while it plays",
+             "Change a clip: pitch, speed, reverse and noise", "Master the song, and hear a turned knob while it plays", "Every Milli effect, and another preset without a gap",
              "Make a cover and put it inside an MP3",
              "Follow a finger while playing, and measure the level",
              "Tune a voice: find the notes, follow the key, sing in harmony"}
@@ -132,7 +132,10 @@ def screenshots():
         if done: shot(name)
         return done
     step("3-clip-menu", "More for this clip"); step("3-clip-gain", "Gain"); step("3-tracks", "Done")
-    step("4-effects", "Effects"); step("4-effects-warm", "Warm"); step("4-effects-advanced", "Advanced effects"); tap("Back to effects"); tap("No effects"); step("4-tracks", "Close panel")
+    step("4-effects", "Effects"); step("4-effects-on", "Clean lead"); step("4-effects-hook", "Hook"); tap("Wide hook"); step("4-chain", "Edit effects", 3); tap("Play", 3); shot("4-chain-playing"); tap("Stop")
+    def across(y, x0, x1, hold=0): adb("shell", "input", "swipe", str(x0), str(y), str(x1), str(y), "250"); time.sleep(2)
+    across(640, 620, 120); shot("4-chain-next"); step("4-chain-comp", "Show Milli Comp"); tap("Add effect"); shot("4-add"); step("4-chain-heat", "Milli Heat", 3); step("4-chain-help", "What the controls do")
+    adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Remove Milli Heat"); step("4-front", "Back to effects"); tap("Wide hook"); shot("4-off-again"); step("4-tracks", "Close panel")
     step("5-pitch", "Pitch"); step("5-pitch-on", "Pitch correction", 4); step("5-pitch-hard", "Hard Tune", 3); tap("Minor"); step("5-pitch-key-set", "Key of D")
     step("5-pitch-advanced", "Advanced tuning"); step("5-pitch-notes", "Edit notes"); tap("Back to advanced tuning"); tap("Back to pitch correction"); tap("Close panel")
     step("5-mixer", "Mixer"); step("5-mixer-playing", "Play"); tap("Play")
@@ -142,8 +145,12 @@ def screenshots():
     adb("shell", "input", "text", "Carry%sme"); time.sleep(1); shot("6-lyrics-typed")
     step("6-lyrics-label", "Verse 1. Change the label"); tap("Hook", last=True)
     adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
-    step("7-tools", "Tools"); step("7-master", "Mastering"); tap("Mastering", 6, True); shot("7-master-on"); step("7-master-warm", "Warm"); tap("Back to tools"); step("7-tuner", "Tuner", 3); tap("Back to tools"); shot("7-tools-after")
-    step("7-settings", "Settings"); step("8-export", "Export")
+    # A finger that slides along the menu opens the place where it lets go.
+    a, b = bounds("Lyrics"), bounds("Advanced"); adb("shell", "input", "swipe", str((a[0] + a[2]) // 2), str((a[1] + a[3]) // 2), str((b[0] + b[2]) // 2), str((a[1] + a[3]) // 2), "500"); time.sleep(2); shot("7-advanced")
+    note("Sliding along the menu opens Advanced", bounds("Advanced Studio") != (0, 300, 1080, 1500))
+    step("7-plugins", "Plugins and Instruments"); tap("Back to advanced"); step("7-sounds", "Sounds and Presets"); tap("Back to advanced"); step("7-tools", "Production Tools")
+    step("7-master", "Mastering"); tap("Mastering", 6, True); shot("7-master-on"); step("7-master-warm", "Warm"); tap("Back to advanced"); tap("Production Tools"); step("7-tuner", "Tuner", 3); tap("Back to advanced")
+    step("7-settings", "Settings"); across(900, 640, 120); shot("7-settings-recording"); note("Swiping a page opens the next one", bounds("Delay fix") != (0, 300, 1080, 1500)); step("7-settings-engine", "Engine", 4); step("8-export", "Export")
     if tap("MP3, 320 kbps") and tap("Export", 0.4, last=True): shot("8-exporting")
     time.sleep(4)
     step("9-back", "Back"); step("10-song", "Leave the studio", 0.5); time.sleep(2)

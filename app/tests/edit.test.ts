@@ -77,12 +77,6 @@ test('snap goes to the nearest beat and stays exact over a long song', () => {
   const p = E.setTempo(createProject('x'), 93); const beat = E.framesPerBeat(p);
   assert.equal(E.snapFrame(p, beat * 700.4), Math.round(beat * 700)); assert.equal(E.snapFrame(p, beat * 2.3, 4), Math.round(beat * 2.25)); assert.equal(E.snapFrame(p, -5), 0);
 });
-test('presets are recognised until something is changed by hand', () => {
-  let p = song(); const id = vocal(p).id; assert.equal(E.presetOf(vocal(p)), -1);
-  p = E.applyPreset(p, id, 3); assert.equal(E.presetOf(vocal(p)), 3);
-  p = E.changeEffect(p, id, 0, { params: { ...vocal(p).effects[0].params, midGainDb: 6 } }); assert.equal(E.presetOf(vocal(p)), -1);
-  assert.ok(E.applyPreset(p, id, null).tracks[1].effects.every((e) => !e.enabled));
-});
 test('instrumental, acapella and stems hold the right tracks', () => {
   const p = E.setTrack(song(), song().tracks[0].id, {}), parts = (q: Project) => toEngineSong(q, (a) => a.file).song.tracks.map((t) => !t.mute);
   assert.deepEqual(parts(E.onlyTracks(p, (t) => t.role !== 'voice')), [true, false]); assert.deepEqual(parts(E.onlyTracks(p, (t) => t.role === 'voice')), [false, true]);
@@ -190,33 +184,4 @@ test('a copied clip can be pasted again and again, on any track, and never lands
   assert.deepEqual(E.regions(c.project, c.project.tracks.find((t) => t.id === other.id)!).map((r) => [r.id, r.start, r.end]), [[c.id, s(33.3), s(43.3)]]);
   const ids = c.project.tracks.flatMap((t) => [...t.takeGroups.map((g) => g.id), ...t.clips.map((x) => x.id)]); assert.equal(new Set(ids).size, ids.length); parseProject(serialiseProject(c.project));
   assert.equal(E.pasteRegion(createProject('Other song'), copied, id, 0), null);
-});
-test('the switch of all effects keeps the choice, and starts with the first preset where there was none', () => {
-  let p = song(); const id = vocal(p).id; assert.equal(E.fxOn(vocal(p)), false);
-  p = E.switchEffects(p, id, true); assert.equal(E.presetOf(vocal(p)), 0); assert.ok(E.fxOn(vocal(p)));
-  p = E.applyPreset(p, id, 3); p = E.switchEffects(p, id, false); assert.equal(E.fxOn(vocal(p)), false); assert.equal(E.presetOf(vocal(p)), 3);
-  const at = E.vocalIndex(p), heardFx = (x: Project) => toEngineSong(x, () => '').song.tracks[at].effects.some((e) => e.enabled); assert.equal(heardFx(p), false);
-  p = parseProject(serialiseProject(p)).project; assert.equal(vocal(p).effectsOff, true);
-  assert.ok(heardFx(E.switchEffects(p, id, true))); assert.ok(E.fxOn(vocal(E.applyPreset(p, id, 1))));
-});
-
-test('blend: all of a preset is the preset, none of it is the voice as it was, and a change by hand ends it', () => {
-  let p = song(); const id = vocal(p).id;
-  for (let i = 0; i < E.PRESETS.length; i++) {
-    p = E.applyPreset(p, id, i); assert.equal(E.presetOf(vocal(p)), i); assert.equal(E.amountOf(vocal(p)), 1); assert.deepEqual(vocal(p).effects.map((e) => e.params), E.PRESETS[i].effects.map((e) => e.params)); const ids = vocal(p).effects.map((e) => e.id);
-    p = E.setAmount(p, id, 0); const [eq, comp, delay, verb] = vocal(p).effects.map((e) => e.params); assert.deepEqual([eq.lowCutHz, eq.lowGainDb, eq.midGainDb, eq.highGainDb, comp.ratio, comp.makeupDb, delay.mix, verb.mix].map((x) => Math.abs(x)), [20, 0, 0, 0, 1, 0, 0, 0]);
-    p = E.setAmount(p, id, 0.5); assert.equal(E.presetOf(vocal(p)), i); assert.deepEqual(vocal(p).effects.map((e) => e.id), ids); parseProject(serialiseProject(p)); p = E.setAmount(p, id, 1); assert.deepEqual(vocal(p).effects.map((e) => e.params), E.PRESETS[i].effects.map((e) => e.params));
-  }
-  p = E.changeEffect(E.setAmount(p, id, 0.4), id, 0, { enabled: false }); assert.equal(E.presetOf(vocal(p)), -1); assert.equal(vocal(E.setAmount(p, id, 1)), vocal(p)); assert.equal(E.presetOf(vocal(E.applyPreset(p, id, null))), -1);
-});
-test('file names become track names, without the song in front and numbers behind', () => {
-  assert.deepEqual(E.stemNames(['KHAMILLION - Without You - Lead Vocal.wav', 'KHAMILLION - Without You - Ad libs.wav', 'KHAMILLION - Without You - Beat.wav']), ['Lead Vocal', 'Ad libs', 'Beat']);
-  assert.deepEqual(E.stemNames(['Voice_Audio.m4a', 'Voice_Audio (1).m4a', 'Drums-1798456581107.m4a']), ['Voice Audio', 'Voice Audio 2', 'Drums']);
-  assert.deepEqual(E.stemNames(['Without You Voice 1.wav', 'Without You Voice 2.wav']), ['Voice 1', 'Voice 2']); assert.deepEqual(E.stemNames(['beat.mp3']), ['beat']); assert.deepEqual(E.stemNames(['01.wav', '02.wav']), ['01', '02']); assert.deepEqual(E.stemNames(['Song.wav', 'Song.wav']), ['Song', 'Song 2']);
-  assert.equal(E.roleInName('Lead Vocal'), 'voice'); assert.equal(E.roleInName('808 bass'), 'beat'); assert.equal(E.roleInName('Track 4'), null); assert.equal(E.roleInName('Beat hook'), 'voice');
-});
-test('tracks from another app all begin together, and the ones already there stay', () => {
-  const p = song(), of = (id: string, role: 'voice' | 'beat') => ({ asset: sound(id, 60), name: id, role }), q = E.addStems(p, [of('Beat 2', 'beat'), of('Lead', 'voice'), of('Double', 'voice')]);
-  assert.equal(q.tracks.length, p.tracks.length + 3); assert.deepEqual(q.tracks.slice(0, p.tracks.length), p.tracks); const fresh = q.tracks.slice(p.tracks.length); assert.deepEqual(fresh.map((t) => t.name), ['Beat 2', 'Lead', 'Double']);
-  assert.ok(fresh.every((t) => t.clips.length === 1 && (t.clips[0] as { startFrame: number }).startFrame === 0)); assert.ok(fresh[1].effects.length && fresh[1].effects.every((e) => !e.enabled)); assert.equal(fresh[0].effects.length, 0); parseProject(serialiseProject(q));
 });

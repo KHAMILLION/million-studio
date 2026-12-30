@@ -17,6 +17,8 @@ export interface Alignment extends Reply { match: number; lagFrames: number; fra
 export interface Exported extends Reply { frames: number; clippedSamples: number; peak: number }
 export interface DelayResult extends Reply { ms: number; spreadMs: number; found: number }
 export interface TempoFound extends Reply { bpm: number; clarity: number; firstSound: number }
+/** `reduction`: how far it turned down, in dB. Two hex digits for each value: 48 tones from -90 to 0 dB, and 96 pairs of left and right. */
+export interface Seen { fresh: boolean; reduction: number; peak: number; bands: string; sides: string }
 export type InputKind = 'phone' | 'earphones' | 'usb';
 export interface Input { id: number; kind: InputKind; name: string }
 export interface Loudness extends Reply { lufs: number; peakDb: number }
@@ -30,7 +32,7 @@ export interface Status {
 }
 export interface DeviceInfo {
   maker: string; model: string; android: string; api: number; cores: number;
-  memoryMb: number; lowMemoryDevice: boolean; freeStorageMb: number;
+  memoryMb: number; freeMemoryMb: number; lowMemoryDevice: boolean; freeStorageMb: number;
   lowLatencyFeature: boolean; nativeBurst: string; nativeRate: string;
   headphones: 'none' | 'wired' | 'bluetooth';
 }
@@ -69,6 +71,13 @@ export const engine = {
   setEffectEnabled: (track: number, effect: number, on: boolean): boolean => native.setEffectEnabled(track, effect, on),
   /** A turned knob, heard at once while playing. Track -1 is the whole song. */
   setEffectParams: (track: number, effect: number, params: Record<string, number>): boolean => native.setEffectParams(track, effect, Object.entries(params).map(([k, v]) => `${k}=${v.toFixed(5)};`).join('')),
+  /** Another chain of effects for a track, heard without a gap while playing. */
+  setEffects: (track: number, chain: { type: string; enabled: boolean; params: Record<string, number> }[]): Promise<boolean> => native.setEffects(track, chain.map((e) => `${e.type} ${e.enabled ? 1 : 0}${Object.entries(e.params).map(([k, v]) => `${k}=${v.toFixed(5)};`).join('')}\n`).join('')),
+  /** Looks at one effect while it plays. Track -2 is nothing. */
+  watchEffect: (track: number, effect: number): void => native.watchEffect(track, effect),
+  seen: (): Seen => JSON.parse(native.seen()),
+  /** How much of one processor core an effect needs on this phone, 0 to 1. */
+  effectCost: (type: string): Promise<number> => native.effectCost(type),
   /** The tuner: opens the microphone until stop() or play(). */
   listenStart: () => read<Reply>(native.listenStart()),
   /** The note right now, 0 is none. */

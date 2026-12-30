@@ -45,6 +45,8 @@ class MillionEngineModule : Module() {
     Function("setEffectEnabled") { track: Int, effect: Int, on: Boolean -> Native.setEffectEnabled(track, effect, on) }
     Function("setEffectParams") { track: Int, effect: Int, params: String -> Native.setEffectParams(track, effect, params) }
     Function("listen") { Native.listen() }
+    Function("watchEffect") { track: Int, effect: Int -> Native.watchEffect(track, effect) }
+    Function("seen") { Native.seen() }
     Function("setTrackGain") { track: Int, gain: Float -> Native.setTrackGain(track, gain) }
     Function("setTrackPan") { track: Int, pan: Float -> Native.setTrackPan(track, pan) }
     Function("setTrackSolo") { track: Int, on: Boolean -> Native.setTrackSolo(track, on) }
@@ -88,6 +90,12 @@ class MillionEngineModule : Module() {
     }
     AsyncFunction("measureDelay") Coroutine { ->
       withContext(Dispatchers.IO) { begin(); Native.measureDelay().also { end() } }
+    }
+    AsyncFunction("setEffects") Coroutine { track: Int, lines: String ->
+      withContext(Dispatchers.IO) { Native.setEffects(track, lines) }
+    }
+    AsyncFunction("effectCost") Coroutine { type: String ->
+      withContext(Dispatchers.Default) { Native.effectCost(type) }
     }
     AsyncFunction("listenStart") Coroutine { ->
       withContext(Dispatchers.IO) { begin(); Native.listenStart() }
@@ -285,6 +293,7 @@ class MillionEngineModule : Module() {
       .put("android", Build.VERSION.RELEASE).put("api", Build.VERSION.SDK_INT)
       .put("cores", Runtime.getRuntime().availableProcessors())
       .put("memoryMb", memory.totalMem / (1024 * 1024))
+      .put("freeMemoryMb", memory.availMem / (1024 * 1024))
       .put("lowMemoryDevice", manager.isLowRamDevice)
       .put("freeStorageMb", File(context.filesDir.path).usableSpace / (1024 * 1024))
       .put("lowLatencyFeature", context.packageManager.hasSystemFeature("android.hardware.audio.low_latency"))

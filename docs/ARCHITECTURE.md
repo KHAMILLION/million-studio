@@ -59,6 +59,12 @@ An equaliser, a compressor and a limiter can lie on the whole song, before its v
 
 A turned knob, on a track or on the whole song, goes to the audio thread as plain numbers and gets there in small steps, so it can be heard at once and never clicks.
 
+Every track has room for two chains of effects. Another preset is built beside the one that plays, and the sound moves over within 20 milliseconds, so trying presets never stops the song. The picture of an open unit is fed by the engine as well: it watches that one effect and reports how far it turned the sound down, how loud each range is and what left and right do. Nothing is measured while no unit is open, and React Native only draws it.
+
+### Pictures
+
+The units and preset covers are our own designs. `art/` holds the Blender scripts that make them, and what they make is in `app/assets/units`. The knobs, needles and lamps are separate layers, so the app can move them.
+
 ### One mixer
 
 Playback and export both use `Session`. A test proves they produce the same samples, so an exported song is the song that was heard.

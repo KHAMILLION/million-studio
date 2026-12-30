@@ -51,12 +51,12 @@ MixControls::MixControls(const SongSpec& song) : masterGain(song.masterGain), cl
   for (auto& t : song.tracks) {
     auto c = std::make_unique<TrackControls>();
     c->gain = t.gain; c->pan = t.pan; c->mute = t.mute; c->solo = t.solo;
-    c->take(t.effects);
+    c->chains[0].take(t.effects);
     tracks.push_back(std::move(c));
   }
-  master.take(song.master);
+  master.chains[0].take(song.master);
 }
-void TrackControls::take(const std::vector<EffectSpec>& effects) {
+void ChainControls::take(const std::vector<EffectSpec>& effects) {
   for (size_t i = 0; i < effects.size() && i < size_t(kMaxEffects); ++i) {
     const auto info = effectParams(effects[i].type);
     for (size_t k = 0; k < info.size() && k < kMaxParams; ++k) {
@@ -64,7 +64,7 @@ void TrackControls::take(const std::vector<EffectSpec>& effects) {
       for (auto& [name, value] : effects[i].params) if (name == info[k].name && std::isfinite(value)) v = std::clamp(value, info[k].min, info[k].max);
       param[i][k] = v;
     }
-    effectOn[i] = effects[i].enabled;
+    on[i] = effects[i].enabled;
   }
 }
 
@@ -97,14 +97,16 @@ bool Recorder::finish() {
 Session::Session(const SongSpec& song, std::shared_ptr<MixControls> controls, int64_t startFrame, int prefetch)
     : song_(song), controls_(std::move(controls)), start_(startFrame), end_(song.endFrame()),
       diskMix_(kMaxBlock * 2), diskMono_(kMaxBlock * 2),
-      scratch_(kMaxBlock * 2), dry_(kMaxBlock * 2), measured_(kMaxBlock * 2), position_(startFrame) {
+      scratch_(kMaxBlock * 2), dry_(kMaxBlock * 2), old_(kMaxBlock * 2), measured_(kMaxBlock * 2), position_(startFrame) {
   float tail = 0;
   for (auto& spec : song_.tracks) {
     auto t = std::make_unique<Track>(size_t(std::max(prefetch, kMaxBlock * 2)) * 2);
-    t->effects = slots(spec.effects, tail);
+    t->effects = std::make_unique<Chain>();
+    t->effects->slots = slots(spec.effects, tail);
+    if (tracks_.size() < controls_->tracks.size()) t->effects->bank = controls_->tracks[tracks_.size()]->chain.load();
     tracks_.push_back(std::move(t));
   }
-  whole_ = slots(song_.master, tail);
+  whole_.slots = slots(song_.master, tail);
   end_ += int64_t(tail * kRate);  // let echoes and reverb finish
 }
 std::vector<Session::Slot> Session::slots(const std::vector<EffectSpec>& effects, float& tail) {
@@ -121,6 +123,27 @@ std::vector<Session::Slot> Session::slots(const std::vector<EffectSpec>& effects
     out.push_back(std::move(slot));
   }
   return out;
+}
+
+bool Session::rechain(size_t track, const std::vector<EffectSpec>& effects) {
+  if (track >= tracks_.size() || target_) return false;
+  Track& t = *tracks_[track];
+  TrackControls& c = *controls_->tracks[track];
+  delete t.gone.exchange(nullptr);
+  // One that nobody has begun with yet is simply replaced. Otherwise the last change has to be through.
+  Chain* waiting = t.coming.exchange(nullptr);
+  const int bank = waiting ? waiting->bank : 1 - c.chain.load();
+  if (!waiting && t.changing.load()) return false;
+  delete waiting;
+  float tail = 0;
+  auto next = std::make_unique<Chain>();
+  next->slots = slots(effects, tail);
+  next->bank = bank;
+  c.chains[bank].take(effects);
+  c.chain.store(bank);
+  t.changing.store(true);
+  t.coming.store(next.release(), std::memory_order_release);
+  return true;
 }
 
 bool Session::open(std::string& error) {
@@ -387,13 +410,27 @@ void Session::take(Track& t, int64_t at, int n) noexcept {
 
 // One effect after the other. A switch fades over 10 ms and a turned knob gets
 // to its new place within a tenth of a second, so neither of them clicks.
-void Session::run(std::vector<Slot>& effects, const TrackControls& c, float* x, int n) noexcept {
+void Session::run(Chain& chain, const ChainControls& c, float* x, int n, int track) noexcept {
+  std::vector<Slot>& effects = chain.slots;
+  const bool fresh = chain.fresh;
+  chain.fresh = false;
   const size_t want = size_t(n) * 2;
+  Watch& watch = controls_->watch;
+  const int seen = watch.track.load(std::memory_order_relaxed) == track ? watch.effect.load(std::memory_order_relaxed) : -1;
+  const auto look = [&](size_t e) {
+    if (int(e) != seen) return;
+    const float down = effects[e].effect->reduction();
+    float old = watch.reduction.load(std::memory_order_relaxed);
+    while (down < old && !watch.reduction.compare_exchange_weak(old, down, std::memory_order_relaxed)) {}
+    uint32_t at = watch.at.load(std::memory_order_relaxed);
+    for (int i = 0; i < n; ++i, ++at) for (uint32_t ch = 0; ch < 2; ++ch) watch.sound[(at % Watch::kFrames) * 2 + ch].store(x[2 * i + int(ch)], std::memory_order_relaxed);
+    watch.at.store(at, std::memory_order_release);
+  };
   for (size_t e = 0; e < effects.size(); ++e) {
     Slot& s = effects[e];
     if (!s.effect) continue;
-    const bool on = c.effectOn[e].load(std::memory_order_relaxed);
-    if (first_) s.wet = on ? 1.0f : 0.0f;
+    const bool on = c.on[e].load(std::memory_order_relaxed);
+    if (fresh) s.wet = on ? 1.0f : 0.0f;
     // A turned knob moves in steps too small to be heard.
     const auto turn = [&](int frames) {
       bool more = false;
@@ -401,7 +438,7 @@ void Session::run(std::vector<Slot>& effects, const TrackControls& c, float* x, 
       for (size_t k = 0; k < s.params; ++k) {
         const float goal = c.param[e][k].load(std::memory_order_relaxed);
         if (s.now[k] == goal) continue;
-        const bool there = first_ || s.wet <= 0 || std::fabs(goal - s.now[k]) < 1e-3f * std::max(0.05f, std::fabs(goal));
+        const bool there = fresh || s.wet <= 0 || std::fabs(goal - s.now[k]) < 1e-3f * std::max(0.05f, std::fabs(goal));
         s.now[k] = there ? goal : s.now[k] + near * (goal - s.now[k]);
         s.effect->set(k, s.now[k]);
         more |= !there;
@@ -422,7 +459,7 @@ void Session::run(std::vector<Slot>& effects, const TrackControls& c, float* x, 
       continue;  // a switched-off effect costs nothing
     }
     s.idle = false;
-    if (on && s.wet >= 1) { play(x); continue; }
+    if (on && s.wet >= 1) { play(x); look(e); continue; }
     std::copy(x, x + want, dry_.begin());
     play(x);
     const float step = (on ? 1.0f : -1.0f) / 480.0f;
@@ -430,6 +467,7 @@ void Session::run(std::vector<Slot>& effects, const TrackControls& c, float* x, 
       s.wet = std::clamp(s.wet + step, 0.0f, 1.0f);
       for (int ch = 0; ch < 2; ++ch) { const float d = dry_[size_t(2 * i + ch)]; float& v = x[2 * i + ch]; v = d + s.wet * (v - d); }
     }
+    look(e);
   }
 }
 
@@ -450,7 +488,19 @@ void Session::block(const float* in, float* out, int n) noexcept {
     TrackControls& c = *ctl.tracks[k];
     take(t, run_, n);
 
-    run(t.effects, c, scratch_.data(), n);
+    if (!t.leaving)
+      if (Chain* next = t.coming.exchange(nullptr, std::memory_order_acquire)) { t.leaving = std::move(t.effects); t.effects.reset(next); t.fade = kChangeOver; }
+    if (t.leaving) {
+      std::copy(scratch_.begin(), scratch_.begin() + long(n) * 2, old_.begin());
+      run(*t.leaving, c.chains[t.leaving->bank], old_.data(), n, -3);
+      run(*t.effects, c.chains[t.effects->bank], scratch_.data(), n, int(k));
+      for (int i = 0; i < n; ++i) {
+        const float share = float(t.fade > 0 ? t.fade-- : 0) / float(kChangeOver);
+        for (int ch = 0; ch < 2; ++ch) { float& v = scratch_[size_t(2 * i + ch)]; v += share * (old_[size_t(2 * i + ch)] - v); }
+      }
+      // Given back to be thrown away, because this thread may not do that.
+      if (t.fade <= 0 && !t.gone.load(std::memory_order_acquire)) { t.gone.store(t.leaving.release(), std::memory_order_release); t.changing.store(false, std::memory_order_release); }
+    } else run(*t.effects, c.chains[t.effects->bank], scratch_.data(), n, int(k));
 
     const bool silent = c.mute.load(std::memory_order_relaxed) ||
                         (anySolo && !c.solo.load(std::memory_order_relaxed));
@@ -473,7 +523,7 @@ void Session::block(const float* in, float* out, int n) noexcept {
   }
 
   // While a take is recorded nothing may come late, so the whole song goes without.
-  if (!recorder) run(whole_, ctl.master, out, n);
+  if (!recorder) run(whole_, ctl.master.chains[0], out, n, -1);
 
   const float targetMaster = ctl.masterGain.load(std::memory_order_relaxed);
   if (first_) master_ = targetMaster;

@@ -1,0 +1,43 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import type { ImageSourcePropType } from 'react-native';
+
+import type { UnitId } from '../effects';
+import spots from '../generated/spots.json';
+
+// The pictures of the units and presets. All of them are our own: art/ holds
+// the programs that make them. A plate is a unit without what moves on it, and
+// SPOTS says where those things go, as shares of the width of the picture.
+
+export const FACE: Record<UnitId | 'tune', ImageSourcePropType> = {
+  eq: require('../../assets/units/f_eq.webp'), comp: require('../../assets/units/f_comp.webp'), deess: require('../../assets/units/f_deess.webp'), gate: require('../../assets/units/f_gate.webp'), limit: require('../../assets/units/f_limit.webp'), space: require('../../assets/units/f_space.webp'), echo: require('../../assets/units/f_echo.webp'), motion: require('../../assets/units/f_motion.webp'), dirt: require('../../assets/units/f_dirt.webp'), heat: require('../../assets/units/f_heat.webp'), wide: require('../../assets/units/f_wide.webp'), tune: require('../../assets/units/f_tune.webp'),
+};
+export const PLATE: Record<UnitId, ImageSourcePropType> = {
+  eq: require('../../assets/units/p_eq.webp'), comp: require('../../assets/units/p_comp.webp'), deess: require('../../assets/units/p_deess.webp'), gate: require('../../assets/units/p_gate.webp'), limit: require('../../assets/units/p_limit.webp'), space: require('../../assets/units/p_space.webp'), echo: require('../../assets/units/p_echo.webp'), motion: require('../../assets/units/p_motion.webp'), dirt: require('../../assets/units/p_dirt.webp'), heat: require('../../assets/units/p_heat.webp'), wide: require('../../assets/units/p_wide.webp'),
+};
+export const GLOW: Partial<Record<UnitId, ImageSourcePropType>> = { heat: require('../../assets/units/g_heat.webp'), space: require('../../assets/units/g_space.webp') };
+export const REEL: ImageSourcePropType = require('../../assets/units/s_reel.webp');
+export const FADER: ImageSourcePropType = require('../../assets/units/s_fader.webp');
+const COVERS: Record<string, ImageSourcePropType> = {
+  lead: require('../../assets/units/c_lead.webp'), warm: require('../../assets/units/c_warm.webp'), radio: require('../../assets/units/c_radio.webp'), hook: require('../../assets/units/c_hook.webp'), dark: require('../../assets/units/c_dark.webp'), adlib: require('../../assets/units/c_adlib.webp'), afro: require('../../assets/units/c_afro.webp'), rap: require('../../assets/units/c_rap.webp'),
+  choir: require('../../assets/units/c_choir.webp'), airy: require('../../assets/units/c_airy.webp'), phone: require('../../assets/units/c_phone.webp'), stadium: require('../../assets/units/c_stadium.webp'), tape: require('../../assets/units/c_tape.webp'), under: require('../../assets/units/c_under.webp'), mega: require('../../assets/units/c_mega.webp'), night: require('../../assets/units/c_night.webp'),
+};
+export const coverOf = (name: string): ImageSourcePropType => COVERS[name] ?? COVERS.lead;
+
+type At = [number, number];
+export interface Spots {
+  tall: number;
+  knob?: { at: At; r: number; a: number; b: number; w: number; color: string }[];
+  ring?: { at: At; r: number; l: number; n: number; color: string }[];
+  lamp?: { at: At; r: number; color: string }[];
+  bar?: { at: At; w: number; h: number; color: string }[];
+  fader?: { at: At; h: number }[];
+  reel?: { at: At; r: number }[];
+  needle?: { at: At; r: number; a: number }[];
+  screen?: { at: At; w: number; h: number }[];
+  scope?: { at: At; r: number }[];
+}
+export const SPOTS = spots as unknown as Record<UnitId, Spots>;
+export const TALL = 0.8058;

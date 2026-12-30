@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 29 December 2026, version 0.8.0.
+Last updated: 30 December 2026, version 0.9.0.
 
 A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
 
@@ -50,8 +50,11 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Metronome and count-in, made inside the engine | Ticks exact to the sample. Never in an export |
 | EQ, compressor, delay, reverb | Measured with test signals |
 | Turning an effect while the song plays, on a track or the whole song | Heard within a tenth of a second, no click |
+| Six new effects: de-esser, gate, heat, dirt, motion, wide | Measured: the de-esser takes 7 dB off an S and leaves a vowel alone. Heat and Dirt add no false tones above -43 dB. **How they sound is not judged yet** |
+| Exchanging a whole chain of effects while the song plays | No gap and no click, in the engine tests |
+| What the needle, bars and lamps on a unit show | Compared with the real change of the sound in the engine tests |
+| Blend, chains of one's own, moving and removing effects | Editing tests, and the computer preview |
 | Limiter and mastering | Peaks never pass -1 dB. Every colour lands within 1.2 dB of its loudness up to streaming level; louder settings give 1 to 2 dB less than asked, on one made song. The four colours differ by more than 1.2 dB somewhere in the sound. Rests while a take is recorded. Adds 1.3 ms to the whole song when it is on |
-| Moving a song over: names, order, roles, all lined up | Tests with made file names. **Not tried with real files from BandLab yet** |
 | Tuner | Made voices within 5 cents, nothing for noise. Needs a real phone to prove |
 | Volume, pan, mute, solo | Engine tests |
 | WAV export | Identical to playback, sample for sample |
@@ -60,7 +63,7 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Loudness and peak measurement | Matches the reference values of ITU-R BS.1770 |
 | MP3 and WAV import | Five real kinds of MP3 match the original sound |
 | Takes in groups, picking takes by part, split, trim, copy, move, fades | Editing tests, and 10,000 random edits that always leave a song that can be saved |
-| Project format 0.8, with an upgrade from 0.7, 0.6, 0.5, 0.4, 0.3, 0.2 and 0.1 | Format tests |
+| Project format 0.9, with an upgrade from 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2 and 0.1 | Format tests |
 | Export progress across all files and steps, and cancelling | Engine tests, and the computer preview |
 | Last session, deleted songs, earlier versions | Storage tests |
 | The screens and gestures | A computer preview with a pretend engine: hold and drag, snap, trim, mixer order, undo, and being killed during a recording and while writing |
@@ -73,10 +76,11 @@ See the newest release for the result of its own run. A release is only made whe
 
 | Feature | What is missing |
 | --- | --- |
-| Everything new in 0.5.0 to 0.8.0 on a real phone | Not measured |
+| Everything new in 0.5.0 to 0.9.0 on a real phone | Not measured |
 | Clip changes, covers and tempo finding from 0.3.0 and 0.4.0 on a real phone | Not measured. The engine test covers them |
 | The song player | Pauses when the app goes to the background. Playing on needs a notification with controls, which is planned |
 | Cover in M4A files | Not there. MP3 has it |
+| Limiter on a single track | Makes that track 1.3 milliseconds late, which cannot be heard |
 | M4A export | Adds about 43 ms of silence at the start, which the AAC format normally causes. WAV, AIFF and MP3 have none |
 | Files picked while Android closes the app | The song comes back, but the file has to be picked again |
 | Recording with the screen off or the app in the background | The take is finished and kept, because Android silences the microphone |

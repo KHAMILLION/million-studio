@@ -4,6 +4,7 @@
 
 import { Directory, File, Paths } from 'expo-file-system';
 
+import type { Preset } from './effects';
 import { addTake, songLength, unusedSounds } from './edit';
 import { afterWrites, engine, type InputKind, type Level } from './engine';
 import { newId, parseProject, serialiseProject, type Asset, type Project } from './format';
@@ -246,6 +247,16 @@ export async function lastSession(): Promise<Session | null> {
   return null;
 }
 
+// ---- Room on the phone ----
+
+const each = (id?: string): Directory[] => (id ? [folder(id)] : root().exists ? root().list().filter((x): x is Directory => x instanceof Directory) : []);
+/** Bytes used by one song, or by all of them. */
+export const sizeOf = (id?: string): number => each(id).reduce((sum, d) => sum + (d.exists ? d.size ?? 0 : 0), 0);
+/** Clears finished exports and what the app worked out for itself. It makes the second kind again when it needs it. */
+export async function tidyFiles(id?: string): Promise<void> {
+  await afterWrites(() => { for (const d of each(id)) for (const name of ['exports', 'cache']) { const x = new Directory(d, name); if (x.exists) x.delete(); } });
+}
+
 // ---- Settings that belong to this phone, not to a song ----
 
 export interface PhoneSettings {
@@ -254,6 +265,9 @@ export interface PhoneSettings {
   countInBars?: number;
   input?: InputKind; // the chosen microphone; left out: Android chooses
   clickVolume?: number; // 0 to 1
+  chains?: Preset[]; // effect chains of one's own
+  loved?: string[]; // starred units and presets
+  recent?: string[]; // units, the last one first
 }
 const settingsFile = () => new File(Paths.document, 'settings.json');
 export async function loadSettings(): Promise<PhoneSettings> {

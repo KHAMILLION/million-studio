@@ -8,9 +8,10 @@ import { AppState, PermissionsAndroid } from 'react-native';
 
 import { ask, tell } from './ask';
 import * as E from './edit';
+import * as F from './effects';
 import { engine, LEVELS, suggestedLevel, type DeviceInfo, type Level } from './engine';
 import * as T from './tune';
-import { createProject, dbToGain, toEngineSong, type Finish, type Project, type Asset, type SongKey, type TakeGroup, type Track, type Tune } from './format';
+import { createProject, dbToGain, engineEffects, toEngineSong, type Finish, type Project, type Asset, type SongKey, type TakeGroup, type Track, type Tune } from './format';
 import { masterChain, mixSign, setFinish } from './master';
 import { player } from './player';
 import { glideCurve, HARD, landing, magnet, restingLine, type Glide } from './scroll';
@@ -20,8 +21,10 @@ import * as S from './storage';
 // is here and call these functions. Sound is made only by the C++ engine: this
 // file sends it commands and asks, about twelve times a second, where it is.
 
-export type Tab = 'tracks' | 'lyrics' | 'tools' | 'settings';
-export type Page = '' | 'master' | 'tuner'; // what is open in the tools
+export type Tab = 'tracks' | 'lyrics' | 'advanced' | 'settings';
+export type Page = '' | 'master' | 'tuner' | 'plugins' | 'tools' | 'sounds' | 'recording' | 'engine'; // what is open in a tab
+/** In the effects: the chain, the list to add from, or nothing but the presets. */
+export type Rack = '' | 'chain' | 'add';
 export type Panel = '' | 'voice' | 'effects' | 'pitch' | 'takes';
 export type Mode = 'stopped' | 'playing' | 'recording';
 /** What can be turned on one clip. While one is open, its sliders stand where the record button was. */
@@ -45,6 +48,8 @@ export interface View {
   tab: Tab;
   page: Page;
   panel: Panel;
+  rack: Rack;
+  unit: string; // the effect that is open in the chain
   mixer: boolean;
   trackId: string;
   regionId: string;
@@ -65,7 +70,7 @@ const LONG_ENOUGH = 200; // MB that must be free before recording
 export class Studio {
   readonly phone: DeviceInfo = engine.deviceInfo();
   view: View = {
-    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', message: '', good: false, copied: null, spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', mixer: false, trackId: '', regionId: '', snap: true, zoom: 48,
+    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', message: '', good: false, copied: null, spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', rack: '', unit: '', mixer: false, trackId: '', regionId: '', snap: true, zoom: 48,
     click: false, canUndo: false, canRedo: false, lastTake: '', settings: {},
   };
   clock: Clock = { position: 0, output: 0, input: 0, mode: 'stopped', at: 0, glide: null, hand: false };
@@ -96,6 +101,7 @@ export class Studio {
   set(change: Partial<View>): void {
     // A tapped empty place is forgotten as soon as anything else is chosen.
     if ('tab' in change && !('page' in change)) change = { ...change, page: '' };
+    if (('tab' in change || 'panel' in change || 'trackId' in change) && !('rack' in change)) change = { ...change, rack: '', unit: '' };
     this.view = { ...this.view, ...('regionId' in change || 'panel' in change || 'mixer' in change ? { spot: false } : {}), ...change };
     this.watchers.forEach((f) => f());
     if (this.open && ('tab' in change || 'panel' in change || 'trackId' in change || 'zoom' in change)) this.noteSession();
@@ -168,7 +174,7 @@ export class Studio {
   resume = async (s: S.Session): Promise<boolean> => {
     try {
       if (s.version && (await S.listVersions(s.projectId)).some((v) => v.name === s.version) && await this.openVersion(s.projectId, s.version)) return true;
-      const { project, warnings } = await S.openProject(s.projectId), tabs: Tab[] = ['tracks', 'lyrics', 'settings'], panels: Panel[] = ['', 'voice', 'effects', 'pitch', 'takes'];
+      const { project, warnings } = await S.openProject(s.projectId), tabs: Tab[] = ['tracks', 'lyrics', 'advanced', 'settings'], panels: Panel[] = ['', 'voice', 'effects', 'pitch', 'takes'];
       this.enter(project, { tab: tabs.find((t) => t === s.tab) ?? 'tracks', panel: panels.find((p) => p === s.panel && p !== 'takes') ?? '', trackId: s.trackId, zoom: Number.isFinite(s.zoom) ? Math.max(6, Math.min(400, s.zoom)) : 48 }, Math.max(0, s.position || 0));
       if (warnings[0]) this.say(warnings[0]);
       return true;
@@ -251,6 +257,7 @@ export class Studio {
       trackId: project.tracks.some((t) => t.id === trackId) ? trackId : project.tracks[0]?.id ?? '',
     });
     this.applyMeter();
+    if (this.view.rack === 'chain' && this.view.unit && !this.track()?.effects.some((e) => e.id === this.view.unit)) this.set({ unit: this.track()?.effects[0]?.id ?? '', ...(this.track()?.effects.length ? {} : { rack: '' as const }) });
     void this.save();
     if (sound && this.view.mode === 'playing') void this.reload();
   }
@@ -278,27 +285,81 @@ export class Studio {
   liveMaster = (db: number): void => { engine.setMasterGain(dbToGain(db)); };
   master = (gainDb: number): void => { this.liveMaster(gainDb); this.edit({ ...this.view.project, master: { ...this.view.project.master, gainDb } }, 'Changed the mix', { sound: false }); };
 
-  /** All effects of a track on or off. Heard at once. */
+  // ---- Effects ----
+  private fxTypes = new Map<string, string>(); // what the engine has on each track
+  private fxWork: Promise<unknown> = Promise.resolve();
+  /** Gives the playing song the effects of a track: turned when they are the same ones, exchanged without a gap when they are others. */
+  private turnFx(p: Project, id: string): void {
+    const i = this.index(id), t = p.tracks.find((x) => x.id === id);
+    if (this.view.mode === 'stopped' || !t || i < 0) return;
+    const chain = engineEffects(t), types = chain.map((e) => e.type).join();
+    if (this.fxTypes.get(id) === types) { chain.forEach((e, k) => { engine.setEffectParams(i, k, e.params); engine.setEffectEnabled(i, k, e.enabled); }); return; }
+    this.fxTypes.set(id, types);
+    // One after the other, or an older chain could arrive last.
+    this.fxWork = this.fxWork.then(() => engine.setEffects(i, chain)).then((ok) => { if (!ok && this.view.mode === 'playing') void this.reload(); this.watchUnit(); }).catch(() => {});
+  }
+  /** Changes the effects of a track. `live` while the finger moves: heard, but not saved yet. */
+  fx = (next: Project, what: string, live = false, id = this.view.trackId): void => {
+    this.turnFx(next, id);
+    if (!live) this.edit(next, what, { sound: false });
+  };
   switchFx = (id: string, on: boolean): void => {
     const p = this.view.project, t = p.tracks[this.index(id)];
-    if (!t || E.fxOn(t) === on) return;
-    const chosen = t.effects.some((e) => e.enabled);
-    if (chosen) t.effects.forEach((e, i) => engine.setEffectEnabled(this.index(id), i, on && e.enabled));
-    this.edit(E.switchEffects(p, id, on), on ? 'Effects on' : 'Effects off', { sound: !chosen });
+    if (t && F.fxOn(t) !== on) this.fx(F.switchEffects(p, id, on), on ? 'Effects on' : 'Effects off', false, id);
   };
-  /** Gives the playing song other settings for the same effects. False when it has other ones and must be loaded again. */
-  private turnFx(p: Project, id: string): boolean {
-    const i = this.index(id), t = p.tracks.find((x) => x.id === id), playing = this.fxTypes.get(id);
-    if (!t || i < 0 || playing !== t.effects.map((e) => e.type).join()) return false;
-    t.effects.forEach((e, k) => { engine.setEffectParams(i, k, e.params); engine.setEffectEnabled(i, k, e.enabled && !t.effectsOff); });
-    return true;
-  }
-  private fxTypes = new Map<string, string>(); // what the engine has on each track
-  /** Changes the effects of the chosen track. `live` while the finger moves: heard, but not saved yet. */
-  fx = (next: Project, what: string, live = false): void => {
-    const heard = this.view.mode === 'stopped' || this.turnFx(next, this.view.trackId);
-    if (!live) this.edit(next, what, { sound: !heard });
+  chains = (): F.Preset[] => this.view.settings.chains ?? [];
+  presetById = (id: string | undefined): F.Preset | undefined => F.PRESETS.find((x) => x.id === id) ?? this.chains().find((x) => x.id === id);
+  /** A tap on a preset takes it, and a tap on the one that is on switches it off and on again. A chain made by hand is kept before another one takes its place. */
+  choosePreset = (x: F.Preset): void => {
+    const p = this.view.project, t = this.track();
+    if (!t) return;
+    if (t.preset?.id === x.id && !t.preset.edited) { this.switchFx(t.id, !F.fxOn(t)); return; }
+    const mine = t.effects.length > 0 && (!t.preset || t.preset.edited);
+    if (mine && ![...F.PRESETS, ...this.chains()].some((c) => F.sameChain(c.effects, t.effects))) {
+      const from = this.presetById(t.preset?.id), list = this.chains(), old = list.filter((c) => c.auto);
+      void this.changeSettings({ chains: [F.keepChain(t, from ? `${from.name.replace(/ \d+$/, '')} ${1 + list.filter((c) => c.name.startsWith(from.name)).length}` : 'My chain', from?.cover ?? 'lead', true), ...(old.length > 7 ? list.filter((c) => c !== old[old.length - 1]) : list)] });
+    }
+    this.fx(F.applyPreset(p, t.id, x), `Effect: ${x.name}`);
   };
+  /** Keeps the chain of the chosen track under a name of one's own. */
+  saveChain = async (name: string): Promise<void> => {
+    const t = this.track();
+    if (!t?.effects.length) return;
+    const x = F.keepChain(t, name, this.presetById(t.preset?.id)?.cover ?? 'lead');
+    await this.changeSettings({ chains: [x, ...this.chains()] });
+    this.edit({ ...this.view.project, tracks: this.view.project.tracks.map((o) => (o.id === t.id ? { ...o, preset: { id: x.id } } : o)) }, '', { sound: false, undo: false });
+    this.say('Saved in My presets', null, true);
+  };
+  changeChain = (id: string, change: Partial<F.Preset>): void => void this.changeSettings({ chains: this.chains().map((x) => (x.id === id ? { ...x, ...change, auto: undefined } : x)) });
+  deleteChain = (id: string): void => { const before = this.chains(); void this.changeSettings({ chains: before.filter((x) => x.id !== id) }); this.say('Deleted a preset', { label: 'Undo', run: () => this.changeSettings({ chains: before }) }); };
+  love = (id: string): void => { const l = this.view.settings.loved ?? []; engine.feel(); void this.changeSettings({ loved: l.includes(id) ? l.filter((x) => x !== id) : [id, ...l] }); };
+  loves = (id: string): boolean => !!this.view.settings.loved?.includes(id);
+  private used(id: string): void { const l = this.view.settings.recent ?? []; if (l[0] !== id) void this.changeSettings({ recent: [id, ...l.filter((x) => x !== id)].slice(0, 8) }); }
+  /** Opens a unit on the chosen track. One that is not there yet is added. */
+  openUnit = (x: F.Unit, add = false): void => {
+    const p = this.view.project, track = this.track() ?? p.tracks.find((t) => t.role === 'voice') ?? p.tracks[0];
+    if (!track) { this.say('Add a track first'); return; }
+    this.used(x.id);
+    const there = add ? undefined : track.effects.find((e) => e.type === x.type);
+    if (there) { this.set({ tab: 'tracks', trackId: track.id, mixer: false, panel: 'effects', rack: 'chain', unit: there.id }); return; }
+    const r = F.addEffect(p, track.id, x, this.view.unit);
+    if (!r) { this.say(`${F.MOST_UNITS} effects are the most for one track`); return; }
+    engine.feel('press');
+    this.fx(r.project, `Added ${x.name}`, false, track.id);
+    this.set({ tab: 'tracks', trackId: track.id, mixer: false, panel: 'effects', rack: 'chain', unit: r.id });
+    if (!add) this.say(`${x.name} is on ${track.name}`, { label: 'Undo', run: this.undo });
+  };
+  openTune = (): void => { const voice = this.track()?.role === 'voice' ? this.track() : this.view.project.tracks.find((t) => t.role === 'voice'); if (!voice) { this.say('Add a voice first'); return; } this.set({ tab: 'tracks', trackId: voice.id, mixer: false, panel: 'pitch' }); };
+  removeUnit = (id: string): void => {
+    const p = this.view.project, t = this.track(), at = t?.effects.findIndex((e) => e.id === id) ?? -1;
+    if (!t || at < 0) return;
+    const next = F.removeEffect(p, t.id, id), left = next.tracks.find((o) => o.id === t.id)!.effects;
+    this.fx(next, 'Removed an effect');
+    this.set({ unit: left[Math.min(at, left.length - 1)]?.id ?? '', ...(left.length ? {} : { rack: '' }) });
+    this.say(`Removed ${F.unitOf(t.effects[at].type)?.name ?? 'an effect'}`, { label: 'Undo', run: () => { this.undo(); this.set({ unit: id, rack: 'chain' }); } });
+  };
+  /** Points the engine's eye at the unit that is open, so its picture can move. */
+  watchUnit = (): void => { const t = this.track(), at = this.view.rack === 'chain' && t ? t.effects.findIndex((e) => e.id === this.view.unit) : -1; engine.watchEffect(at < 0 ? -2 : this.index(t!.id), at); };
 
   // ---- Mastering ----
   private turnMaster(p: Project): void {
@@ -538,43 +599,6 @@ export class Studio {
       const key = next.key && !p.key ? `, ${T.keyName(next.key)}` : '';
       if (first) this.say(bpm ? `${next.tempoMap[0].bpm} BPM${key}` : `No steady beat found. The tempo stays at ${p.tempoMap[0].bpm} BPM${key}`);
       else if (bpm && Math.abs(bpm - p.tempoMap[0].bpm) >= 0.5) this.say(`This is ${bpm} BPM, your song is ${p.tempoMap[0].bpm}`, { label: 'Match', run: () => this.matchTempo(E.regions(this.view.project, this.view.project.tracks.find((t) => t.id === track.id)!)[0]?.id ?? '') });
-    });
-  };
-
-  /** All tracks of a song from another app at once. They were made together, so they stay lined up. */
-  importStems = async (): Promise<void> => {
-    if (this.view.mode !== 'stopped') await this.stop();
-    if (this.full()) return;
-    await Promise.all([this.save(), this.writeSession()]);
-    const picked = await DocumentPicker.getDocumentAsync({ type: ['audio/*', 'video/*'], multiple: true, copyToCacheDirectory: false });
-    if (picked.canceled || !picked.assets.length) return;
-    await this.run('Importing', async () => {
-      const p = this.view.project, room = LEVELS[this.level()].tracks - p.tracks.length, files = [...picked.assets].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).slice(0, room), names = E.stemNames(files.map((f) => f.name)), first = !p.tracks.some((t) => t.clips.length);
-      const stems: { asset: Asset; name: string; role: Track['role']; bpm: number; clarity: number }[] = [], lost: string[] = [];
-      for (let i = 0; i < files.length; i++) {
-        this.set({ busy: files.length > 1 ? `Importing ${i + 1} of ${files.length}` : 'Importing' });
-        const target = S.newAudioFile(p);
-        try {
-          const r = await engine.importAudio(files[i].uri, target.uri), beat = await engine.tempo(target.uri).catch(() => null), hint = E.roleInName(names[i]);
-          stems.push({ asset: { id: target.id, file: target.file, kind: 'import', name: files[i].name, channels: r.channels, frames: r.frames, sampleRate: 48000 }, name: names[i], role: hint ?? (beat?.bpm ? 'beat' : 'voice'), bpm: E.tempoInName(files[i].name) ?? beat?.bpm ?? 0, clarity: beat?.clarity ?? 0 });
-        } catch { lost.push(names[i]); S.deleteFile(target.uri); }
-      }
-      if (!stems.length) throw new Error('None of these files could be read');
-      let next = E.addStems(p, stems);
-      const beats = stems.filter((x) => x.role === 'beat'), clear = [...beats].sort((a, b) => b.clarity - a.clarity).find((x) => x.bpm);
-      if (first && clear) next = E.setTempo(next, clear.bpm);
-      if (!next.key) {
-        this.set({ busy: 'Finding the key' });
-        // Drums have no key. The longest answer that says something counts.
-        const drums = (x: { name: string }) => Number(/drum|kick|snare|hat|clap|perc/i.test(x.name));
-        for (const x of [...[...beats].sort((a, b) => drums(a) - drums(b)), ...stems.filter((k) => k.role === 'voice')]) { const key = await this.keyOf(next, x.asset, x.role === 'voice').catch(() => null); if (key) { next = T.setKey(next, key); break; } }
-      }
-      this.edit(next, stems.length > 1 ? 'Brought in tracks' : 'Brought in a track');
-      this.set({ tab: 'tracks', panel: '', mixer: false, trackId: next.tracks[p.tracks.length].id });
-      const facts = [`${stems.length} ${stems.length === 1 ? 'track' : 'tracks'}`, first && clear ? `${clear.bpm} BPM` : '', next.key && !p.key ? T.keyName(next.key) : ''].filter(Boolean).join(', ');
-      if (lost.length) this.say(`${facts}. Not readable: ${lost.join(', ')}`);
-      else if (picked.assets.length > files.length) this.say(`${facts}. There was no room for ${picked.assets.length - files.length} more`);
-      else this.say(facts, null, true);
     });
   };
 

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { addImport, addTake, moveRegion, regions, songLength, vocalIndex } from '../src/edit.ts';
-import { createProject, dbToGain, FormatError, newId, parseProject, serialiseProject, tickToFrame, toEngineSong, type Asset, type AudioClip, type Project } from '../src/format.ts';
+import { createProject, dbToGain, FORMAT_VERSION, FormatError, newId, parseProject, serialiseProject, tickToFrame, toEngineSong, type Asset, type AudioClip, type Project } from '../src/format.ts';
 
 const asset = (name: string, frames: number, kind: Asset['kind'] = 'import'): Asset => ({ id: newId('a'), file: `audio/${name}`, kind, name, channels: 1, frames, sampleRate: 48000 });
 const full = (): Project => {
@@ -29,7 +29,7 @@ test('everything in a project survives saving and opening: audio, arrangement, M
 });
 test('parts this version does not know are kept, not deleted', () => {
   const raw = JSON.parse(serialiseProject(full()));
-  raw.formatVersion = '0.9.0'; raw.poem = ['la']; raw.tracks[0].colour = 'teal'; raw.tracks[1].effects.push({ id: 'z', type: 'future.fx', version: 7, enabled: true, params: { x: 1 }, curve: [1, 2] });
+  raw.formatVersion = '0.12.0'; raw.poem = ['la']; raw.tracks[0].colour = 'teal'; raw.tracks[1].effects.push({ id: 'z', type: 'future.fx', version: 7, enabled: true, params: { x: 1 }, curve: [1, 2] });
   raw.tracks[0].clips.push({ id: 'v', type: 'video', whatever: true });
   const { project, warnings } = parseProject(JSON.stringify(raw));
   assert.equal(warnings.length, 1);
@@ -44,7 +44,7 @@ test('a version 0.1 draft project is upgraded', () => {
     tracks: [{ id: 't1', type: 'audio', name: 'Lead vocal', volumeDb: -3, pan: 0, clips: [{ asset: 'a1', startTick: 3840, sourceStartSample: 12000, lengthSamples: 480000, fadeInMs: 10 }], effects: [{ type: 'million.compressor', version: 1, params: { thresholdDb: -18, ratio: 3 } }] }],
   }));
   const c = project.tracks[0].clips[0] as AudioClip;
-  assert.equal(project.formatVersion, '0.8.0'); assert.equal(c.startFrame, 120000); assert.equal(c.sourceStartFrame, 12000); assert.equal(c.fadeInFrames, 480); assert.equal(project.tracks[0].gainDb, -3);
+  assert.equal(project.formatVersion, FORMAT_VERSION); assert.equal(c.startFrame, 120000); assert.equal(c.sourceStartFrame, 12000); assert.equal(c.fadeInFrames, 480); assert.equal(project.tracks[0].gainDb, -3);
 });
 test('damaged, foreign and too-new files are refused with a clear message', () => {
   const change = (f: (p: any) => void) => { const p = JSON.parse(serialiseProject(full())); f(p); return JSON.stringify(p); };
@@ -84,4 +84,10 @@ test('the engine gets linear gains, file addresses and an honest list of what it
   assert.equal(song.tracks.length, 3); assert.equal(song.tracks[0].clips[0].uri, 'file:///p/audio/beat.wav');
   assert.ok(Math.abs(song.tracks[2].gain - 0.7079) < 1e-3); assert.deepEqual(skipped.sort(), ['MIDI', 'automation']);
   assert.equal(dbToGain(-200), 0); assert.equal(songLength(full()), 480000);
+});
+test('the four effects of older songs become a chain of today that sounds the same', () => {
+  const p = JSON.parse(serialiseProject(full())), four = (on: boolean) => ['million.eq', 'million.compressor', 'million.delay', 'million.reverb'].map((type, i) => ({ id: `e${i}`, type, version: 1, enabled: on, params: { mix: 0.2 } }));
+  p.formatVersion = '0.8.0'; p.tracks[0].effects = four(true); p.tracks[1].effects = four(false);
+  const { project, warnings } = parseProject(JSON.stringify(p)); assert.deepEqual(warnings, []);
+  assert.deepEqual(project.tracks[0].effects.map((e) => e.type), four(true).map((e) => e.type)); assert.deepEqual(project.tracks[1].effects, []);
 });

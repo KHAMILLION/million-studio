@@ -4,6 +4,7 @@
 
 #pragma once
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -58,18 +59,34 @@ struct SongSpec {
 
 constexpr int kRate = 48000;
 constexpr int kMaxBlock = 512;
-constexpr int kMaxEffects = 8;
+constexpr int kMaxEffects = 16;  // on one track
 constexpr size_t kMaxParams = 8;  // of one effect
 
 // ---- Live controls, shared by the screen and the audio thread. ----
 
+// The switches and settings of one chain of effects.
+struct ChainControls {
+  void take(const std::vector<EffectSpec>& effects);
+  std::atomic<bool> on[kMaxEffects] = {};
+  std::atomic<float> param[kMaxEffects][kMaxParams] = {};
+};
 struct TrackControls {
-  void take(const std::vector<EffectSpec>& effects);  // their switches and settings
+  // Two of them, so that another chain can begin while the old one fades.
+  ChainControls chains[2];
+  std::atomic<int> chain{0};  // the one that counts from now on
   std::atomic<float> gain{1.0f}, pan{0.0f};
   std::atomic<bool> mute{false}, solo{false};
-  std::atomic<bool> effectOn[kMaxEffects] = {};
-  std::atomic<float> param[kMaxEffects][kMaxParams] = {};
   std::atomic<float> peak{0.0f};
+};
+
+// What one effect does right now, for its picture: how far it turns down, and
+// the sound that leaves it. The audio thread only writes.
+struct Watch {
+  static constexpr uint32_t kFrames = 4096;
+  std::atomic<int> track{-2}, effect{-1};  // -1 is the whole song, -2 is nothing
+  std::atomic<float> reduction{0};         // the most since the last look, dB
+  std::array<std::atomic<float>, kFrames * 2> sound{};
+  std::atomic<uint32_t> at{0};
 };
 
 struct MixControls {
@@ -80,6 +97,7 @@ struct MixControls {
   std::atomic<float> masterPeak{0.0f};
   std::atomic<float> click{0.0f};
   Meter meter;
+  Watch watch;
 };
 
 // Writes the microphone to disk while the song plays.
@@ -136,6 +154,10 @@ class Session {
   // the same lock as fill().
   void retune(size_t track, const std::vector<std::shared_ptr<const TunePlan>>& plans);
 
+  // Gives a track other effects while it plays. The old ones fade into them in
+  // 20 ms. False when it cannot be done, and the song has to be loaded again.
+  bool rechain(size_t track, const std::vector<EffectSpec>& effects);
+
   Recorder* recorder = nullptr;  // set before the session is published
   bool runPastEnd = false;       // recording continues after the last clip
   // Clicks heard before the song and the recording start. Set before publishing.
@@ -144,10 +166,15 @@ class Session {
  private:
   struct Clip { ClipSpec spec; WavReader reader; std::shared_ptr<const TunePlan> plan; TuneReader tuner; };
   struct Slot { std::unique_ptr<Effect> effect; float wet = 0; bool idle = true; size_t params = 0; float now[kMaxParams] = {}; };
+  struct Chain { std::vector<Slot> slots; int bank = 0; bool fresh = true; };
   struct Track {
     explicit Track(size_t size) : rings{std::make_unique<SpscRing>(size), nullptr} {}
     std::vector<std::unique_ptr<Clip>> clips;
-    std::vector<Slot> effects;
+    std::unique_ptr<Chain> effects, leaving;  // audio thread, once published
+    int fade = 0;                             // frames until `leaving` has gone
+    std::atomic<Chain*> coming{nullptr}, gone{nullptr};
+    std::atomic<bool> changing{false};
+    ~Track() { delete coming.load(); delete gone.load(); }
     // Interleaved stereo. After a new tuning the sound that is still ahead is
     // made again in the second one, and the audio thread changes over at `turn`.
     std::unique_ptr<SpscRing> rings[2];
@@ -158,13 +185,14 @@ class Session {
     int64_t owed = 0;       // samples to skip after a dropout, to stay in time
     float left = 0, right = 0;  // smoothed gains
   };
+  static constexpr int kChangeOver = 960;  // 20 ms
   void readTrack(Track& t, int64_t frame, float* stereo, int frames);
   void render(Track& t, int64_t at, float* stereo, int frames);  // `at` counts from the start of this run
   int straight(int64_t at, int frames) const;                    // how many of them come without a jump
   void refresh(Track& t);
   void take(Track& t, int64_t at, int frames) noexcept;
   static std::vector<Slot> slots(const std::vector<EffectSpec>& effects, float& tail);
-  void run(std::vector<Slot>& effects, const TrackControls& c, float* stereo, int frames) noexcept;
+  void run(Chain& chain, const ChainControls& c, float* stereo, int frames, int track) noexcept;
   void block(const float* in, float* out, int frames) noexcept;
   void clicks(int64_t frame, float* out, int frames, float gain) noexcept;
   bool fillAround();                                       // disk thread, while following
@@ -175,9 +203,9 @@ class Session {
   int64_t start_, end_, filled_ = 0;  // `filled_`: frames made in this run
   int64_t loopFrom_ = 0, loopTo_ = 0;  // loopTo_ is 0 without a loop
   std::vector<std::unique_ptr<Track>> tracks_;
-  std::vector<Slot> whole_;  // effects on the whole song
+  Chain whole_;  // effects on the whole song
   std::vector<float> diskMix_, diskMono_;
-  std::vector<float> scratch_, dry_;
+  std::vector<float> scratch_, dry_, old_;
   float master_ = 0, fade_ = 1;
   int64_t countIn_ = 0;  // audio thread only, once published
   bool first_ = true;

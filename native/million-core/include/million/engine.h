@@ -97,7 +97,14 @@ class Engine : private AudioCallback {
   bool setTrackSolo(int track, bool on);
   // -1 is the whole song.
   bool setEffectEnabled(int track, int effect, bool on);
+  // Another chain on a track, heard at once while playing and without a gap.
+  bool setEffects(int track, const std::vector<EffectSpec>& effects);
   bool setEffectParams(int track, int effect, const std::vector<std::pair<std::string, float>>& params);
+  // Looks at one effect: how far it turns down in dB, the sound that leaves it
+  // in 48 bands from 40 Hz to 16 kHz (dB), and its last left and right samples.
+  void watchEffect(int track, int effect);  // -2 is nothing
+  struct Seen { bool fresh = false; float reduction = 0, peak = 0; std::array<float, 48> bands{}; std::array<float, 192> sides{}; };
+  Seen seen();
   bool setMasterGain(float gain);
   bool setClick(float volume);  // metronome, 0 is off
 
@@ -146,6 +153,8 @@ class Engine : private AudioCallback {
   int inputDevice_ = 0;
   std::atomic<int64_t> scrub_{0};
   int meter_ = -1;
+  std::pair<int, int> watched_{-2, -1};
+  uint32_t seenAt_ = 0;
   double takeDelay_ = -1;
   int64_t lastPosition_ = 0, oldMissed_ = 0;
   bool open_ = false;

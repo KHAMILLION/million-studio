@@ -54,12 +54,19 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 47 | Without a beat, the first recording gives the song its key, quietly. After everything was deleted, the next recording or beat does it again. When it differs, the singer is asked: keep the key or use the new one | `newKey` and `offerKey` in `app/src/studio.ts`, the gesture checks |
 | 48 | With snap on, the song still rests anywhere inside a bar. Only right beside a line it goes onto the line | `app/src/scroll.ts` and its tests |
 | 49 | Volume sliders reach 0.1 dB. A slow finger moves them finely, and nothing holds on at 0 dB | `gentle` in `app/src/scroll.ts`, the gesture checks |
-| 50 | Move a song over from BandLab: pick all its tracks at once, and they stand lined up with names, tempo and key | `importStems` in `app/src/studio.ts`, `stemNames` and `addStems` in `edit.ts` |
-| 51 | Effects stay simple: a preset and one Blend slider as in BandLab, everything else behind Advanced. Heard while the finger moves | `EffectsPanel` in `screens/Panels.tsx`, `Engine::setEffectParams` |
-| 52 | A fourth tab, Tools, for the whole song only: mastering, moving a song over, stems, tuner. What belongs to one voice or clip stays beside it | `screens/Tools.tsx` |
+| 50 | Move a song over from BandLab | Taken out again on 30 December 2026: not needed |
+| 51 | Effects stay simple: a preset and one Blend slider as in BandLab, everything else behind Advanced. Heard while the finger moves | `screens/Effects.tsx`, `Engine::setEffectParams` |
+| 52 | A fourth tab, Advanced: everything behind the sound in one place, with one search. Nothing in it is needed for ordinary work | `screens/Advanced.tsx` |
 | 53 | Mastering with one knob and a few colours that really differ | `app/src/master.ts`, `app/tests/master.txt`, engine test "every colour and amount" |
 | 54 | Singers with a ready beat come first. Drums and instruments come later, under the + button, with sounds of our own | Order of work, 29 December 2026 |
 | 55 | Private, for the owner and friends, until it is fully ready | Release plan |
+| 56 | Every effect we make is called Milli something and looks like a real unit, with knobs that turn on the picture and a needle that shows what really happens. Our own designs | `art/`, `screens/Effects.tsx`, `ui/Unit.tsx`, `Engine::seen` |
+| 57 | Presets have a picture. Tapping one while the song plays is how it is tried | `EffectsPanel`, `Engine::setEffects` |
+| 58 | A chain changed by hand is never lost: it is kept in My presets before another one takes its place | `choosePreset` in `app/src/studio.ts` |
+| 59 | The usual names on the controls (Threshold, Ratio). What they do is explained only after a tap on the small i | `app/src/effects.ts` |
+| 60 | Settings on three short pages, Song, Recording and Engine. Outside the studio the last two are the same pages | `screens/Settings.tsx` |
+| 61 | The app does what a finger expects, and says nothing about it: a second tap turns a choice off, menus can be slid along, pages can be swiped, two taps bring a knob back, holding opens the same menu as the dots. The visible button always stays, a gesture means the same everywhere, and nothing hidden can delete anything | `ui/swipe.tsx`, the gesture checks |
+| 62 | Not shown before it works: automation, MIDI, routing, other companies' plugins | Release plan |
 
 Also standing: the first release works offline and has no accounts; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 

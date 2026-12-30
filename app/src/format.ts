@@ -6,11 +6,12 @@
 // implementation of docs/PROJECT_FORMAT.md. It knows nothing about React
 // Native, Android or the audio engine.
 
+import { blended } from './effects.ts';
 import { masterChain } from './master.ts';
 import { editsText, sungUri, tuneText } from './tune.ts';
 
 export const FORMAT = 'million-studio-project';
-export const FORMAT_VERSION = '0.8.0';
+export const FORMAT_VERSION = '0.9.0';
 export const SAMPLE_RATE = 48000;
 export const TICKS_PER_BEAT = 960;
 
@@ -98,7 +99,8 @@ export interface Track {
   effects: Effect[];
   tune?: Tune;
   effectsOff?: boolean;
-  preset?: { id: string; amount: number }; // where the effects come from, until one is changed by hand // all of them resting at once, each keeping its own switch
+  preset?: { id: string; edited?: boolean }; // where the effects came from, and whether they were changed since
+  blend?: number; // 0 to 1, how much of all effects together is heard. Left out: all of it
   automation: AutomationLane[];
   clips: (AudioClip | MidiClip)[];
   takeGroups: TakeGroup[];
@@ -240,6 +242,17 @@ const MIGRATIONS: { from: string; to: string; run: (p: Json) => void }[] = [
   },
   // 0.8 adds mastering and the amount of an effect preset, both of which may be left out.
   { from: '0.7.0', to: '0.8.0', run() {} },
+  // 0.9 lets a track have any effects in any order, with one blend over all of them. Before, every voice
+  // carried four that were switched off, and the amount of a preset was already worked into its settings.
+  {
+    from: '0.8.0', to: '0.9.0',
+    run(p) {
+      for (const t of p.tracks ?? []) {
+        if (t.preset) t.preset = { id: t.preset.id, edited: true };
+        if (!t.effectsOff && Array.isArray(t.effects) && !t.effects.some((e: Json) => e.enabled)) { t.effects = []; delete t.preset; }
+      }
+    },
+  },
 ];
 
 export function tickToFrame(tick: number, tempo: { tick: number; bpm: number }[], ticksPerBeat = TICKS_PER_BEAT, rate = SAMPLE_RATE): number {
@@ -340,7 +353,8 @@ function validate(p: Json): void {
     if (!['voice', 'beat', 'other'].includes(t.role)) bad('track role');
     if (typeof t.name !== 'string' || typeof t.mute !== 'boolean' || typeof t.solo !== 'boolean') bad('track');
     if (t.effectsOff !== undefined && typeof t.effectsOff !== 'boolean') bad('track effects switch');
-    if (t.preset !== undefined) { if (typeof t.preset?.id !== 'string') bad('effect preset'); num(t.preset.amount, 'effect amount', 0, 1); }
+    if (t.preset !== undefined) { if (typeof t.preset?.id !== 'string' || (t.preset.edited !== undefined && typeof t.preset.edited !== 'boolean')) bad('effect preset'); }
+    if (t.blend !== undefined) num(t.blend, 'effect blend', 0, 1);
     if (t.tune !== undefined) {
       const x = t.tune ?? bad('pitch correction');
       if (typeof x.on !== 'boolean' || typeof x.style !== 'string' || (x.only !== undefined && typeof x.only !== 'string')) bad('pitch correction');
@@ -385,7 +399,9 @@ export function serialiseProject(p: Project, now: Date | null = new Date()): str
 // ---- Handing a project to the engine ----
 
 export const dbToGain = (db: number) => (db <= -100 ? 0 : Math.pow(10, db / 20));
-const ENGINE_EFFECTS = new Set(['million.eq', 'million.compressor', 'million.delay', 'million.reverb', 'million.limiter']);
+const ENGINE_EFFECTS = new Set(['eq', 'compressor', 'delay', 'reverb', 'limiter', 'deesser', 'gate', 'heat', 'drive', 'motion', 'wide'].map((x) => `million.${x}`));
+/** The effects of a track as they are heard, with its blend in them. */
+export const engineEffects = (t: Track): { type: string; enabled: boolean; params: Record<string, number> }[] => t.effects.map((e) => ({ type: e.type, enabled: e.enabled && !t.effectsOff, params: blended(e, t.blend ?? 1) }));
 
 export interface EngineSong {
   masterGain: number;
@@ -412,16 +428,14 @@ export function toEngineSong(p: Project, assetUri: (a: Asset) => string): { song
   if (p.master.automation.length || p.tracks.some((t) => t.automation.length)) skipped.add('automation');
   const tracks = p.tracks.map((t) => {
     if (t.clips.some((c) => c.type !== 'audio')) skipped.add('MIDI');
+    for (const e of t.effects) if (!ENGINE_EFFECTS.has(e.type)) skipped.add(`the effect "${e.type}"`);
     return {
       gain: dbToGain(t.gainDb), pan: t.pan, mute: t.mute, solo: t.solo, tune: tuneText(p, t),
       clips: t.clips.filter((c): c is AudioClip => c.type === 'audio').map((c) => ({
         uri: assetUri(assets.get(c.asset)!), sung: t.tune ? sungUri(assets.get(c.asset)!, assetUri(assets.get(c.asset)!)) : '', edits: t.tune ? editsText(t, assets.get(c.asset)!) : '', start: c.startFrame, sourceStart: c.sourceStartFrame, length: c.lengthFrames,
         gain: dbToGain(c.gainDb), fadeIn: c.fadeInFrames, fadeOut: c.fadeOutFrames,
       })),
-      effects: t.effects.map((e) => {
-        if (!ENGINE_EFFECTS.has(e.type)) skipped.add(`the effect "${e.type}"`);
-        return { type: e.type, enabled: e.enabled && !t.effectsOff, params: e.params };
-      }),
+      effects: engineEffects(t),
     };
   });
   return { song: { masterGain: dbToGain(p.master.gainDb), bpm: tempoOf(p), beatsPerBar: beatsPerBar(p), click: 0, tracks, master: masterChain(p.master.finish) }, skipped: [...skipped] };

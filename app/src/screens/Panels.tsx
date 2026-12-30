@@ -6,18 +6,18 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
-import { amountOf, applyPreset, changeEffect, deleteTake, keepChosen, pickTake, presetOf, PRESETS, regions, setAmount, takeAt } from '../edit';
+import { deleteTake, keepChosen, pickTake, regions, takeAt } from '../edit';
 import { engine, type Input, type InputKind } from '../engine';
 import { studio, useStudio } from '../studio';
 import { Icon } from '../ui/icons';
-import { Button, Dots, Menu, Round, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
+import { Button, Dots, Menu, Tap, Txt, u } from '../ui/parts';
 import { useClosePanel } from '../ui/slide';
 import { C, shade } from '../ui/theme';
 import { RATE } from '../ui/time';
 import { ClipWave } from '../ui/wave';
 import { BigLane } from './Timeline';
 
-// The panels that open over the tracks: Voice, Takes and Effects. Pitch has a file of its own.
+// The panels that open over the tracks: Voice and Takes. Effects and Pitch have files of their own.
 
 export function PanelTop({ title, right }: { title: string; right?: ReactNode }) {
   const close = useClosePanel();
@@ -58,7 +58,7 @@ function MicLevel() {
 }
 export const INPUT_NAMES: Record<InputKind | 'auto', string> = { auto: 'Automatic', phone: 'Phone microphone', earphones: 'Earphone microphone', usb: 'USB microphone' };
 /** What can be recorded from, checked again now and then, because earphones come and go. */
-function useInputs(): Input[] {
+export function useInputs(): Input[] {
   const [list, setList] = useState<Input[]>(() => engine.inputs());
   useEffect(() => { const t = setInterval(() => { if (studio().view.mode !== 'recording') setList((old) => { const now = engine.inputs(); return JSON.stringify(now) === JSON.stringify(old) ? old : now; }); }, 1500); return () => clearInterval(t); }, []);
   return list;
@@ -139,62 +139,6 @@ export function TakesPanel() {
   );
 }
 
-// ---- Effects ----
-
-type Knob = { key: string; name: string; min: number; max: number; show: (n: number) => string; log?: boolean };
-const hz = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)} kHz` : `${Math.round(n)} Hz`), db = (n: number) => `${n > 0 ? '+' : ''}${n.toFixed(1)} dB`, ms = (n: number) => `${n < 10 ? n.toFixed(1) : Math.round(n)} ms`, pc = (n: number) => `${Math.round(n * 100)}%`;
-const EFFECTS: Record<string, { name: string; short: string; knobs: Knob[] }> = {
-  'million.eq': { name: 'Equaliser', short: 'EQ', knobs: [{ key: 'lowCutHz', name: 'Cut the rumble below', min: 20, max: 400, show: hz, log: true }, { key: 'lowGainDb', name: 'Bass', min: -18, max: 18, show: db }, { key: 'midGainDb', name: 'Middle', min: -18, max: 18, show: db }, { key: 'midHz', name: 'Middle at', min: 200, max: 8000, show: hz, log: true }, { key: 'highGainDb', name: 'Treble', min: -18, max: 18, show: db }] },
-  'million.compressor': { name: 'Compressor', short: 'Comp', knobs: [{ key: 'attackMs', name: 'Attack', min: 0.1, max: 200, show: ms, log: true }, { key: 'releaseMs', name: 'Release', min: 10, max: 2000, show: ms, log: true }, { key: 'thresholdDb', name: 'Threshold', min: -60, max: 0, show: db }, { key: 'ratio', name: 'Ratio', min: 1, max: 20, show: (n) => `${n.toFixed(1)} : 1`, log: true }, { key: 'makeupDb', name: 'Gain', min: 0, max: 24, show: db }] },
-  'million.delay': { name: 'Delay', short: 'Delay', knobs: [{ key: 'timeMs', name: 'Time', min: 20, max: 1500, show: ms, log: true }, { key: 'feedback', name: 'Repeats', min: 0, max: 0.9, show: pc }, { key: 'mix', name: 'Amount', min: 0, max: 1, show: pc }] },
-  'million.reverb': { name: 'Reverb', short: 'Reverb', knobs: [{ key: 'decaySec', name: 'Length', min: 0.2, max: 8, show: (n) => `${n.toFixed(1)} s`, log: true }, { key: 'damping', name: 'Darkness', min: 0, max: 1, show: pc }, { key: 'mix', name: 'Amount', min: 0, max: 1, show: pc }] },
-};
-function KnobRow({ knob, value, onTurn, onDone }: { knob: Knob; value: number; onTurn: (v: number) => void; onDone: (v: number) => void }) {
-  const [live, setLive] = useState<number | null>(null), to = (v: number) => (knob.log ? Math.log(v / knob.min) / Math.log(knob.max / knob.min) : (v - knob.min) / (knob.max - knob.min)), back = (x: number) => (knob.log ? knob.min * Math.pow(knob.max / knob.min, x) : knob.min + x * (knob.max - knob.min));
-  const now = live ?? value;
-  return <View style={{ marginTop: 14 }}><View style={[s.between, { alignItems: 'center' }]}><Txt style={{ fontWeight: '600' }}>{knob.name}</Txt><View style={s.value}><Txt style={{ fontSize: 14, fontVariant: ['tabular-nums'] }}>{knob.show(now)}</Txt></View></View>
-    <Slider label={knob.name} value={to(value)} text={knob.show(now)} onChange={(x) => { setLive(back(x)); onTurn(back(x)); }} onDone={(x) => { setLive(null); onDone(back(x)); }} /></View>;
-}
-/** How much of a preset is heard. */
-function Blend({ value, onTurn, onDone }: { value: number; onTurn: (v: number) => void; onDone: (v: number) => void }) {
-  const [live, setLive] = useState<number | null>(null), now = live ?? value, round = (x: number) => Math.round(x * 100) / 100;
-  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8 }}><Txt style={{ fontSize: 14, fontWeight: '600' }}>Blend</Txt><View style={u.grow}><Slider label="Blend" value={value} text={pc(now)} color={C.brand} onChange={(x) => { setLive(round(x)); onTurn(round(x)); }} onDone={(x) => { setLive(null); onDone(round(x)); }} /></View><Txt style={{ width: 44, textAlign: 'right', fontSize: 14, fontVariant: ['tabular-nums'] }}>{pc(now)}</Txt></View>;
-}
-export function EffectsPanel() {
-  const v = useStudio(), track = v.project.tracks.find((t) => t.id === v.trackId), [editing, setEditing] = useState(-1), { width } = useWindowDimensions(), st = studio();
-  if (!track) return <View style={u.grow}><PanelTop title="Effects" /><Txt style={s.none}>Add a track first.</Txt></View>;
-  const on = presetOf(track), any = track.effects.some((e) => e.enabled), size = (width - 32 - 24) / 3;
-  if (editing >= 0 && track.effects[editing]) {
-    const fx = track.effects[editing], about = EFFECTS[fx.type], turned = (key: string, x: number) => changeEffect(v.project, track.id, editing, { params: { ...fx.params, [key]: x }, enabled: true });
-    return (
-      <View style={u.grow}>
-        <View style={[s.top, { marginTop: 8 }]}><Round icon="back" label="Back to effects" onPress={() => setEditing(-1)} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]} lines={1}>{on >= 0 ? PRESETS[on].name : 'My settings'}</Txt></View>
-        <View style={s.fxTabs}>{track.effects.map((e, i) => <Tap key={e.id} label={EFFECTS[e.type]?.name ?? e.type} on={i === editing} onPress={() => setEditing(i)} style={[s.fxTab, i === editing && { backgroundColor: C.brand }]}><Txt style={{ fontSize: 13, fontWeight: '600', color: i === editing ? C.ink : e.enabled ? C.white : C.faint }}>{EFFECTS[e.type]?.short ?? '?'}</Txt></Tap>)}</View>
-        <ScrollView contentContainerStyle={{ paddingBottom: 14 }}><View style={[u.card, s.fxCard]}>
-          <View style={s.between}><Toggle label={about?.name ?? fx.type} value={fx.enabled} onChange={(enabled) => st.fx(changeEffect(v.project, track.id, editing, { enabled }), 'Changed effects')} /><Txt style={{ fontSize: 19, fontWeight: '700' }}>{about?.name ?? fx.type}</Txt><View style={{ width: 48 }} /></View>
-          <View style={!fx.enabled && u.off}>{about?.knobs.map((k) => <KnobRow key={`${fx.id}${k.key}`} knob={k} value={fx.params[k.key]} onTurn={(x) => st.fx(turned(k.key, x), '', true)} onDone={(x) => st.fx(turned(k.key, x), 'Changed effects')} />)}</View>
-        </View></ScrollView>
-      </View>
-    );
-  }
-  const tile = (name: string, i: number) => { const active = i < 0 ? !any : i === on; let d = ''; const n = 13; for (let k = 0; k < n; k++) { const h = i < 0 ? 1.5 : 5 + 21 * Math.abs(Math.sin((k + 1) * (0.55 + i * 0.37)) * Math.cos(k * 0.21 * (i + 1))); d += `M${8 + k * 5} ${30 - h}V${30 + h}`; }
-    return <Tap key={name} label={name} on={active} onPress={() => { engine.feel(); st.fx(applyPreset(v.project, track.id, i < 0 ? null : i), i < 0 ? 'Effects off' : `Effect: ${name}`); }} style={{ width: size }}><View style={[s.tile, active && s.tileOn]}><Svg width={76} height={60}><Path d={d} stroke={active ? C.ink : C.white} strokeWidth={3} strokeLinecap="round" /></Svg></View><Txt style={[s.tileName, active && { color: C.white }]} lines={1}>{name}</Txt></Tap>; };
-  return (
-    <View style={u.grow}>
-      <PanelTop title={track.name} />
-      <ScrollView contentContainerStyle={s.grid}>{tile('No effects', -1)}{PRESETS.map((x, i) => tile(x.name, i))}</ScrollView>
-      {/* What is chosen, how much of it, and the way to everything else. */}
-      <View style={[u.card, s.now]}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={u.grow}><Txt style={{ fontWeight: '700', fontSize: 16 }}>{!any ? 'No effects' : on >= 0 ? PRESETS[on].name : 'My settings'}</Txt><Txt lines={1} style={u.note}>{!any ? 'The voice as it was recorded' : on >= 0 ? PRESETS[on].about : track.effects.filter((e) => e.enabled).map((e) => EFFECTS[e.type]?.name ?? e.type).join(', ')}</Txt></View>
-          <Tap label="Advanced effects" onPress={() => { if (!track.effects.length) st.edit(applyPreset(v.project, track.id, 0), 'Changed effects'); setEditing(0); }} style={s.advanced}><Icon name="tune" size={16} /><Txt style={{ fontSize: 13, fontWeight: '600' }}>Advanced</Txt></Tap>
-        </View>
-        {any && on >= 0 && <Blend value={amountOf(track)} onTurn={(x) => st.fx(setAmount(v.project, track.id, x), '', true)} onDone={(x) => st.fx(setAmount(v.project, track.id, x), 'Changed effects')} />}
-      </View>
-    </View>
-  );
-}
-
 const s = StyleSheet.create({
   grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: 6, backgroundColor: 'rgba(255,255,255,0.3)' }, top: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 6, height: 48 }, pad: { paddingHorizontal: 20 }, between: { flexDirection: 'row', justifyContent: 'space-between' },
   words: { flex: 1, overflow: 'hidden', paddingHorizontal: 20, paddingTop: 6 }, saved: { fontSize: 22, fontWeight: '700' }, savedNote: { color: C.soft, marginTop: 6, lineHeight: 21 }, wordKind: { alignSelf: 'flex-start', borderRadius: 10, paddingHorizontal: 9, paddingVertical: 2, marginBottom: 6 }, word: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
@@ -202,6 +146,4 @@ const s = StyleSheet.create({
   live: { position: 'absolute', right: 0, top: 0, bottom: 0, backgroundColor: C.brand, borderTopRightRadius: 14, borderBottomRightRadius: 14 }, under: { minHeight: 74, justifyContent: 'center' }, level: { flexDirection: 'row', gap: 3, marginTop: 9 }, levelBit: { flex: 1, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.18)' },
   count: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' }, countText: { fontSize: 84, fontWeight: '800', color: C.brand }, none: { color: C.soft, padding: 20, lineHeight: 22 },
   cuts: { flexDirection: 'row', gap: 4 }, cut: { width: 34, height: 30, borderRadius: 15, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' }, cells: { flexDirection: 'row', gap: 3 }, cell: { height: 56, borderRadius: 10, overflow: 'hidden' }, cellName: { fontSize: 12, fontWeight: '600', color: C.brand, textAlign: 'center', marginTop: 4 }, hint: { color: C.soft, fontSize: 14, textAlign: 'center', marginTop: 16 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingHorizontal: 16, paddingBottom: 12 }, tile: { height: 92, borderRadius: 16, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }, tileOn: { backgroundColor: C.brand, borderWidth: 3, borderColor: C.white }, tileName: { fontSize: 13, fontWeight: '600', color: C.soft, marginTop: 6 },
-  now: { marginHorizontal: 14, marginBottom: 10, padding: 14, borderRadius: 22 }, advanced: { height: 38, borderRadius: 19, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: C.chip }, fxTabs: { flexDirection: 'row', gap: 7, paddingHorizontal: 14, marginVertical: 10 }, fxTab: { flex: 1, height: 52, borderRadius: 16, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }, fxCard: { marginHorizontal: 14, padding: 18, paddingTop: 14 }, value: { borderRadius: 10, paddingHorizontal: 11, paddingVertical: 5, backgroundColor: C.black },
 });

@@ -6,7 +6,10 @@
 
 #include <chrono>
 #include <cmath>
+#include <complex>
 #include <cstdio>
+
+#include "fft.h"
 
 namespace million {
 using Clock = std::chrono::steady_clock;
@@ -119,6 +122,7 @@ Result Engine::setSong(const SongSpec& song) {
   song_ = song;
   controls_ = std::make_shared<MixControls>(song_);
   controls_->meter.track = meter_;
+  controls_->watch.track = watched_.first; controls_->watch.effect = watched_.second; seenAt_ = 0;
   return {};
 }
 
@@ -341,15 +345,38 @@ bool Engine::setEffectEnabled(int t, int e, bool on) {
   std::lock_guard<std::mutex> l(mutex_);
   auto* list = effectsOf(t);
   if (!list || e < 0 || e >= kMaxEffects || size_t(e) >= list->size()) return false;
-  (t == -1 ? controls_->master : *track(t)).effectOn[e] = (*list)[size_t(e)].enabled = on;
+  TrackControls& c = t == -1 ? controls_->master : *track(t);
+  c.chains[c.chain.load()].on[e] = (*list)[size_t(e)].enabled = on;
   return true;
+}
+bool Engine::setEffects(int t, const std::vector<EffectSpec>& effects) {
+  // A change that is still fading in is through after a moment.
+  for (int tries = 0; tries < 40; ++tries) {
+    {
+      std::lock_guard<std::mutex> l(mutex_);
+      if (!track(t)) return false;
+      if (!open_) { song_.tracks[size_t(t)].effects = effects; TrackControls& c = *track(t); c.chains[c.chain.load()].take(effects); return true; }
+      waiting_.fetch_add(1);
+      bool done = false, playing = false;
+      {
+        std::lock_guard<std::mutex> inner(sessionMutex_);
+        if (Session* s = current_.load()) { playing = true; done = s->rechain(size_t(t), effects); }
+      }
+      waiting_.fetch_sub(1);
+      if (done) { song_.tracks[size_t(t)].effects = effects; return true; }
+      if (!playing) return false;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(3));
+  }
+  return false;
 }
 bool Engine::setEffectParams(int t, int e, const std::vector<std::pair<std::string, float>>& params) {
   std::lock_guard<std::mutex> l(mutex_);
   auto* list = effectsOf(t);
   if (!list || e < 0 || e >= kMaxEffects || size_t(e) >= list->size()) return false;
   EffectSpec& spec = (*list)[size_t(e)];
-  TrackControls& c = t == -1 ? controls_->master : *track(t);
+  TrackControls& all = t == -1 ? controls_->master : *track(t);
+  ChainControls& c = all.chains[all.chain.load()];
   const auto info = effectParams(spec.type);
   for (const auto& [name, value] : params) {
     if (!std::isfinite(value)) return false;
@@ -358,6 +385,41 @@ bool Engine::setEffectParams(int t, int e, const std::vector<std::pair<std::stri
     for (size_t k = 0; k < info.size() && k < kMaxParams; ++k) if (name == info[k].name) c.param[e][k] = std::clamp(value, info[k].min, info[k].max);
   }
   return true;
+}
+void Engine::watchEffect(int t, int e) {
+  std::lock_guard<std::mutex> l(mutex_);
+  watched_ = {t, e};
+  controls_->watch.track = t; controls_->watch.effect = e; controls_->watch.reduction = 0;
+}
+Engine::Seen Engine::seen() {
+  constexpr size_t kSize = 2048;
+  Seen out;
+  std::vector<std::complex<float>> x(kSize);
+  {
+    std::lock_guard<std::mutex> l(mutex_);
+    Watch& w = controls_->watch;
+    out.reduction = w.reduction.exchange(0);
+    const uint32_t end = w.at.load(std::memory_order_acquire);
+    if (end == seenAt_ || end < kSize) return out;
+    seenAt_ = end; out.fresh = true;
+    for (size_t i = 0; i < kSize; ++i) {
+      const size_t from = size_t((end - uint32_t(kSize) + uint32_t(i)) % Watch::kFrames) * 2;
+      const float a = w.sound[from].load(std::memory_order_relaxed), b = w.sound[from + 1].load(std::memory_order_relaxed);
+      out.peak = std::max({out.peak, std::fabs(a), std::fabs(b)});
+      x[i] = 0.5f * (a + b) * (0.5f - 0.5f * std::cos(6.2831853f * float(i) / float(kSize)));
+      if (i % 16 == 0 && i >= kSize - 96 * 16) { const size_t k = (i - (kSize - 96 * 16)) / 16; out.sides[2 * k] = a; out.sides[2 * k + 1] = b; }
+    }
+  }
+  static const auto turn = [] { std::vector<std::complex<float>> t(kSize / 2); for (size_t i = 0; i < t.size(); ++i) t[i] = std::polar(1.0f, -6.2831853f * float(i) / float(kSize)); return t; }();
+  fft(x, turn);
+  for (size_t b = 0; b < out.bands.size(); ++b) {
+    const auto place = [&](double k) { return 40 * std::pow(400.0, k / double(out.bands.size())) * double(kSize) / kRate; };
+    const double lo = place(double(b)), hi = std::max(place(double(b) + 1), lo + 1);
+    float top = 0;
+    for (size_t k = size_t(lo); k <= size_t(hi) && k < kSize / 2; ++k) top = std::max(top, std::abs(x[k]));
+    out.bands[b] = 20 * std::log10(std::max(1e-6f, top * 4 / float(kSize)));
+  }
+  return out;
 }
 bool Engine::setMasterGain(float g) {
   std::lock_guard<std::mutex> l(mutex_);

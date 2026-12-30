@@ -269,6 +269,12 @@
       "kind": "icon",
       "licence": "Million Studio logo, not covered by the MPL",
       "origin": "Supplied by the owner on 2026-12-28 (the file name says it was made with Google Gemini), then traced to curves and coloured"
+    },
+    {
+      "path": "app/assets/units/*.webp",
+      "kind": "pictures of the Milli units and preset covers",
+      "licence": "MPL-2.0",
+      "origin": "Our own designs, drawn by the scripts in art/ with Blender. Letters come from fonts under the SIL Open Font License and are only drawn into the pictures. No font is in the app"
     }
   ],
   "fonts": {

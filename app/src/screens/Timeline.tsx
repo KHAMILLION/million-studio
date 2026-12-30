@@ -6,7 +6,8 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, PanResponder, ScrollView, StyleSheet, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
-import { deleteRegion, framesPerBar, framesPerBeat, fxOn, gridSteps, loopOf, moveRegion, moveRegionTo, regions, snapFrame, splitRegion, treatmentOf, trimRegion, type Loop, type Region } from '../edit';
+import { deleteRegion, framesPerBar, framesPerBeat, gridSteps, loopOf, moveRegion, moveRegionTo, regions, snapFrame, splitRegion, treatmentOf, trimRegion, type Loop, type Region } from '../edit';
+import { fxOn } from '../effects';
 import { beatsPerBar, type Project } from '../format';
 import { engine } from '../engine';
 import { useNav } from '../nav';

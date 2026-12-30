@@ -22,14 +22,20 @@ class Effect {
   virtual void set(size_t place, float value) noexcept = 0;
   // How long sound can continue after the input stops, in seconds.
   virtual float tailSeconds() const { return 0.0f; }
+  // The most it turned the sound down since the last call, in dB: 0 or less.
+  virtual float reduction() noexcept { return 0.0f; }
 };
 
 // "million.eq", "million.compressor", "million.delay", "million.reverb",
-// "million.limiter". The limiter answers 63 samples late, because it looks ahead.
+// "million.limiter", "million.deesser", "million.gate", "million.heat",
+// "million.drive", "million.motion", "million.wide". The limiter answers 63
+// samples late, because it looks ahead.
 // Returns null for a type this version does not know.
 std::unique_ptr<Effect> makeEffect(const std::string& type);
 
 struct ParamInfo { const char* name; float min, max, initial; };
 std::vector<ParamInfo> effectParams(const std::string& type);
+// How much of one processor core an effect needs here, 0 to 1. Takes a moment.
+double effectCost(const std::string& type);
 
 }  // namespace million

@@ -224,7 +224,7 @@ export function PitchPanel() {
         <View style={{ flexGrow: 1, justifyContent: 'space-evenly', gap: 10, paddingTop: 10 }}>
           <View>{tall > 0 && <BigKnob label="Tuning" word={levelWord} rest={FIRST_LEVEL} size={Math.max(100, Math.min(216, tall - 298))} value={tune.level} on={on} onChange={(level) => { if (track.tune) st.tune({ level }, true); }} onDone={(level) => start({ level })} />}<View style={s.find}><FindKey /></View></View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 10 }}>
-            {STYLES.map((x) => { const active = on && x.id === style.id; return <Tap key={x.id} label={x.name} on={active} onPress={() => { engine.feel(); void st.tuneStyle(x.id); }} style={{ width: 74, alignItems: 'center' }}><View style={[s.disc, active && { backgroundColor: C.brand }]}><Svg width={36} height={36}><Path d={PICTURES[x.id]} stroke={active ? C.ink : C.white} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg></View><Txt lines={1} style={[s.discName, active && { color: C.white }]}>{x.name}</Txt></Tap>; })}
+            {STYLES.map((x) => { const active = on && x.id === style.id; return <Tap key={x.id} label={x.name} on={active} onPress={() => { engine.feel(); if (active) st.tune({ on: false }); else void st.tuneStyle(x.id); }} style={{ width: 74, alignItems: 'center' }}><View style={[s.disc, active && { backgroundColor: C.brand }]}><Svg width={36} height={36}><Path d={PICTURES[x.id]} stroke={active ? C.ink : C.white} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg></View><Txt lines={1} style={[s.discName, active && { color: C.white }]}>{x.name}</Txt></Tap>; })}
           </ScrollView>
           <Tap label="Advanced tuning" onPress={() => setPage('advanced')} style={s.more}><Icon name="mixer" size={17} /><Txt style={{ fontSize: 14, fontWeight: '600' }}>Advanced tuning</Txt>{isAdvanced(track.tune) && <View style={s.changed} />}</Tap>
         </View>
@@ -247,7 +247,7 @@ function KnobRow({ k, tune }: { k: Knob; tune: Tune }) {
   const [live, setLive] = useState<number | null>(null), st = studio(), value = live ?? tune[k.key];
   return (
     <View style={{ marginTop: 14 }}><View style={s.knobTop}><View style={u.grow}><Txt style={{ fontWeight: '600' }}>{k.name}</Txt><Txt style={u.note}>{k.note}</Txt></View><View style={s.value}><Txt style={{ fontSize: 14, fontVariant: ['tabular-nums'] }}>{k.show(value)}</Txt></View></View>
-      <Slider calm label={k.name} value={k.to(tune[k.key])} text={k.show(value)} color={C.brand} rest={k.rest} from={k.from} onChange={(x) => { const n = k.back(x); setLive(n); st.tune({ [k.key]: n }, true); }} onDone={(x) => { setLive(null); st.tune({ [k.key]: k.back(x) }); }} /></View>
+      <Slider calm label={k.name} value={k.to(tune[k.key])} text={k.show(value)} color={C.brand} rest={k.rest ?? k.to(NEW_TUNE[k.key])} from={k.from} onChange={(x) => { const n = k.back(x); setLive(n); st.tune({ [k.key]: n }, true); }} onDone={(x) => { setLive(null); st.tune({ [k.key]: k.back(x) }); }} /></View>
   );
 }
 function Advanced({ track, onClose, onNotes }: { track: Track; onClose: () => void; onNotes: () => void }) {

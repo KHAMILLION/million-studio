@@ -29,6 +29,10 @@ internal object Native {
   external fun status(): String
   external fun setEffectEnabled(track: Int, effect: Int, on: Boolean): Boolean
   external fun setEffectParams(track: Int, effect: Int, params: String): Boolean
+  external fun setEffects(track: Int, lines: String): Boolean
+  external fun watchEffect(track: Int, effect: Int)
+  external fun seen(): String
+  external fun effectCost(type: String): Double
   external fun listenStart(): String
   external fun listen(): String
   external fun measureMix(song: Long): String
