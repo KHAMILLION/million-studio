@@ -9,7 +9,9 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { NavContext, type Screen } from './nav';
 import { player, usePlayer } from './player';
 import { Bottom, FullPlayer, HOME } from './screens/Bottom';
-import { Create, NewTrack, SongPage, Songs } from './screens/Home';
+import { Account } from './screens/Account';
+import { Create, Home, NewTrack, SongPage, Songs } from './screens/Home';
+import { LaterScreen } from './screens/Later';
 import { Export, Guide, Licences, PhoneTest } from './screens/More';
 import { Settings } from './screens/Settings';
 import { StudioScreen } from './screens/Studio';
@@ -54,11 +56,11 @@ export default function App() {
         const [ok] = await Promise.all([st.resume(last), new Promise((r) => setTimeout(r, 1200))]);
         // Read by the automatic test that kills the app during a recording.
         console.log(`MILLION_SESSION ${JSON.stringify({ ok, song: st.view.project.id === last.projectId, takes: st.view.project.assets.length, frames: st.view.project.assets.map((a) => a.frames), message: st.view.message })}`);
-        if (ok) { nav.start({ name: 'songs' }, { name: 'song', id: last.projectId }, { name: 'studio' }); return; }
+        if (ok) { nav.start({ name: 'home' }, { name: 'studio' }); return; }
       }
       clearSession();
       await logoSeen();
-      nav.start({ name: 'create' });
+      nav.start({ name: 'home' });
     })();
   }, [nav, shownAt]);
 
@@ -66,7 +68,7 @@ export default function App() {
   const inside = stack[stack.length - 1]?.name === 'studio', back = useCallback(() => { if (inside || stack.length < 2) return false; nav.back(); return true; }, [inside, stack.length, nav]);
   useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', back); return () => sub.remove(); }, [back]);
 
-  const top = stack[stack.length - 1], home = !!top && ['create', 'songs', 'song', 'settings'].includes(top.name), place = HOME.findIndex((x) => x === top?.name), listening = home || top?.name === 'guide' || top?.name === 'licences';
+  const top = stack[stack.length - 1], home = !!top && ['home', 'create', 'songs', 'song', 'account', 'settings'].includes(top.name), place = HOME.findIndex((x) => x === top?.name), listening = home || top?.name === 'guide' || top?.name === 'licences';
   // The engine belongs to the studio while it is open.
   useEffect(() => { if (top && !listening) void player().close(); }, [top, listening]);
   // Android draws the keyboard over the app. What it covers is taken off the bottom, unless Android has already made the window smaller.
@@ -78,8 +80,8 @@ export default function App() {
         <StatusBar barStyle="light-content" />
         <NavContext.Provider value={nav}>
           <View style={{ flex: 1 }}>
-          {!top ? null : place >= 0 ? <Pages at={place} count={HOME.length} onGo={(i) => nav.go({ name: HOME[i] })}>{top.name === 'create' ? <Create /> : top.name === 'songs' ? <Songs /> : <Settings onEdge={() => nav.go({ name: 'create' })} />}</Pages> : top.name === 'song' ? <SongPage id={top.id} /> : top.name === 'newTrack' ? <NewTrack /> : top.name === 'studio' ? <StudioScreen />
-            : top.name === 'export' ? <Export parts={top.name === 'export' ? top.parts : undefined} /> : top.name === 'phoneTest' ? <PhoneTest /> : top.name === 'guide' ? <Guide kind={top.kind} /> : <Licences />}
+          {!top ? null : place >= 0 ? <Pages at={place} count={HOME.length} onGo={(i) => nav.go({ name: HOME[i] })}>{top.name === 'home' ? <Home /> : top.name === 'create' ? <Create /> : top.name === 'songs' ? <Songs /> : top.name === 'account' ? <Account /> : <Settings onEdge={() => nav.go({ name: 'account' })} />}</Pages> : top.name === 'song' ? <SongPage id={top.id} /> : top.name === 'newTrack' ? <NewTrack /> : top.name === 'studio' ? <StudioScreen />
+            : top.name === 'export' ? <Export parts={top.name === 'export' ? top.parts : undefined} /> : top.name === 'phoneTest' ? <PhoneTest /> : top.name === 'guide' ? <Guide kind={top.kind} /> : top.name === 'later' ? <LaterScreen key={top.id} id={top.id} /> : <Licences />}
           {home && !keys && <Bottom on={top.name} />}
           {top && <Notice low={top.name === 'studio' ? 128 : home ? 84 : 24} />}
           </View>

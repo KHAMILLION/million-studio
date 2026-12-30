@@ -6,11 +6,12 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
-import { deleteTake, keepChosen, pickTake, regions, takeAt } from '../edit';
+import { deleteTake, keepChosen, pickTake, regions, setTrack, takeAt } from '../edit';
 import { engine, type Input, type InputKind } from '../engine';
 import { studio, useStudio } from '../studio';
-import { Icon } from '../ui/icons';
-import { Button, Dots, Menu, Tap, Txt, u } from '../ui/parts';
+import { Icon, type IconName } from '../ui/icons';
+import { TrackIcon } from '../ui/TrackIcon';
+import { Bare, Button, Dots, Menu, Tap, Txt, u } from '../ui/parts';
 import { useClosePanel } from '../ui/slide';
 import { C, shade } from '../ui/theme';
 import { RATE } from '../ui/time';
@@ -19,9 +20,9 @@ import { BigLane } from './Timeline';
 
 // The panels that open over the tracks: Voice and Takes. Effects and Pitch have files of their own.
 
-export function PanelTop({ title, right }: { title: string; right?: ReactNode }) {
-  const close = useClosePanel();
-  return <View><View style={s.grab} /><View style={s.top}><Icon name="mic" size={21} color={C.brand} /><Txt style={[u.grow, { fontWeight: '600' }]} lines={1}>{title}</Txt>{right}<Tap label="Close panel" onPress={close} style={u.bare}><Icon name="x" /></Tap></View></View>;
+export function PanelTop({ title, right, icon }: { title: string; right?: ReactNode; icon?: IconName }) {
+  const close = useClosePanel(), v = useStudio(), index = v.project.tracks.findIndex((t) => t.id === v.trackId), track = v.project.tracks[index];
+  return <View><View style={s.grab} /><View style={s.top}>{icon || !track ? <Icon name={icon ?? 'mic'} size={21} color={C.brand} /> : <TrackIcon track={track} index={index} on playing={v.mode !== 'stopped'} size={21} />}<Txt style={[u.grow, { fontWeight: '600' }]} lines={1}>{title}</Txt>{right}<Tap label="Close panel" onPress={close} style={u.bare}><Icon name="x" /></Tap></View></View>;
 }
 
 // ---- Voice ----
@@ -64,8 +65,9 @@ export function useInputs(): Input[] {
   return list;
 }
 export function useMicMenu() {
-  const v = useStudio(), inputs = useInputs(), [open, setOpen] = useState(false), chosen = v.settings.input ?? 'auto', has = (k: InputKind) => inputs.some((x) => x.kind === k);
-  const pick = (input?: InputKind) => () => studio().changeSettings({ input });
+  const v = useStudio(), inputs = useInputs(), [open, setOpen] = useState(false), track = v.project.tracks.find((t) => t.id === v.trackId), chosen = (track?.input as InputKind | undefined) ?? v.settings.input ?? 'auto', has = (k: InputKind) => inputs.some((x) => x.kind === k);
+  // A track that has a microphone of its own keeps that apart from the setting for all.
+  const pick = (input?: InputKind) => () => { if (track?.input) studio().edit(setTrack(studio().view.project, track.id, { input }), 'Changed a track', { sound: false }); else void studio().changeSettings({ input }); };
   return {
     name: INPUT_NAMES[chosen], missing: chosen !== 'auto' && !has(chosen), show: () => setOpen(true),
     menu: <Menu title="Record from" onClose={() => setOpen(false)} items={open ? [
@@ -87,11 +89,12 @@ export function VoicePanel() {
   const words = v.project.lyrics.filter((l) => l.text.trim());
   return (
     <View style={u.grow}>
-      <PanelTop title={track?.name ?? 'Voice'} right={recording ? null : <MicChoice />} />
+      <PanelTop title={track?.name ?? 'Voice'} right={recording ? null : <><Bare icon="fork" label="Tuner" onPress={() => studio().set({ panel: 'tuner' })} /><MicChoice /></>} />
       <View style={s.words}>
         {last && !recording ? <Txt style={s.saved}>{last.takes > 1 ? `Take ${last.takes} saved` : 'Take saved'}</Txt>
-          : words.length ? <ScrollView showsVerticalScrollIndicator={false} nestedScrollEnabled>{words.map((l) => <View key={l.id} style={{ marginBottom: 14 }}><View style={[s.wordKind, { backgroundColor: shade(l.kind).bg }]}><Txt style={{ fontSize: 12, fontWeight: '700', color: shade(l.kind).ink }}>{l.name}</Txt></View><Txt style={s.word}>{l.text.trim()}</Txt></View>)}</ScrollView>
+          : words.length ? <ScrollView showsVerticalScrollIndicator={false} nestedScrollEnabled>{words.map((l) => <View key={l.id} style={{ marginBottom: 14 }}>{l.name ? <View style={[s.wordKind, { backgroundColor: shade(l.kind).bg }]}><Txt style={{ fontSize: 12, fontWeight: '700', color: shade(l.kind).ink }}>{l.name}</Txt></View> : null}<Txt style={s.word}>{l.text.trim()}</Txt></View>)}</ScrollView>
           : <Txt style={s.saved}>{recording ? 'Recording' : 'Ready to record'}</Txt>}
+        {v.round > 0 && <View style={s.round}><Icon name="loop" size={15} color={C.ink} /><Txt style={{ fontWeight: '700', color: C.ink }}>{`Take ${v.round}`}</Txt></View>}
       </View>
       <View><BigLane height={lane} />{recording && <LiveTake lane={lane} />}{v.counting > 0 && <View pointerEvents="none" style={s.count}><Txt style={s.countText}>{v.counting}</Txt></View>}</View>
       <View style={s.under}>{recording ? <MicLevel /> : last ? <View style={[u.pair, s.pad]}>{last.takes > 1 && <Button label={`See ${last.takes} takes`} style={u.grow} onPress={() => studio().set({ regionId: last.id, panel: 'takes' })} />}<Button label="Record again" style={u.grow} onPress={() => studio().record()} /></View> : null}</View>
@@ -143,6 +146,7 @@ const s = StyleSheet.create({
   grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: 6, backgroundColor: 'rgba(255,255,255,0.3)' }, top: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 6, height: 48 }, pad: { paddingHorizontal: 20 }, between: { flexDirection: 'row', justifyContent: 'space-between' },
   words: { flex: 1, overflow: 'hidden', paddingHorizontal: 20, paddingTop: 6 }, saved: { fontSize: 22, fontWeight: '700' }, savedNote: { color: C.soft, marginTop: 6, lineHeight: 21 }, wordKind: { alignSelf: 'flex-start', borderRadius: 10, paddingHorizontal: 9, paddingVertical: 2, marginBottom: 6 }, word: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
   mic: { height: 38, borderRadius: 19, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: C.glass },
+  round: { position: 'absolute', right: 20, top: 8, height: 32, borderRadius: 16, paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.brand },
   live: { position: 'absolute', right: 0, top: 0, bottom: 0, backgroundColor: C.brand, borderTopRightRadius: 14, borderBottomRightRadius: 14 }, under: { minHeight: 74, justifyContent: 'center' }, level: { flexDirection: 'row', gap: 3, marginTop: 9 }, levelBit: { flex: 1, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.18)' },
   count: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' }, countText: { fontSize: 84, fontWeight: '800', color: C.brand }, none: { color: C.soft, padding: 20, lineHeight: 22 },
   cuts: { flexDirection: 'row', gap: 4 }, cut: { width: 34, height: 30, borderRadius: 15, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' }, cells: { flexDirection: 'row', gap: 3 }, cell: { height: 56, borderRadius: 10, overflow: 'hidden' }, cellName: { fontSize: 12, fontWeight: '600', color: C.brand, textAlign: 'center', marginTop: 4 }, hint: { color: C.soft, fontSize: 14, textAlign: 'center', marginTop: 16 },

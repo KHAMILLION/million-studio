@@ -6,8 +6,9 @@ import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, ScrollView, Share, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
-import { onlyTracks, songLength } from '../edit';
+import { framesPerBar, loopOf, onlyTracks, songLength } from '../edit';
 import { engine, type Loudness } from '../engine';
+import { formOf, inWords, KBPS, lossless, mbPerMinute, START, stepsOf, timeLeft, withType, type Choices } from '../exportform';
 import { toEngineSong, type Project } from '../format';
 import { NOTICES } from '../generated/notices';
 import { PROMPTS, SECTIONS, SONG_SHAPES } from '../guide';
@@ -17,9 +18,11 @@ import { unfinished } from '../master';
 import { findNotes, assetUri, coverUri, deleteFile, exportFile, type ExportType } from '../storage';
 import { studio, useStudio } from '../studio';
 import { Icon } from '../ui/icons';
-import { Button, Card, Heading, Line, Round, Tap, Txt, u } from '../ui/parts';
+import { useKept } from '../ui/keep';
+import { Button, Card, Heading, Line, Round, Tap, Toggle, Txt, u } from '../ui/parts';
 import { C } from '../ui/theme';
 import { Working } from '../ui/Working';
+import { Choice } from './Settings';
 
 // Export, the app's own settings, the phone test, the guide and the licences.
 
@@ -30,9 +33,7 @@ export function Top({ title }: { title: string }) {
 
 // ---- Export ----
 
-const FORMATS: { type: ExportType; name: string; note: string; mbPerMinute: number }[] = [
-  { type: 'wav', name: 'WAV', note: '24-bit, studio', mbPerMinute: 17.3 }, { type: 'mp3', name: 'MP3', note: '320 kbps', mbPerMinute: 2.4 }, { type: 'm4a', name: 'M4A', note: '256 kbps', mbPerMinute: 1.9 }, { type: 'aiff', name: 'AIFF', note: '24-bit, studio', mbPerMinute: 17.3 },
-];
+const FORMATS: { type: ExportType; name: string; note: string }[] = [{ type: 'wav', name: 'WAV', note: 'Studio quality' }, { type: 'mp3', name: 'MP3', note: 'Plays everywhere' }, { type: 'm4a', name: 'M4A', note: 'Small and clear' }, { type: 'aiff', name: 'AIFF', note: 'Studio quality' }];
 const MIME: Record<ExportType, string> = { wav: 'audio/x-wav', mp3: 'audio/mpeg', m4a: 'audio/mp4', aiff: 'audio/x-aiff' };
 type Made = { uri: string; name: string; type: ExportType };
 
@@ -46,24 +47,25 @@ function partsOf(p: Project): { key: string; title: string; note: string; files:
   ];
 }
 export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
-  const v = useStudio(), st = studio(), p = v.project, parts = partsOf(p), [on, setOn] = useState<Record<string, boolean>>(Object.fromEntries(asked.map((x) => [x, true]))), [format, setFormat] = useState<ExportType>('wav'), [made, setMade] = useState<Made[]>([]), [step, setStep] = useState(''), [share, setShare] = useState(0), [check, setCheck] = useState<Loudness | null>(null), [placed, setPlaced] = useState('');
+  const v = useStudio(), st = studio(), p = v.project, parts = partsOf(p), [form, setForm] = useKept<Choices>('export//form', START), [open, setOpen] = useState(false), [on, setOn] = useState<Record<string, boolean>>(Object.fromEntries(asked.map((x) => [x, true]))), [made, setMade] = useState<Made[]>([]), [step, setStep] = useState(''), [share, setShare] = useState(0), [check, setCheck] = useState<Loudness | null>(null), [placed, setPlaced] = useState(''), [left, setLeft] = useState('');
   const list = useRef<ScrollViewInstance>(null);
-  const files = parts.filter((x) => on[x.key]).flatMap((x) => x.files), minutes = songLength(p) / 48000 / 60, about = FORMATS.find((f) => f.type === format)!, size = Math.max(1, Math.round(minutes * about.mbPerMinute * files.length));
+  const files = parts.filter((x) => on[x.key]).flatMap((x) => x.files), loop = loopOf(p), whole = songLength(p), part = { from: Math.min(loop.start, whole), to: Math.min(loop.end, whole) }, format = form.type, minutes = whole / 48000 / 60, sized = form.part ? (part.to - part.from) / 48000 / 60 : minutes, size = Math.max(1, Math.round(sized * mbPerMinute(form) * files.length));
+  const bar = (f: number) => Math.round(f / framesPerBar(p)), choose = (c: Partial<Choices>) => { setForm({ ...form, ...c }); setMade([]); };
   // One export is a row of steps (mixing, then encoding, for each file). The bar shows all of them together.
-  const work = useRef({ step: 0, steps: 1, stopped: false });
-  useEffect(() => { if (!step) return; const t = setInterval(() => { const w = work.current; setShare((old) => Math.max(old, Math.min(1, (w.step + engine.exportProgress()) / w.steps))); }, 200); return () => clearInterval(t); }, [step]);
+  const work = useRef({ step: 0, steps: 1, stopped: false, begun: 0 });
+  useEffect(() => { if (!step) return; const t = setInterval(() => { const w = work.current, done = Math.min(1, (w.step + engine.exportProgress()) / w.steps); setLeft(timeLeft(done, Date.now() - w.begun)); setShare((old) => Math.max(old, Math.min(1, (w.step + engine.exportProgress()) / w.steps))); }, 200); return () => clearInterval(t); }, [step]);
   const cancel = useCallback(() => { work.current.stopped = true; engine.exportCancel(); }, []);
   const next = () => { if (work.current.stopped) throw new Error('Export cancelled'); work.current.step++; engine.exportBegin(); };
-  const mix = async (song: Project, uri: string) => { next(); await findNotes(song); return engine.exportWav(toEngineSong(song, assetUri(p)).song, uri, 24); };
+  const mix = async (song: Project, uri: string, bits: 16 | 24 | 32 = 24) => { next(); await findNotes(song); return engine.exportWav(toEngineSong(song, assetUri(p)).song, uri, bits); };
   /** Shows the export screen while `job` runs. Cancelling is not an error. */
   const busy = (steps: number, job: () => Promise<void>) => st.run('', async () => {
-    work.current = { step: -1, steps, stopped: false }; setShare(0);
+    work.current = { step: -1, steps, stopped: false, begun: Date.now() }; setShare(0); setLeft('');
     const seen = new Promise((r) => setTimeout(r, 1200)); // never just a flash
     try { await job(); setShare(1); await seen; await new Promise((r) => setTimeout(r, 300)); } catch (e) { if (!work.current.stopped) throw e; st.say('Export cancelled.'); } finally { setStep(''); }
   });
   const listen = () => busy(1, async () => { setStep('Checking the loudness'); const q = await st.matchMaster(), t = exportFile(p, 'wav', 'check'); try { await mix(q, t.uri); setCheck(await engine.loudness(t.uri)); } finally { deleteFile(t.uri); } });
-  const go = () => busy(files.length * (format === 'wav' ? 1 : 2), async () => {
-    const need = Math.max(size, minutes * 17.3) + 50, free = engine.deviceInfo().freeStorageMb, done: Made[] = [];
+  const go = () => busy(files.length * stepsOf(form), async () => {
+    const last = formOf(form, part), need = size + minutes * (last ? 40 : 17.3) + 50, free = engine.deviceInfo().freeStorageMb, done: Made[] = [];
     if (free < need) throw new Error(`This needs about ${Math.round(need)} MB, and only ${free} MB is free.`);
     setMade([]); setPlaced('');
     try {
@@ -74,12 +76,15 @@ export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
         const { part, song } = list[i];
         setStep([files.length > 1 ? `File ${i + 1} of ${files.length}` : '', part || 'Full song'].filter(Boolean).join(': '));
         const wav = exportFile(p, 'wav', part);
-        await mix(song, wav.uri);
-        if (!part) setCheck(await engine.loudness(wav.uri));
+        if (last) {
+          // The mix is kept as it is, with all its room, until the last step has made of it what was asked for.
+          const raw = exportFile(p, 'wav', `${part} mix`);
+          try { await mix(song, raw.uri, 32); next(); await engine.finishWav(raw.uri, wav.uri, last); if (!part && !form.part) { const l = await engine.loudness(raw.uri), peak = form.normalise ? -1 - l.peakDb : 0; setCheck({ ...l, lufs: l.lufs + peak, peakDb: l.peakDb + peak }); } } finally { deleteFile(raw.uri); }
+        } else { await mix(song, wav.uri, format === 'wav' ? form.bits : 24); if (!part) setCheck(await engine.loudness(wav.uri)); }
         let out = wav;
         if (format !== 'wav') {
           out = exportFile(p, format, part);
-          try { next(); if (format === 'mp3') await engine.encodeMp3(wav.uri, out.uri, 320, part ? `${p.title} (${part})` : p.title, coverUri(p)); else if (format === 'aiff') await engine.encodeAiff(wav.uri, out.uri, 24); else await engine.encodeM4a(wav.uri, out.uri, 256000); } finally { deleteFile(wav.uri); }
+          try { next(); if (format === 'mp3') await engine.encodeMp3(wav.uri, out.uri, form.kbps, part ? `${p.title} (${part})` : p.title, coverUri(p)); else if (format === 'aiff') await engine.encodeAiff(wav.uri, out.uri, form.bits === 16 ? 16 : 24); else await engine.encodeM4a(wav.uri, out.uri, form.kbps * 1000); } finally { deleteFile(wav.uri); }
         }
         done.push({ ...out, type: format });
       }
@@ -87,7 +92,7 @@ export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
   });
   const place = () => st.run('Saving', async () => { let where = ''; for (const f of made) where = await engine.saveToMusic(f.uri, f.name); setPlaced(where.includes('Music/Million Studio') ? 'Saved in your Music folder, under Million Studio.' : `Saved in ${where}`); });
   const verdict = !check ? '' : check.lufs <= -60 ? 'Silent' : check.peakDb > -1 ? 'Too loud' : check.lufs < -17 ? 'Quiet' : 'Ready';
-  const advice = !check ? 'Measures how loud streaming services will hear your song.' : verdict === 'Silent' ? 'Nothing can be heard in this mix.' : verdict === 'Too loud' ? `The peaks may distort online. Mastering, under Advanced, keeps them safe.` : verdict === 'Quiet' ? 'Quieter than most songs. Mastering, under Advanced, brings it up.' : 'Loudness and peaks are fine for streaming.';
+  const advice = !check ? 'Measures how loud streaming services will hear your song.' : verdict === 'Silent' ? 'Nothing can be heard in this mix.' : verdict === 'Too loud' ? `The peaks may distort online. Mastering, in the mixer, keeps them safe.` : verdict === 'Quiet' ? 'Quieter than most songs. Mastering, in the mixer, brings it up.' : 'Loudness and peaks are fine for streaming.';
   return (
     <View style={u.grow}>
       <Top title="Export" />
@@ -98,7 +103,15 @@ export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
         <View style={s.in}><Heading>What to export</Heading></View>
         <Card style={{ paddingVertical: 6 }}>{parts.map((x) => <Tap key={x.key} label={`${x.title}. ${x.note}`} on={!!on[x.key]} disabled={!x.files.length || !!v.busy} onPress={() => { setOn({ ...on, [x.key]: !on[x.key] }); setMade([]); }} style={s.pick}><View style={u.grow}><Txt style={{ fontSize: 16, fontWeight: '600' }}>{x.title}</Txt><Txt style={u.note}>{x.note}</Txt></View><View style={[s.tick, on[x.key] && x.files.length ? { backgroundColor: C.brand, borderColor: C.brand } : null]}>{on[x.key] && x.files.length ? <Icon name="check" size={17} color={C.ink} /> : null}</View></Tap>)}</Card>
         <View style={[s.in, s.gap]}><Heading>Format</Heading></View>
-        <View style={s.formats}>{FORMATS.map((f) => <Tap key={f.type} label={`${f.name}, ${f.note}`} on={format === f.type} disabled={!!v.busy} onPress={() => { setFormat(f.type); setMade([]); }} style={[s.format, format === f.type && { borderColor: C.brand, backgroundColor: '#0B2605' }]}><Txt style={{ fontSize: 16, fontWeight: '700', color: format === f.type ? C.brand : C.white }}>{f.name}</Txt><Txt style={{ fontSize: 12, marginTop: 1 }}>{f.note}</Txt></Tap>)}</View>
+        <View style={s.formats}>{FORMATS.map((f) => <Tap key={f.type} label={`${f.name}, ${f.note}`} on={format === f.type} disabled={!!v.busy} onPress={() => choose(withType(form, f.type))} style={[s.format, format === f.type && { borderColor: C.brand, backgroundColor: '#0B2605' }]}><Txt style={{ fontSize: 16, fontWeight: '700', color: format === f.type ? C.brand : C.white }}>{f.name}</Txt><Txt style={{ fontSize: 12, marginTop: 1 }}>{f.note}</Txt></Tap>)}</View>
+        <Card style={{ marginTop: 8 }}><Tap label={`Quality: ${inWords(form)}`} on={open} onPress={() => setOpen(!open)} style={u.row}><View style={u.grow}><Txt style={u.rowTitle}>Quality</Txt><Txt style={u.note}>{inWords(form)}</Txt></View><Icon name={open ? 'up' : 'chev'} size={18} color={C.soft} /></Tap>
+          {open && <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 14 }} pointerEvents={v.busy ? 'none' : 'auto'}>
+            {lossless(format) ? <Choice value={String(form.bits)} items={format === 'wav' ? [['16', '16-bit'], ['24', '24-bit'], ['32', '32 float']] : [['16', '16-bit'], ['24', '24-bit']]} onPick={(x) => choose({ bits: Number(x) as 16 | 24 | 32 })} /> : <Choice value={String(form.kbps)} items={KBPS[format as 'mp3' | 'm4a'].map((x): [string, string] => [String(x), String(x)])} onPick={(x) => choose({ kbps: Number(x) })} />}
+            <Choice value={String(form.rate)} items={[['44100', '44.1 kHz'], ['48000', '48 kHz']]} onPick={(x) => choose({ rate: Number(x) as 44100 | 48000 })} />
+            <Choice value={form.mono ? 'mono' : 'stereo'} items={[['stereo', 'Stereo'], ['mono', 'Mono']]} onPick={(x) => choose({ mono: x === 'mono' })} />
+            <Choice value={form.part ? 'part' : 'all'} items={[['all', 'Whole song'], ['part', `Bar ${bar(loop.start) + 1} to ${Math.max(bar(loop.start) + 1, bar(loop.end))}`]]} onPick={(x) => { if (x === 'part' && part.to - part.from < 4800) { st.say('Nothing is heard in the loop. Move it first'); return; } choose({ part: x === 'part' }); }} />
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}><View style={u.grow}><Txt style={u.rowTitle}>Normalise</Txt><Txt style={u.note}>Highest peak at -1 dB</Txt></View><Toggle label="Normalise" value={form.normalise} onChange={(normalise) => choose({ normalise })} /></View>
+          </View>}</Card>
         <View style={[s.in, s.gap, { flexDirection: 'row' }]}><View style={u.grow}><Heading>Release check</Heading></View><Txt style={{ fontWeight: '700', color: verdict === 'Ready' ? C.brand : '#FFC24A' }}>{verdict}</Txt></View>
         <View style={s.in}>{check && <View style={s.pair}><View style={u.grow}><Txt style={u.note}>Loudness</Txt><Txt style={s.number}>{check.lufs.toFixed(1)} LUFS</Txt></View><View style={u.grow}><Txt style={u.note}>Highest peak</Txt><Txt style={s.number}>{check.peakDb.toFixed(1)} dB</Txt></View></View>}<Txt style={{ color: C.soft, lineHeight: 21 }}>{advice}</Txt>{!check && <Button label="Check loudness" disabled={!!v.busy || !minutes} style={{ alignSelf: 'flex-start', marginTop: 12 }} onPress={listen} />}</View>
       </ScrollView>
@@ -106,7 +119,7 @@ export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
         <Txt style={{ textAlign: 'center', fontSize: 14, color: C.soft, marginBottom: 10 }}>{!minutes ? 'Record or import something first' : files.length ? `About ${size} MB` : 'Pick at least one'}</Txt>
         <Button label={files.length > 1 ? `Export ${files.length} files` : 'Export'} kind="main" disabled={!files.length || !minutes || !!v.busy} style={{ minHeight: 56, borderRadius: 28 }} onPress={go} />
       </View>
-      {step ? <Working title={step === 'Checking the loudness' ? step : 'Exporting your song'} note={step === 'Checking the loudness' ? '' : step} share={share} onCancel={cancel} /> : null}
+      {step ? <Working title={step === 'Checking the loudness' ? step : 'Exporting your song'} note={step === 'Checking the loudness' ? '' : [step, left].filter(Boolean).join('. ')} share={share} onCancel={cancel} /> : null}
     </View>
   );
 }

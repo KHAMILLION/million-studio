@@ -4,14 +4,14 @@
 
 import { Asset as BundledFile } from 'expo-asset';
 
-import { addImport, addTake, regions, treatRegion, UNTREATED, songLength, vocalIndex } from './edit';
+import { addImport, addRounds, addTake, regions, treatRegion, UNTREATED, songLength, vocalIndex } from './edit';
 import { addEffect, applyPreset, PRESETS, UNITS } from './effects';
 import { engine, LEVELS, suggestedLevel, type Level, type Status } from './engine';
 import { createProject, engineEffects, toEngineSong, type Project } from './format';
 import { player } from './player';
 import { masterChain, setFinish } from './master';
 import { changeTune, NOTES, notesOf, readNotes, setKey, sungUri, tuneText } from './tune';
-import { assetUri, findNotes, beginTake, coverUri, deleteFile, deleteProject, setCover, exportFile, newAudioFile, openProject, saveProject } from './storage';
+import { assetUri, findNotes, beginTake, coverUri, deleteFile, deleteProject, setCover, exportFile, newAudioFile, openProject, saveProject, backupFile, openBackup, packSongs, sizeOf } from './storage';
 
 // The feasibility test. It drives the same code as the buttons on the screen:
 // import, play, record, save, reopen, export. Pass marks were fixed before
@@ -94,9 +94,10 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
       return { pass: a.match > 0.95 && Math.abs(a.framesA - a.framesB) < 7200, detail: `Same music as the MP3: ${percent(a.match)}, starts ${(a.lagFrames / 48).toFixed(1)} ms later, decoder: ${r.decoder}` };
     });
 
-  await check('Play 8 tracks at once', async () => {
+  const most = LEVELS[level].tracks;
+  await check(`Play ${most} tracks at once`, async () => {
     const beat = project.tracks[0];
-    await load({ ...project, tracks: Array.from({ length: 8 }, (_, i) => ({ ...beat, id: `t${i}`, gainDb: -18 })) });
+    await load({ ...project, tracks: Array.from({ length: most }, (_, i) => ({ ...beat, id: `t${i}`, gainDb: -24 })) });
     const s = await playFor(options.seconds);
     return { pass: s.missedFrames === 0 && s.xruns <= 1 && s.outputPeak > 0.01, detail: describe(s) };
   });
@@ -237,6 +238,15 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     return { pass: a.match > 0.99 && Math.abs(a.lagFrames) < 50 && r.decoder === 'mp3' && l.lufs > -60, detail: `Same music as the WAV: ${percent(a.match)}, ${Math.round(e.bytes / 1024)} KB in ${seconds.toFixed(1)} seconds, encoder: ${e.encoder}, loudness ${l.lufs.toFixed(1)} LUFS` };
   });
 
+  await check('Export a part in 44.1 kHz, mono and normalised', async () => {
+    const wav = exportFile(project), out = exportFile(project, 'wav', 'part'), mp3 = exportFile(project, 'mp3', 'part');
+    await engine.exportWav(toEngineSong(project, assetUri(project)).song, wav.uri, 32);
+    const r = await engine.finishWav(wav.uri, out.uri, { rate: 44100, channels: 1, bits: 16, from: 48000, to: 144000, normalise: true }), file = await engine.inspectWav(out.uri), peak = await engine.peakBetween(out.uri, 0, file.frames);
+    const m = await engine.encodeMp3(out.uri, mp3.uri, 128, 'Part');
+    [wav, out, mp3].forEach((f) => deleteFile(f.uri));
+    return { pass: r.ok && file.sampleRate === 44100 && file.channels === 1 && file.bits === 16 && Math.abs(file.frames - 88200) < 3 && Math.abs(20 * Math.log10(peak) + 1) < 0.3 && m.bytes > 25000, detail: `${(file.frames / 44100).toFixed(2)} seconds, ${file.bits}-bit, turned ${r.gainDb.toFixed(1)} dB, highest peak ${(20 * Math.log10(peak)).toFixed(1)} dB` };
+  });
+
   await check('Change a clip: pitch, speed, reverse and noise', async () => {
     const base = addImport(createProject('Changes'), { ...project.assets[0] }), id = regions(base, base.tracks[0])[0].id, uri = assetUri(project), made: string[] = [], begin = Date.now();
     const make = async (change: Partial<typeof UNTREATED>) => {
@@ -318,9 +328,36 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     return { pass: early < 48000 && take.startFrame === 48000 && take.frames > 24000 && take.frames < 48000 * 2.2, detail: `${(take.frames / 48000).toFixed(2)} seconds recorded after a two second count-in` };
   });
 
+  await check('Takes in rounds, and how loud each track is', async () => {
+    await load({ ...project, tracks: [project.tracks[0], { ...project.tracks[0], id: 'quiet', mute: true }] });
+    const target = newAudioFile(project);
+    engine.setLoop(48000, 96000);
+    await engine.record(target.uri, 48000, 0, true);
+    await wait(3400);
+    const s = engine.status(), peaks = engine.trackPeaks(), take = await engine.stop();
+    engine.setLoop(0, 0);
+    const song = addRounds(createProject('Rounds'), { id: target.id, file: target.file, kind: 'recording', name: '', channels: 1, frames: take.frames, sampleRate: 48000 }, { start: take.startFrame, length: 48000 }, 0, 1), takes = regions(song, song.tracks[0])[0].takes;
+    deleteFile(target.uri);
+    return { pass: s.state === 'recording' && s.position >= 48000 && s.position < 96000 && take.lostFrames === 0 && takes >= 3 && peaks.length === 4 && peaks.slice(0, 2) !== '00' && peaks.slice(2) === '00', detail: `${(take.frames / 48000).toFixed(1)} seconds over one second of song gave ${takes} takes` };
+  });
+
+  await check('Put a song into one file and bring it back', async () => {
+    await saveProject(project);
+    const file = backupFile('Self test'), id = project.id, begin = Date.now(), before = project.assets.map((a) => a.frames).join();
+    await packSongs([id], file.uri, []);
+    const same = await openBackup(file.uri);
+    deleteProject(id);
+    const r = await openBackup(file.uri), { project: again, warnings } = await openProject(id), wav = await engine.inspectWav(assetUri(again)(again.assets[0])), size = sizeOf(id);
+    // Changed since: it comes in beside the one that is here.
+    await saveProject({ ...again, title: 'Changed' });
+    const second = await openBackup(file.uri), beside = (await openProject(second.first)).project.title;
+    deleteProject(second.first); deleteFile(file.uri);
+    return { pass: same.same === 1 && same.added === 0 && r.added === 1 && r.first === id && !warnings.length && again.assets.map((a) => a.frames).join() === before && wav.frames === again.assets[0].frames && second.added === 1 && beside === `${project.title} (backup)`, detail: `${(size / 1e6).toFixed(1)} MB there and back in ${((Date.now() - begin) / 1000).toFixed(1)} seconds` };
+  });
+
   deleteProject(project.id);
   return {
-    app: '0.9.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: '0.10.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }

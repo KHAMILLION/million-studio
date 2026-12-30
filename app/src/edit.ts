@@ -16,7 +16,7 @@ const SAME_PART = SAMPLE_RATE / 4; // takes that overlap by this much belong tog
 // ---- Tracks ----
 
 const mapTrack = (p: Project, id: string, f: (t: Track) => Track): Project => ({ ...p, tracks: p.tracks.map((t) => (t.id === id ? f(t) : t)) });
-export const setTrack = (p: Project, id: string, change: Partial<Pick<Track, 'name' | 'gainDb' | 'pan' | 'mute' | 'solo' | 'role' | 'color' | 'input'>>): Project => mapTrack(p, id, (t) => ({ ...t, ...change }));
+export const setTrack = (p: Project, id: string, change: Partial<Pick<Track, 'name' | 'gainDb' | 'pan' | 'mute' | 'solo' | 'role' | 'color' | 'input'>>): Project => mapTrack(p, id, (t) => { const n = { ...t, ...change }; if (!n.color) delete n.color; if (!n.input) delete n.input; return n; });
 export const setTrackGain = (p: Project, id: string, gainDb: number): Project => setTrack(p, id, { gainDb });
 export const removeTrack = (p: Project, id: string): Project => ({ ...p, tracks: p.tracks.filter((t) => t.id !== id) });
 export const addTrack = (p: Project, t: Track): Project => ({ ...p, tracks: [...p.tracks, t] });

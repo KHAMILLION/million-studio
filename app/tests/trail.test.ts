@@ -9,7 +9,7 @@ import type { Screen } from '../src/nav.ts';
 import { forget, goTo, keep, placeName, recall, ROOT, step, type Place } from '../src/trail.ts';
 
 const at = (x: Partial<Place>): Place => ({ ...ROOT, ...x });
-const TRACKS = at({}), LYRICS = at({ tab: 'lyrics' }), HOME = at({ tab: 'advanced' }), PLUGINS = at({ tab: 'advanced', page: 'plugins' }), EFFECTS = at({ panel: 'effects' }), CHAIN = at({ panel: 'effects', rack: 'chain', unit: 'a' }), ADD = at({ panel: 'effects', rack: 'add' }), MIXER = at({ mixer: true });
+const TRACKS = at({}), LYRICS = at({ tab: 'lyrics' }), HOME = at({ tab: 'advanced' }), PLUGINS = at({ tab: 'advanced', page: 'routing' }), EFFECTS = at({ panel: 'effects' }), CHAIN = at({ panel: 'effects', rack: 'chain', unit: 'a' }), ADD = at({ panel: 'effects', rack: 'add' }), MIXER = at({ mixer: true });
 const walk = (...way: Place[]) => { let trail: Place[] = []; for (let i = 1; i < way.length; i++) trail = step(trail, way[i - 1], way[i]).trail; return trail; };
 
 test('back from an effect that was opened in Advanced goes to the list it was opened from, and then on', () => {

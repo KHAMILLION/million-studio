@@ -10,12 +10,14 @@ import { engine } from '../engine';
 import type { Asset, AudioClip, Project, SongKey, Track, Tune } from '../format';
 import { Finger } from '../scroll';
 import { studio, useStudio, type Inner } from '../studio';
-import { editsText, FIRST_LEVEL, HARMONIES, hasLayers, isAdvanced, levelWord, midiName, MOST_VOICES, nearestNote, NEW_TUNE, NOTES, notesOf, ROOTS, SCALES, stepNote, styleOf, STYLES, toggleNote, toggleVoice, tuned, tuneText, type SungLines, type SungNote } from '../tune';
+import { editsText, FIRST_LEVEL, HARMONIES, hasLayers, isAdvanced, levelWord, midiName, MOST_VOICES, nearestNote, NEW_TUNE, NOTES, notesOf, ROOTS, SCALES, stepNote, styleOf, STYLES, toggleVoice, tuned, tuneText, type SungLines, type SungNote } from '../tune';
 import { Icon } from '../ui/icons';
 import { BigKnob } from '../ui/Knob';
-import { Bare, Button, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
+import { KnobDots } from '../ui/KnobDots';
+import { Bare, Button, Dots, Menu, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
 import { C } from '../ui/theme';
 import { RATE } from '../ui/time';
+import { stands } from './Mixer';
 import { PanelTop } from './Panels';
 import { useSongMotion } from './Timeline';
 
@@ -49,26 +51,6 @@ export function KeyRows({ inset = 12 }: { inset?: number }) {
 }
 export function FindKey() {
   return <Tap label="Find key" onPress={() => void studio().findKey()} style={s.small}><Icon name="wand" size={14} /><Txt style={{ fontSize: 13, fontWeight: '600' }}>Find key</Txt></Tap>;
-}
-
-const BLACK = [1, 3, 6, 8, 10];
-/** One octave of a piano. Green notes may be sung; a tap allows a note or leaves it out. */
-function Piano({ value, onChange }: { value: SongKey; onChange: (k: SongKey) => void }) {
-  const on = notesOf(value), [wide, setWide] = useState(0), white = wide / 7;
-  const key = (n: number, left: number, width: number, dark: boolean) => (
-    <Tap key={n} label={`${NOTES[n]}, ${on.includes(n) ? 'allowed' : 'left out'}`} on={on.includes(n)} onPress={() => { engine.feel(); onChange(toggleNote(value, n)); }} style={[s.key, { left, width, height: dark ? 66 : 108, backgroundColor: on.includes(n) ? C.brand : dark ? '#050605' : '#4A4F4A' }, dark && { zIndex: 2, borderWidth: 2, borderColor: C.pop }]}>
-      <Txt style={{ fontSize: 11, fontWeight: '700', color: on.includes(n) ? C.ink : C.soft }}>{NOTES[n]}</Txt>
-      {n === value.root && <View style={[s.root, { backgroundColor: on.includes(n) ? C.ink : C.brand }]} />}
-    </Tap>
-  );
-  let w = -1;
-  return <View style={{ height: 108 }} onLayout={(e) => setWide(e.nativeEvent.layout.width)}>{wide > 0 && Array.from({ length: 12 }, (_, n) => { const dark = BLACK.includes(n); if (!dark) w++; return dark ? key(n, (w + 1) * white - white * 0.33, white * 0.66, true) : key(n, w * white + 1.5, white - 3, false); })}</View>;
-}
-/** The tuning of the song against A = 440 Hz. A beat that was found sets it by itself. */
-function TuningRow() {
-  const st = studio(), key: SongKey = useStudio().project.key ?? { root: 0, scale: 'chromatic' }, hz = 440 * Math.pow(2, (key.cents ?? 0) / 1200);
-  const tune = (by: number) => { const to = Math.max(430, Math.min(450, Math.round(hz) + by)), { cents: _cents, ...rest } = key, cents = Math.round(1200 * Math.log2(to / 440) * 10) / 10; engine.feel(); st.setKey(cents ? { ...rest, cents } : rest); };
-  return <View style={[s.line, { marginTop: 14 }]}><View style={u.grow}><Txt style={{ fontWeight: '600' }}>Tuning</Txt><Txt style={u.note}>{hz === 440 ? 'Standard' : 'Follows the beat'}</Txt></View><Bare icon="chev" label="Lower tuning" onPress={() => tune(-1)} /><Txt style={{ width: 86, textAlign: 'center', fontWeight: '600', fontVariant: ['tabular-nums'] }}>A = {Math.round(hz)} Hz</Txt><Bare icon="up" label="Higher tuning" onPress={() => tune(1)} /></View>;
 }
 
 // ---- What was sung, as notes ----
@@ -206,7 +188,7 @@ const up = (x: number) => 18 - 7 * Math.sin(x * 6.3), PICTURES: Record<string, s
 const signed = (x: number, digits = 0) => `${x > 0 ? '+' : x < 0 ? '-' : ''}${Math.abs(x).toFixed(digits)}`;
 
 export function PitchPanel() {
-  const v = useStudio(), st = studio(), track = v.project.tracks.find((t) => t.id === v.trackId), page = v.inner, setPage = (inner: Inner) => st.set({ inner }), [tall, setTall] = useState(0);
+  const v = useStudio(), st = studio(), track = v.project.tracks.find((t) => t.id === v.trackId), page = v.inner, beside = stands(v), setPage = (inner: Inner) => st.set({ inner }), [tall, setTall] = useState(0);
   if (!track || track.role === 'beat' || track.type !== 'audio') {
     const voices = v.project.tracks.filter((t) => t.role !== 'beat' && t.type === 'audio');
     return <View style={u.grow}><PanelTop title="Pitch" /><View style={{ padding: 20, gap: 10 }}><Txt style={{ fontSize: 19, fontWeight: '700', marginBottom: 6 }}>{voices.length ? 'Choose a voice' : 'Add a voice first'}</Txt>{voices.map((t) => <Button key={t.id} label={t.name} icon="mic" onPress={() => st.set({ trackId: t.id })} />)}</View></View>;
@@ -221,10 +203,10 @@ export function PitchPanel() {
       {/* The knob takes the room the rest leaves, so nothing has to be scrolled to. */}
       <ScrollView onLayout={(e) => setTall(Math.round(e.nativeEvent.layout.height))} contentContainerStyle={{ flexGrow: 1, paddingBottom: 10 }}>
         <View style={s.keys}><KeyRows /></View>
-        <View style={{ flexGrow: 1, justifyContent: 'space-evenly', gap: 10, paddingTop: 10 }}>
-          <View>{tall > 0 && <BigKnob label="Tuning" word={levelWord} rest={FIRST_LEVEL} size={Math.max(100, Math.min(216, tall - 298))} value={tune.level} on={on} onChange={(level) => { if (track.tune) st.tune({ level }, true); }} onDone={(level) => start({ level })} />}<View style={s.find}><FindKey /></View></View>
+        <View style={{ flexGrow: 1, justifyContent: 'space-evenly', gap: 14, paddingTop: 12 }}>
+          <View style={beside && { paddingTop: 38 }}>{tall > 0 && <BigKnob label="Tuning" word={levelWord} rest={FIRST_LEVEL} size={Math.max(96, Math.min(188, tall - 306 - (beside ? 34 : 0)))} value={tune.level} on={on} onChange={(level) => { if (track.tune) st.tune({ level }, true); }} onDone={(level) => start({ level })} />}<View style={s.find}><FindKey /></View></View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 10 }}>
-            {STYLES.map((x) => { const active = on && x.id === style.id; return <Tap key={x.id} label={x.name} on={active} onPress={() => { engine.feel(); if (active) st.tune({ on: false }); else void st.tuneStyle(x.id); }} style={{ width: 74, alignItems: 'center' }}><View style={[s.disc, active && { backgroundColor: C.brand }]}><Svg width={36} height={36}><Path d={PICTURES[x.id]} stroke={active ? C.ink : C.white} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg></View><Txt lines={1} style={[s.discName, active && { color: C.white }]}>{x.name}</Txt></Tap>; })}
+            {STYLES.map((x) => { const active = on && x.id === style.id; return <Tap key={x.id} label={x.name} on={active} onPress={() => { engine.feel(); if (active) st.tune({ on: false }); else void st.tuneStyle(x.id); }} style={{ width: 80, alignItems: 'center' }}><View style={[s.disc, active && { backgroundColor: C.brand }]}><Svg width={32} height={32} viewBox="0 0 36 36"><Path d={PICTURES[x.id]} stroke={active ? C.ink : C.white} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg></View><Txt lines={1} style={[s.discName, active && { color: C.white }]}>{x.name}</Txt></Tap>; })}
           </ScrollView>
           <Tap label="Advanced tuning" onPress={() => setPage('advanced')} style={s.more}><Icon name="mixer" size={17} /><Txt style={{ fontSize: 14, fontWeight: '600' }}>Advanced tuning</Txt>{isAdvanced(track.tune) && <View style={s.changed} />}</Tap>
         </View>
@@ -235,23 +217,23 @@ export function PitchPanel() {
 
 // ---- Advanced tuning ----
 
-interface Knob { key: 'amount' | 'humanize' | 'vibrato' | 'tone' | 'voicesDb'; name: string; note: string; to: (v: number) => number; back: (x: number) => number; show: (v: number) => string; rest?: number; from?: number }
+interface Knob { key: 'amount' | 'humanize' | 'vibrato' | 'tone' | 'voicesDb'; name: string; note: string; to: (v: number) => number; back: (x: number) => number; show: (v: number) => string; rest?: number; from?: number; /** From what is typed, and what it asks for. */ typed: number; ask: string }
 const pc = (v: number) => `${Math.round(v * 100)}%`, KNOBS: Record<Knob['key'], Knob> = {
-  amount: { key: 'amount', name: 'Strength', note: 'How far each note goes to its place', to: (v) => v, back: (x) => Math.round(x * 100) / 100, show: pc },
-  humanize: { key: 'humanize', name: 'Humanize', note: 'Leaves long notes alive', to: (v) => v, back: (x) => Math.round(x * 100) / 100, show: pc },
-  vibrato: { key: 'vibrato', name: 'Vibrato', note: 'Added on long notes', to: (v) => v / 100, back: (x) => Math.round(x * 100), show: (v) => (v ? `${Math.round(v)} cents` : 'Off') },
-  tone: { key: 'tone', name: 'Voice tone', note: 'Deeper or brighter, on the same note', to: (v) => (v + 6) / 12, back: (x) => Math.round((x * 12 - 6) * 10) / 10, show: (v) => (Math.abs(v) < 0.05 ? 'Yours' : signed(v, 1)), rest: 0.5, from: 0.5 },
-  voicesDb: { key: 'voicesDb', name: 'Harmony volume', note: 'Against your voice', to: (v) => (v + 24) / 36, back: (x) => Math.round((x * 36 - 24) * 10) / 10, show: (v) => `${signed(v, 1)} dB`, rest: 24 / 36, from: 24 / 36 },
+  amount: { key: 'amount', name: 'Strength', note: 'How far each note goes to its place', to: (v) => v, back: (x) => Math.round(x * 100) / 100, show: pc, typed: 100, ask: 'In percent, from 0 to 100' },
+  humanize: { key: 'humanize', name: 'Humanize', note: 'Leaves long notes alive', to: (v) => v, back: (x) => Math.round(x * 100) / 100, show: pc, typed: 100, ask: 'In percent, from 0 to 100' },
+  vibrato: { key: 'vibrato', name: 'Vibrato', note: 'Added on long notes', to: (v) => v / 100, back: (x) => Math.round(x * 100), show: (v) => (v ? `${Math.round(v)} cents` : 'Off'), typed: 1, ask: 'In cents, from 0 to 100' },
+  tone: { key: 'tone', name: 'Voice tone', note: 'Deeper or brighter, on the same note', to: (v) => (v + 6) / 12, back: (x) => Math.round((x * 12 - 6) * 10) / 10, show: (v) => (Math.abs(v) < 0.05 ? 'Yours' : signed(v, 1)), rest: 0.5, from: 0.5, typed: 1, ask: 'From -6 (deeper) to 6 (brighter)' },
+  voicesDb: { key: 'voicesDb', name: 'Harmony volume', note: 'Against your voice', to: (v) => (v + 24) / 36, back: (x) => Math.round((x * 36 - 24) * 10) / 10, show: (v) => `${signed(v, 1)} dB`, rest: 24 / 36, from: 24 / 36, typed: 1, ask: 'In dB, from -24 to 12' },
 };
 function KnobRow({ k, tune }: { k: Knob; tune: Tune }) {
   const [live, setLive] = useState<number | null>(null), st = studio(), value = live ?? tune[k.key];
   return (
-    <View style={{ marginTop: 14 }}><View style={s.knobTop}><View style={u.grow}><Txt style={{ fontWeight: '600' }}>{k.name}</Txt><Txt style={u.note}>{k.note}</Txt></View><View style={s.value}><Txt style={{ fontSize: 14, fontVariant: ['tabular-nums'] }}>{k.show(value)}</Txt></View></View>
+    <View style={{ marginTop: 14 }}><View style={s.knobTop}><View style={u.grow}><Txt style={{ fontWeight: '600' }}>{k.name}</Txt><Txt style={u.note}>{k.note}</Txt></View><View style={s.value}><Txt style={{ fontSize: 14, fontVariant: ['tabular-nums'] }}>{k.show(value)}</Txt></View><View style={{ marginRight: -14, marginVertical: -8 }}><KnobDots name={k.name} note={k.ask} text={String(Math.round(tune[k.key] * k.typed * 10) / 10)} read={(n) => k.back(Math.max(0, Math.min(1, k.to(n / k.typed))))} onSet={(n) => st.tune({ [k.key]: n })} onReset={tune[k.key] === NEW_TUNE[k.key] ? undefined : () => st.tune({ [k.key]: NEW_TUNE[k.key] })} /></View></View>
       <Slider calm label={k.name} value={k.to(tune[k.key])} text={k.show(value)} color={C.brand} rest={k.rest ?? k.to(NEW_TUNE[k.key])} from={k.from} onChange={(x) => { const n = k.back(x); setLive(n); st.tune({ [k.key]: n }, true); }} onDone={(x) => { setLive(null); st.tune({ [k.key]: k.back(x) }); }} /></View>
   );
 }
 function Advanced({ track, onClose, onNotes }: { track: Track; onClose: () => void; onNotes: () => void }) {
-  const v = useStudio(), st = studio(), { height } = useWindowDimensions(), tune = track.tune ?? NEW_TUNE, on = tuned(track), has = track.clips.length > 0, { amount, humanize, vibrato, tone, voicesDb } = NEW_TUNE;
+  const st = studio(), { height } = useWindowDimensions(), tune = track.tune ?? NEW_TUNE, on = tuned(track), has = track.clips.length > 0, { amount, humanize, vibrato, tone, voicesDb } = NEW_TUNE;
   return (
     <View style={u.grow}>
       <View style={s.editTop}><Bare icon="back" label="Back to pitch correction" onPress={onClose} /><Txt lines={1} style={[u.grow, { fontSize: 16, fontWeight: '700' }]}>Advanced tuning</Txt>
@@ -265,9 +247,6 @@ function Advanced({ track, onClose, onNotes }: { track: Track; onClose: () => vo
             <View style={[s.knobTop, { marginTop: 18, minHeight: 32 }]}><Txt style={[u.grow, { fontWeight: '600' }]}>Harmonies</Txt>{hasLayers(tune) && <Tap label="Put each voice on its own track" onPress={st.splitVoices} style={s.small}><Icon name="split" size={14} /><Txt style={{ fontSize: 12, fontWeight: '600' }}>To tracks</Txt></Tap>}</View>
             <View style={[s.wrap, { marginTop: 10 }]}>{Object.entries(HARMONIES).map(([id, h]) => { const active = tune.voices.includes(id), full = !active && tune.voices.length >= MOST_VOICES; return <Tap key={id} label={h.name} on={active} disabled={full} onPress={() => { engine.feel(); st.tune({ voices: toggleVoice(tune, id) }); }} style={[s.chip, active && { backgroundColor: C.brand }]}><Txt style={[s.chipText, active && { color: C.ink }]}>{h.name}</Txt></Tap>; })}</View>
             {hasLayers(tune) && <KnobRow k={KNOBS.voicesDb} tune={tune} />}</>}
-          <Txt style={{ fontWeight: '600', marginTop: 22, marginBottom: 12 }}>Notes that may be sung</Txt>
-          <Piano value={v.project.key ?? { root: 0, scale: 'chromatic' }} onChange={st.setKey} />
-          <TuningRow />
         </View>
       </ScrollView>
     </View>
@@ -277,7 +256,7 @@ function Advanced({ track, onClose, onNotes }: { track: Track; onClose: () => vo
 // ---- The note editor ----
 
 function NoteEditor({ track, onClose }: { track: Track; onClose: () => void }) {
-  const v = useStudio(), st = studio(), [tall, setTall] = useState(0), [chosen, setChosen] = useState<Placed | null>(null), allowed = notesOf(v.project.key), any = !!track.tune?.edits.length;
+  const v = useStudio(), st = studio(), [tall, setTall] = useState(0), [chosen, setChosen] = useState<Placed | null>(null), [menu, setMenu] = useState(false), allowed = notesOf(v.project.key), any = !!track.tune?.edits.length;
   const sung = useSung(v.project, track), notes = usePlaced(v.project, track, sung), now = chosen ? notes.find((n) => n.id === chosen.id) ?? notes.find((n) => n.clip.id === chosen.clip.id && Math.abs(n.from - chosen.from) < 2400) ?? null : null;
   const move = (way: number) => { if (!now) return; const to = v.snap ? stepNote(allowed, now.kept ? now.sung : now.note, way) : Math.round(now.note) + way; engine.feel(); moveNote(now, Math.max(12, Math.min(115, to))); };
   const split = () => {
@@ -290,8 +269,8 @@ function NoteEditor({ track, onClose }: { track: Track; onClose: () => void }) {
   return (
     <View style={u.grow}>
       <View style={s.editTop}><Bare icon="back" label="Back to advanced tuning" onPress={onClose} /><Txt lines={1} style={[u.grow, { fontSize: 16, fontWeight: '700' }]}>{track.name}</Txt>
-        {any && <Tap label="Reset all notes" onPress={() => { setChosen(null); st.clearNotes(); }} style={s.small}><Txt style={{ fontSize: 13, fontWeight: '600' }}>Reset all</Txt></Tap>}
-        </View>
+        <Dots label="Options for the notes" onPress={() => setMenu(true)} />
+        <Menu pop onClose={() => setMenu(false)} items={menu ? [{ label: 'Reset all notes', icon: 'undo', disabled: !any, onPress: () => { setChosen(null); st.clearNotes(); } }, { label: 'Move several notes', icon: 'transpose', later: true, onPress: () => st.say('Moving several notes comes later') }] : null} /></View>
       <View style={u.grow} onLayout={(e) => setTall(Math.round(e.nativeEvent.layout.height))}>{tall > 0 && <NoteLane height={tall} chosen={now?.id} onChoose={setChosen} />}</View>
       <View style={s.tools}>
         {now ? <>
@@ -306,8 +285,8 @@ function NoteEditor({ track, onClose }: { track: Track; onClose: () => void }) {
 }
 
 const s = StyleSheet.create({
-  key: { position: 'absolute', top: 0, borderRadius: 8, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 8 }, root: { width: 5, height: 5, borderRadius: 3, marginTop: 3 }, wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  choice: { height: 40, minWidth: 44, borderRadius: 12, paddingHorizontal: 13, alignItems: 'center', justifyContent: 'center' }, choiceText: { fontSize: 14, fontWeight: '600', color: C.soft }, keys: { marginHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: C.card, overflow: 'hidden' }, find: { position: 'absolute', right: 14, top: 0 }, disc: { width: 58, height: 58, borderRadius: 29, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }, discName: { fontSize: 12, fontWeight: '600', color: C.soft, marginTop: 6, textAlign: 'center' }, changed: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.brand },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  choice: { height: 40, minWidth: 44, borderRadius: 12, paddingHorizontal: 13, alignItems: 'center', justifyContent: 'center' }, choiceText: { fontSize: 14, fontWeight: '600', color: C.soft }, keys: { marginHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: C.card, overflow: 'hidden' }, find: { position: 'absolute', right: 14, top: 0 }, disc: { width: 52, height: 52, borderRadius: 26, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }, discName: { fontSize: 12, fontWeight: '600', color: C.soft, marginTop: 6, textAlign: 'center' }, changed: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.brand },
   chip: { height: 36, borderRadius: 18, paddingHorizontal: 14, backgroundColor: C.chip, justifyContent: 'center' }, chipText: { fontSize: 13, fontWeight: '600' }, line: { flexDirection: 'row', alignItems: 'center' },
   note: { position: 'absolute', borderRadius: 5, paddingHorizontal: 5, justifyContent: 'center', overflow: 'hidden' }, noteOn: { borderWidth: 2, borderColor: C.white }, heldName: { position: 'absolute', width: 48, height: 32, borderRadius: 11, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', zIndex: 4 }, names: { position: 'absolute', left: 0, top: 0, bottom: 0, width: NAMES, backgroundColor: 'rgba(0,0,0,0.72)' }, name: { position: 'absolute', left: 6, fontSize: 10, fontWeight: '600', color: C.faint }, playhead: { position: 'absolute', top: 0, bottom: 0, width: 2, backgroundColor: C.white },
   knobTop: { flexDirection: 'row', alignItems: 'center' }, value: { borderRadius: 10, paddingHorizontal: 11, paddingVertical: 5, backgroundColor: C.card }, small: { height: 32, borderRadius: 16, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.chip }, more: { height: 44, marginHorizontal: 16, borderRadius: 22, backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },

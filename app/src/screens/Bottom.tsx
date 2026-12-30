@@ -12,7 +12,7 @@ import { studio } from '../studio';
 import { engine } from '../engine';
 import { Cover } from '../ui/Cover';
 import { Icon } from '../ui/icons';
-import { Bare, Dots, Menu, Slider, Tap, Txt, u } from '../ui/parts';
+import { Bare, Dots, Later, Menu, Slider, Tap, Txt, u } from '../ui/parts';
 import { Pills } from '../ui/swipe';
 import { C, shade } from '../ui/theme';
 import { lengthText } from '../ui/time';
@@ -27,9 +27,9 @@ export const useBelow = (): number => NAV + GAP * 2 + 20 + (usePlayer().id ? MIN
 export function Bottom({ on }: { on: Screen['name'] }) {
   const nav = useNav(), under = usePlayer().full, value = on === 'song' ? 'songs' : on;
   // The mark keeps to its place, so the row can be slid along like the one in the studio. Create stays green, whatever is open.
-  return <View pointerEvents={under ? 'none' : 'box-none'} style={s.bottom}><MiniPlayer /><Pills style={s.nav} mark={s.here} value={value} onPick={(name) => { engine.feel(); nav.go({ name: name as (typeof HOME)[number] }); }} items={([['songs', 'Songs', 'folder'], ['create', 'Create', 'plus'], ['settings', 'Settings', 'gear']] as const).map(([id, label, icon]) => ({ id, label, style: [s.tab, id === 'create' && s.create], face: (here) => <Icon name={icon} size={id === 'create' ? 25 : 23} color={id === 'create' ? C.ink : here ? C.brand : C.white} /> }))} /></View>;
+  return <View pointerEvents={under ? 'none' : 'box-none'} style={s.bottom}><MiniPlayer /><Pills style={s.nav} mark={s.here} value={value} onPick={(name) => { engine.feel(); nav.go({ name: name as (typeof HOME)[number] }); }} items={([['home', 'Home', 'home'], ['songs', 'Songs', 'folder'], ['create', 'Create', 'plus'], ['account', 'Account', 'user'], ['settings', 'Settings', 'gear']] as const).map(([id, label, icon]) => ({ id, label, style: [s.tab, id === 'create' && s.create], face: (here) => <Icon name={icon} size={id === 'create' ? 25 : 23} color={id === 'create' ? C.ink : here ? C.brand : C.white} /> }))} /></View>;
 }
-export const HOME = ['songs', 'create', 'settings'] as const;
+export const HOME = ['home', 'songs', 'create', 'account', 'settings'] as const;
 
 function Progress() {
   const now = usePlayer(), [part, setPart] = useState(0);
@@ -93,7 +93,7 @@ function Full() {
           <Bare icon="next" size={27} label="Next song" disabled={!now.after} onPress={() => player().step(1)} />
           <Bare icon="mixer" size={22} label="Open in studio" onPress={leave('studio')} />
         </View>
-        {now.lyrics.length > 0 && <View style={s.words}><Txt style={{ fontSize: 16, fontWeight: '700', marginBottom: 14 }}>Lyrics</Txt>{now.lyrics.map((l) => <View key={l.id} style={{ marginBottom: 18 }}><View style={[s.kind, { backgroundColor: shade(l.kind).bg }]}><Txt style={{ fontSize: 12, fontWeight: '700', color: shade(l.kind).ink }}>{l.name}</Txt></View><Txt style={s.line}>{l.text.trim()}</Txt></View>)}</View>}
+        {now.lyrics.length > 0 && <View style={s.words}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 }}><Txt style={[u.grow, { fontSize: 16, fontWeight: '700' }]}>Lyrics</Txt><Txt style={{ fontSize: 13, color: C.soft }}>Follow the song</Txt><Later /></View>{now.lyrics.map((l) => <View key={l.id} style={{ marginBottom: 18 }}>{l.name ? <View style={[s.kind, { backgroundColor: shade(l.kind).bg }]}><Txt style={{ fontSize: 12, fontWeight: '700', color: shade(l.kind).ink }}>{l.name}</Txt></View> : null}<Txt style={s.line}>{l.text.trim()}</Txt></View>)}</View>}
         {now.details.length > 0 && <View style={[s.words, { marginTop: now.lyrics.length ? 12 : 32, gap: 12 }]}><Txt style={{ fontSize: 16, fontWeight: '700', marginBottom: 2 }}>Details</Txt>{now.details.map((d) => <View key={d.label} style={{ flexDirection: 'row', gap: 14 }}><Txt style={{ width: 104, fontSize: 14, color: C.soft }}>{d.label}</Txt><Txt style={[u.grow, { fontSize: 14, fontWeight: '600' }]}>{d.value}</Txt></View>)}</View>}
       </ScrollView>
       <Menu pop title={now.title} onClose={() => setMenu(false)} items={menu ? [
@@ -105,8 +105,8 @@ function Full() {
 }
 
 const s = StyleSheet.create({
-  bottom: { position: 'absolute', left: 0, right: 0, bottom: GAP, alignItems: 'center', gap: 8 }, nav: { height: NAV, borderRadius: NAV / 2, padding: 6, gap: 6, flexDirection: 'row', alignItems: 'center', backgroundColor: '#1E211E', elevation: 10 },
-  tab: { width: 72, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' }, create: { backgroundColor: C.brand }, here: { top: 6, bottom: 6, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.12)' },
+  bottom: { position: 'absolute', left: 0, right: 0, bottom: GAP, alignItems: 'center', gap: 8 }, nav: { height: NAV, borderRadius: NAV / 2, padding: 6, gap: 2, flexDirection: 'row', alignItems: 'center', backgroundColor: '#1E211E', elevation: 10 },
+  tab: { width: 58, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' }, create: { width: 64, backgroundColor: C.brand }, here: { top: 6, bottom: 6, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.12)' },
   mini: { alignSelf: 'stretch', height: MINI, marginHorizontal: 12, borderRadius: 18, backgroundColor: '#242824', flexDirection: 'row', alignItems: 'center', paddingRight: 4, overflow: 'hidden', elevation: 8 }, miniMain: { flex: 1, height: MINI, flexDirection: 'row', alignItems: 'center', gap: 11, paddingLeft: 9 }, thin: { position: 'absolute', left: 14, right: 14, bottom: 0, height: 2, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.16)' },
   fullTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, height: 56 }, from: { fontSize: 13, fontWeight: '600' }, fullTitle: { fontSize: 25, fontWeight: '800', letterSpacing: -0.4, marginTop: 28 },
   times: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -6 }, time: { fontSize: 12, color: C.soft, fontVariant: ['tabular-nums'] }, controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 18, marginHorizontal: -8 }, play: { width: 68, height: 68, borderRadius: 34, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' },

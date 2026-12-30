@@ -149,7 +149,9 @@ export function PanKnob({ label, value, onChange, onDone, color, needle }: { lab
 
 // ---- Things that lie over the screen ----
 
-export interface MenuItem { label: string; icon?: IconName; onPress: () => unknown; danger?: boolean; note?: string; on?: boolean; disabled?: boolean; value?: string; more?: boolean; line?: boolean; dot?: string }
+export interface MenuItem { label: string; icon?: IconName; onPress: () => unknown; danger?: boolean; note?: string; on?: boolean; disabled?: boolean; value?: string; more?: boolean; line?: boolean; dot?: string; /** Has its place already and does not work yet. */ later?: boolean; /** A colour at the end of the row. */ dotAfter?: string }
+/** Marks what does not work yet. */
+export const Later = ({ style }: { style?: StyleProp<ViewStyle> }) => <View style={[u.later, style]}><Text style={u.laterText}>Later</Text></View>;
 /** A list of choices. With `pop` it hangs on the button that opened it, otherwise it comes up from the bottom. */
 export function Menu({ title, items, onClose, pop }: { title?: string; items: MenuItem[] | null; onClose: () => void; pop?: boolean }) {
   if (!items) return null;
@@ -158,7 +160,7 @@ export function Menu({ title, items, onClose, pop }: { title?: string; items: Me
 const Items = ({ items, onClose, tight }: { items: MenuItem[]; onClose: () => void; tight?: boolean }) => <>{items.map((m) => (
   <View key={m.label}>{m.line && <View style={u.split} />}
     <Tap label={m.label} on={m.on} disabled={m.disabled} onPress={() => { onClose(); m.onPress(); }} style={[u.menuItem, tight && u.popItem]}>
-      {m.dot && <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: m.dot }} />}{m.icon && <Icon name={m.icon} size={tight ? 21 : 20} color={m.danger ? C.bad : C.white} />}<View style={u.grow}><Txt style={[u.rowTitle, m.danger && { color: C.bad }]}>{m.label}</Txt>{m.note ? <Txt style={u.note}>{m.note}</Txt> : null}</View>{m.value ? <Txt style={{ color: C.brand, fontSize: 13, fontWeight: '600' }}>{m.value}</Txt> : null}{m.on && <Icon name="check" color={C.brand} />}{m.more && <Icon name="right" size={16} color={C.soft} />}
+      {m.dot && <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: m.dot }} />}{m.icon && <Icon name={m.icon} size={tight ? 21 : 20} color={m.danger ? C.bad : m.later ? C.soft : C.white} />}<View style={u.grow}><Txt style={[u.rowTitle, m.danger && { color: C.bad }, m.later && { color: C.soft }]}>{m.label}</Txt>{m.note ? <Txt style={u.note}>{m.note}</Txt> : null}</View>{m.value ? <Txt style={{ color: C.brand, fontSize: 13, fontWeight: '600' }}>{m.value}</Txt> : null}{m.dotAfter && <View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: m.dotAfter }} />}{m.on && <Icon name="check" color={C.brand} />}{m.later ? <Later /> : m.more && <Icon name="right" size={16} color={C.soft} />}
     </Tap></View>
 ))}</>;
 
@@ -237,6 +239,7 @@ export const u = StyleSheet.create({
   panKnob: { width: 40, height: 38 }, lr: { position: 'absolute', bottom: 0, fontSize: 9, lineHeight: 11, fontWeight: '600' },
   panValue: { position: 'absolute', left: -2, right: -2, bottom: 42, height: 34, borderRadius: 11, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', elevation: 6 }, panText: { fontSize: 14, fontWeight: '800', color: C.black, fontVariant: ['tabular-nums'] },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: C.pop, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingTop: 10, paddingBottom: 26 }, grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginBottom: 12, backgroundColor: 'rgba(255,255,255,0.28)' },
+  later: { height: 20, borderRadius: 10, paddingHorizontal: 8, justifyContent: 'center', backgroundColor: C.chip }, laterText: { fontSize: 11, fontWeight: '700', color: C.soft },
   sheetTitle: { fontSize: 18, fontWeight: '700', paddingHorizontal: 22, marginBottom: 8 }, sheetTitle2: { fontSize: 19, fontWeight: '700' }, menuItem: { minHeight: 52, paddingHorizontal: 22, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 14 },
   pop: { position: 'absolute', width: WIDE, borderRadius: 24, backgroundColor: C.pop, overflow: 'hidden', elevation: 12 }, popItem: { minHeight: 48, paddingHorizontal: 18, gap: 16 }, popTitle: { fontSize: 13, fontWeight: '600', color: C.soft, paddingHorizontal: 18, paddingTop: 6, paddingBottom: 6 }, split: { height: 1, backgroundColor: C.line, marginVertical: 5 },
   dialog: { marginHorizontal: 22, padding: 20, gap: 14, borderRadius: 26, backgroundColor: C.pop }, input: { color: C.white, fontSize: 17, borderRadius: 14, backgroundColor: C.black, paddingHorizontal: 14, height: 50 },

@@ -32,12 +32,12 @@ export function step(trail: Place[], a: Place, b: Place): { trail: Place[]; fres
 // ---- The screens outside the studio ----
 
 export const screenName = (x: Screen): string => ['screen', x.name, 'id' in x ? x.id : 'kind' in x ? x.kind : ''].join('/') + '/';
-const TABS = ['songs', 'create', 'settings'];
+const TABS = ['home', 'songs', 'create', 'account', 'settings'];
 export function goTo(stack: Screen[], x: Screen): Screen[] {
   // There is one studio. Coming to it again goes back to it.
   const studio = x.name === 'studio' ? stack.findIndex((y) => y.name === 'studio') : -1;
   if (studio >= 0) return stack.slice(0, studio + 1);
-  if (screenName(stack[stack.length - 1] ?? { name: 'create' }) === screenName(x) && stack.length) return stack;
+  if (screenName(stack[stack.length - 1] ?? { name: 'home' }) === screenName(x) && stack.length) return stack;
   return [...(TABS.includes(x.name) ? stack.filter((y) => y.name !== x.name) : stack), x];
 }
 

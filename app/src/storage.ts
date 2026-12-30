@@ -147,11 +147,11 @@ export function exportFile(p: Project, type: ExportType = 'wav', part = ''): { u
 export interface Version { name: string; at: string; note: string; title?: string; frames: number }
 const versions = (id: string) => new Directory(folder(id), 'versions');
 const VERSIONS_KEPT = 30;
-export async function keepVersion(p: Project, note: string): Promise<void> {
+export async function keepVersion(p: Project, note: string, title?: string): Promise<void> {
   const d = ensure(versions(p.id));
   let when = Date.now(), at = '', file: File;
   do { at = new Date(when++).toISOString(); file = new File(d, `${at.replace(/[:.]/g, '-')}.json`); } while (file.exists);
-  await engine.writeTextSafely(file.uri, JSON.stringify({ at, note, project: JSON.parse(serialiseProject(p, null)) }));
+  await engine.writeTextSafely(file.uri, JSON.stringify({ at, note, ...(title ? { title } : {}), project: JSON.parse(serialiseProject(p, null)) }));
   // Versions the user gave a name are never thrown away.
   for (const v of (await listVersions(p.id)).slice(VERSIONS_KEPT)) if (!v.title) deleteVersion(p.id, v.name);
 }

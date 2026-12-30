@@ -7,17 +7,19 @@ import { PanResponder, StyleSheet, useWindowDimensions, View } from 'react-nativ
 import Svg, { Circle } from 'react-native-svg';
 
 import { ask } from '../ask';
-import { setBeatsPerBar, setTempo } from '../edit';
+import { framesPerBar, loopOf, setBeatsPerBar, setTempo } from '../edit';
 import { unitOf } from '../effects';
 import { engine, LEVELS, suggestedLevel, type InputKind, type Level } from '../engine';
 import { useNav } from '../nav';
 import { gentle } from '../scroll';
 import { listVersions, sizeOf, tidyFiles } from '../storage';
 import { studio, useStudio, type Page } from '../studio';
+import type { LaterId } from '../later';
 import { NOTES, SCALES } from '../tune';
 import { Icon, type IconName } from '../ui/icons';
-import { AskName, Card, Line, Radio, Row, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
+import { AskName, Card, Later, Line, Radio, Row, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
 import { KeptScroll, useKept } from '../ui/keep';
+import { Hold } from '../ui/Hold';
 import { Pages, Pills } from '../ui/swipe';
 import { C } from '../ui/theme';
 import { useBelow } from './Bottom';
@@ -25,11 +27,11 @@ import { FindKey } from './Pitch';
 import { INPUT_NAMES, useInputs } from './Panels';
 
 // Settings, on short pages where every choice is in sight. The studio shows
-// Song, Recording and Engine. Outside it the last two are the same pages.
+// Song, Recording and Audio Engine. Outside it the last two are the same pages.
 
 const Block = ({ title, right, children }: { title?: string; right?: ReactNode; children?: ReactNode }) => <View style={s.block}>{title ? <View style={s.head}><Txt style={{ fontSize: 15, fontWeight: '600' }}>{title}</Txt>{right}</View> : null}{children}</View>;
 /** A few choices side by side. They can be tapped or slid along. */
-function Choice({ items, value, onPick }: { items: [string, string][]; value: string; onPick: (id: string) => void }) {
+export function Choice({ items, value, onPick }: { items: [string, string][]; value: string; onPick: (id: string) => void }) {
   const { width } = useWindowDimensions(), wide = Math.floor((Math.min(width, 560) - 28 - 32 - 6) / items.length);
   return <Pills style={s.choice} mark={{ top: 3, bottom: 3, borderRadius: 10 }} value={value} onPick={(id) => { engine.feel(); onPick(id); }} items={items.map(([id, label]) => ({ id, label, style: { width: wide, height: 36, alignItems: 'center', justifyContent: 'center' }, face: (on) => <Txt style={{ fontSize: 14, fontWeight: '600', color: on ? C.black : C.white }}>{label}</Txt> }))} />;
 }
@@ -51,7 +53,9 @@ function Tempo() {
       onPanResponderTerminate: () => setLive(null),
     }).panHandlers;
   }, []);
-  const side = (label: string, sign: string, by: number) => <Tap label={label} onPress={() => tempo(bpm + by)} style={s.step}><Txt style={{ fontSize: 28 }}>{sign}</Txt></Tap>, small = (label: string, act2: () => void, off: boolean, flex: number) => <Tap label={label} disabled={off} onPress={act2} style={[s.small, { flex }]}><Txt style={{ fontWeight: '600', fontSize: 14 }}>{label}</Txt></Tap>;
+  // Held, it counts on. The song takes the tempo once, when the finger lifts.
+  const counting = useRef(0);
+  const side = (label: string, sign: string, by: number) => <Hold label={label} onStep={() => { counting.current = Math.max(40, Math.min(240, (counting.current || act.current.bpm) + by)); setLive(counting.current); }} onDone={() => { const n = counting.current; counting.current = 0; setLive(null); if (n && n !== act.current.bpm) act.current.tempo(n); }} style={s.step}><Txt style={{ fontSize: 28 }}>{sign}</Txt></Hold>, small = (label: string, act2: () => void, off: boolean, flex: number) => <Tap label={label} disabled={off} onPress={act2} style={[s.small, { flex }]}><Txt style={{ fontWeight: '600', fontSize: 14 }}>{label}</Txt></Tap>;
   return (
     <Block title="Tempo" right={<Txt style={{ color: C.soft }}>BPM</Txt>}>
       <View style={s.tempo}>{side('Slower', '−', -1)}<View {...hands} accessible accessibilityRole="adjustable" accessibilityLabel={`Tempo ${bpm}. Type another one`} accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }, { name: 'activate' }]} onAccessibilityAction={(e) => { const n = e.nativeEvent.actionName; if (n === 'activate') setTyping(String(bpm)); else tempo(bpm + (n === 'increment' ? 1 : -1)); }} style={{ flex: 1, height: 68, justifyContent: 'center' }}><Txt style={[s.bpm, live !== null && { color: C.brand }]}>{live ?? bpm}</Txt></View>{side('Faster', '+', 1)}</View>
@@ -74,9 +78,24 @@ function Key() {
     </Block>
   );
 }
+/** The part that repeats, in whole bars. The same one that stands above the tracks. */
+function LoopPart() {
+  const v = useStudio(), st = studio(), p = v.project, l = loopOf(p), bar = framesPerBar(p), from = Math.round(l.start / bar) + 1, to = Math.max(from, Math.round(l.end / bar)), now = useRef({ from, to }); now.current = { from, to };
+  const set = (a: number, b: number) => st.loop({ on: loopOf(st.view.project).on, start: (a - 1) * bar, end: b * bar });
+  const one = (name: string, value: number, step: (by: number) => void) => <View style={{ flex: 1 }}><Txt style={{ fontSize: 13, color: C.soft, textAlign: 'center' }}>{name}</Txt><View style={s.count}><Hold label={`${name} earlier`} onStep={() => step(-1)} onDone={() => {}} style={s.countStep}><Txt style={{ fontSize: 22 }}>−</Txt></Hold><Txt style={{ flex: 1, textAlign: 'center', fontSize: 18, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{value}</Txt><Hold label={`${name} later`} onStep={() => step(1)} onDone={() => {}} style={s.countStep}><Txt style={{ fontSize: 22 }}>+</Txt></Hold></View></View>;
+  return <Block><View style={s.line}><Txt style={[u.grow, u.rowTitle]}>Loop</Txt><Toggle label="Loop" value={l.on} onChange={(on) => { engine.feel(); st.loop({ ...l, on }); }} /></View>
+    <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>{one('First bar', from, (by) => { const n = now.current, a = Math.max(1, Math.min(n.to, n.from + by)); if (a !== n.from) set(a, n.to); })}{one('Last bar', to, (by) => { const n = now.current, b = Math.max(n.from, Math.min(999, n.to + by)); if (b !== n.to) set(n.from, b); })}</View></Block>;
+}
+/** A row for something that comes later. A tap shows how it will look. */
+function Soon({ title, note, to }: { title: string; note: string; to: LaterId }) {
+  const nav = useNav();
+  return <Tap label={title} onPress={() => { void studio().stop().then(() => nav.go({ name: 'later', id: to })); }} style={u.row}><View style={u.grow}><Txt style={u.rowTitle}>{title}</Txt><Txt style={u.note}>{note}</Txt></View><Later /></Tap>;
+}
 function SongPart() {
-  const v = useStudio(), st = studio(), m = v.project.timeSignatures[0] ?? { numerator: 4, denominator: 4 };
-  return <><Tempo /><Block title="Time signature"><View style={{ marginTop: 8 }}><Choice value={`${m.numerator}/${m.denominator}`} items={['4/4', '3/4', '2/4', '6/8'].map((x) => [x, x])} onPick={(x) => { const [a, b] = x.split('/').map(Number); st.edit(setBeatsPerBar(st.view.project, a, b), 'Changed the time signature'); }} /></View></Block><Key /></>;
+  const v = useStudio(), st = studio(), [naming, setNaming] = useState<string | null>(null), m = v.project.timeSignatures[0] ?? { numerator: 4, denominator: 4 };
+  return <><Tempo /><Block title="Time signature"><View style={{ marginTop: 8 }}><Choice value={`${m.numerator}/${m.denominator}`} items={['4/4', '3/4', '2/4', '6/8'].map((x) => [x, x])} onPick={(x) => { const [a, b] = x.split('/').map(Number); st.edit(setBeatsPerBar(st.view.project, a, b), 'Changed the time signature'); }} /></View></Block><Key /><LoopPart />
+    <Card><Row title="Save this version" note="Under a name, to come back to" onPress={() => setNaming(`${v.project.title} ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`)} /></Card>
+    <AskName title="Name this version" action="Save" value={naming} onClose={() => setNaming(null)} onDone={(name) => void st.saveVersion(name)} /></>;
 }
 
 // ---- Recording ----
@@ -99,6 +118,7 @@ function RecordingPart({ inside }: { inside: boolean }) {
       <View style={[s.line, { marginTop: 4 }]}><Txt style={{ fontSize: 14, color: C.soft }}>Volume</Txt><View style={u.grow}><Slider calm label="Metronome volume" value={volume} rest={0.5} onChange={setLive} onDone={(clickVolume) => { setLive(null); void st.changeSettings({ clickVolume }); }} /></View><Txt style={s.percent}>{`${Math.round((live ?? volume) * 100)}%`}</Txt></View></Block>
     <Block title="Count in before recording"><View style={{ marginTop: 8 }}><Choice value={String(v.settings.countInBars ?? 1)} items={[['0', 'Off'], ['1', '1 bar'], ['2', '2 bars']]} onPick={(n) => void st.changeSettings({ countInBars: Number(n) })} /></View></Block>
     {inside && <Block><View style={s.line}><Txt style={[u.grow, u.rowTitle]}>Snap to beat</Txt><Toggle label="Snap to beat" value={v.snap} onChange={(snap) => st.set({ snap })} /></View></Block>}
+    <Card><Soon title="Hear yourself" note="Your voice in your earphones while you sing" to="hearing" /><Line /><Soon title="Input level" note="Finds the right distance to the microphone" to="calibrate" /></Card>
   </>;
 }
 
@@ -109,7 +129,12 @@ function Gauge({ share, text, name, warn }: { share: number; text: string; name:
   return <View accessible accessibilityLabel={`${name}: ${text}`} style={{ flex: 1, alignItems: 'center' }}><View style={{ width: 74, height: 74, alignItems: 'center', justifyContent: 'center' }}><Svg width={74} height={74} style={[StyleSheet.absoluteFill, { transform: [{ rotate: '-90deg' }] }]}><Circle cx={37} cy={37} r={31} stroke="#2C302C" strokeWidth={7} fill="none" />{share > 0.005 && <Circle cx={37} cy={37} r={31} stroke={warn ? C.warn : C.brand} strokeWidth={7} strokeLinecap="round" strokeDasharray={[long * Math.min(1, share), long]} fill="none" />}</Svg><Txt style={{ fontSize: text.length > 4 ? 13 : 16, fontWeight: '700' }}>{text}</Txt></View><Txt style={{ fontSize: 13, color: C.soft, marginTop: 6 }}>{name}</Txt></View>;
 }
 const costs = new Map<string, number>(); // of one processor core, measured once
-const mb = (bytes: number) => (bytes < 1e6 ? 'Under 1 MB' : bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
+export const mb = (bytes: number) => (bytes < 1e6 ? 'Under 1 MB' : bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
+/** Clears what can be made again, of one song or of all. */
+export async function tidyStorage(size: number, id: string | undefined, then: () => unknown): Promise<void> {
+  if (!await ask({ title: 'Storage', text: `${id ? 'This song uses' : 'Your songs use'} ${mb(size)}. Finished exports and helper files can be cleared. Your recordings, beats and versions always stay.`, yes: 'Clear', no: 'Cancel' })) return;
+  await tidyFiles(id); await then(); studio().say('Cleared', null, true);
+}
 function EnginePart({ inside }: { inside: boolean }) {
   const v = useStudio(), st = studio(), nav = useNav(), level = st.level(), d = st.phone, p = v.project, [now, setNow] = useState({ load: 0, memory: 0 }), [top, setTop] = useState<{ name: string; share: number } | null>(null), [kept, setKept] = useState<number | null>(null), [size, setSize] = useState<number | null>(null);
   useEffect(() => { const look = () => { const i = engine.deviceInfo(); setNow({ load: engine.status().load95 || 0, memory: i.memoryMb ? 1 - (i.freeMemoryMb ?? 0) / i.memoryMb : 0 }); }; look(); const t = setInterval(look, 1000); return () => clearInterval(t); }, []);
@@ -122,18 +147,19 @@ function EnginePart({ inside }: { inside: boolean }) {
   const look = () => { setSize(inside ? sizeOf(p.id) : sizeOf()); if (inside) void listVersions(p.id).then((l) => setKept(l.length)).catch(() => {}); };
   useEffect(look, [p.id]);
   const most = LEVELS[level].tracks, word = now.load >= 0.7 ? 'Close to the limit' : now.load >= 0.5 ? 'Working hard' : 'Running well';
-  const tidy = async () => { if (await ask({ title: 'Storage', text: `${inside ? 'This song uses' : 'Your songs use'} ${mb(size ?? 0)}. Finished exports and helper files can be cleared. Your recordings, beats and versions always stay.`, yes: 'Clear', no: 'Cancel' })) { await tidyFiles(inside ? p.id : undefined); look(); st.say('Cleared', null, true); } };
+  const tidy = () => tidyStorage(size ?? 0, inside ? p.id : undefined, look);
   return <>
     <Block title="Your phone right now" right={<Txt style={{ fontSize: 13, fontWeight: '700', color: now.load >= 0.5 ? C.warn : C.brand }}>{word}</Txt>}><View style={{ flexDirection: 'row', marginTop: 12 }}><Gauge name="Power" share={now.load} text={`${Math.round(now.load * 100)}%`} warn={now.load >= 0.5} />{inside && <Gauge name="Tracks" share={p.tracks.length / most} text={`${p.tracks.length} of ${most}`} />}<Gauge name="Memory" share={now.memory} text={`${Math.round(now.memory * 100)}%`} warn={now.memory > 0.92} /></View></Block>
     <Card style={{ paddingTop: 12 }}><Txt style={{ fontSize: 15, fontWeight: '600', paddingHorizontal: 18, marginBottom: 2 }}>Audio performance</Txt>{(Object.keys(LEVELS) as Level[]).map((l, i) => <View key={l}>{i > 0 && <Line />}<Radio title={{ basic: 'High stability', standard: 'Balanced', fast: 'Low latency' }[l]} note={`${l === suggestedLevel(d) ? 'Best for your phone' : { basic: 'If the sound crackles', standard: 'For most phones', fast: 'For strong phones' }[l]}, ${LEVELS[l].tracks} tracks`} on={l === level} onPress={() => { engine.feel(); void st.changeSettings({ level: l }); }} /></View>)}</Card>
     <Card>{inside && top && <><Row title="Heaviest effect" value={`${top.name}, ${Math.max(1, Math.round(top.share * 100))}%`} onPress={() => { const x = [...costs.keys()].map(unitOf).find((q) => q?.name === top.name); if (x) st.openUnit(x); }} /><Line /></>}
       {inside && kept !== null && <><Row title="Version history" value={`${kept} saved`} onPress={async () => { await st.leave(); st.hush(); nav.go({ name: 'song', id: p.id }); }} /><Line /></>}
       <Row title="Storage" value={size === null ? undefined : mb(size)} onPress={tidy} /><Line /><Row title="Test the engine" onPress={async () => { if (inside) await st.stop(); nav.go({ name: 'phoneTest' }); }} /></Card>
+    <Card><Soon title="MIDI keyboard" note="Play with real keys" to="keyboard" /></Card>
   </>;
 }
 function AboutPart() {
   const nav = useNav(), d = studio().phone;
-  return <Card><Row title="Million Studio" note="Test version 0.9.0. Works without internet, adverts or an account." /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /></Card>;
+  return <Card><Row title="Million Studio" note="Test version 0.10.0. Works without internet, adverts or an account." /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /></Card>;
 }
 
 // ---- The pages ----
@@ -144,17 +170,18 @@ function Tabs({ items, at, onGo }: { items: string[]; at: number; onGo: (i: numb
 const PARTS: Page[] = ['', 'recording', 'engine'];
 export function StudioSettings({ onEdge }: { onEdge?: (by: -1 | 1) => void }) {
   const v = useStudio(), st = studio(), at = Math.max(0, PARTS.indexOf(v.page)), go = (i: number) => st.set({ page: PARTS[i] });
-  return <View style={u.grow}><Tabs items={['Song', 'Recording', 'Engine']} at={at} onGo={go} /><Pages at={at} count={3} onGo={go} onEdge={onEdge && ((by) => { if (by < 0) onEdge(by); })}><KeptScroll key={at} id={`studio/settings//////${at}`} showsVerticalScrollIndicator={false} contentContainerStyle={s.page}>{at === 0 ? <SongPart /> : at === 1 ? <RecordingPart inside /> : <EnginePart inside />}</KeptScroll></Pages></View>;
+  return <View style={u.grow}><Tabs items={['Song', 'Recording', 'Audio Engine']} at={at} onGo={go} /><Pages at={at} count={3} onGo={go} onEdge={onEdge && ((by) => { if (by < 0) onEdge(by); })}><KeptScroll key={at} id={`studio/settings//////${at}`} showsVerticalScrollIndicator={false} contentContainerStyle={s.page}>{at === 0 ? <SongPart /> : at === 1 ? <RecordingPart inside /> : <EnginePart inside />}</KeptScroll></Pages></View>;
 }
 export function Settings({ onEdge }: { onEdge?: (by: -1 | 1) => void }) {
   const [at, setAt] = useKept('screen/settings//at', 0), below = useBelow();
-  return <View style={u.grow}><Txt style={s.title}>Settings</Txt><Tabs items={['Recording', 'Engine', 'About']} at={at} onGo={setAt} /><Pages at={at} count={3} onGo={setAt} onEdge={onEdge && ((by) => { if (by < 0) onEdge(by); })}><KeptScroll key={at} id={`screen/settings//${at}`} showsVerticalScrollIndicator={false} contentContainerStyle={[s.page, { paddingBottom: below }]}>{at === 0 ? <RecordingPart inside={false} /> : at === 1 ? <EnginePart inside={false} /> : <AboutPart />}</KeptScroll></Pages></View>;
+  return <View style={u.grow}><Txt style={s.title}>Settings</Txt><Tabs items={['Recording', 'Audio Engine', 'About']} at={at} onGo={setAt} /><Pages at={at} count={3} onGo={setAt} onEdge={onEdge && ((by) => { if (by < 0) onEdge(by); })}><KeptScroll key={at} id={`screen/settings//${at}`} showsVerticalScrollIndicator={false} contentContainerStyle={[s.page, { paddingBottom: below }]}>{at === 0 ? <RecordingPart inside={false} /> : at === 1 ? <EnginePart inside={false} /> : <AboutPart />}</KeptScroll></Pages></View>;
 }
 
 const s = StyleSheet.create({
   title: { fontSize: 30, fontWeight: '800', letterSpacing: -0.6, paddingHorizontal: 20, paddingTop: 16 }, tabs: { flexDirection: 'row', gap: 26, paddingHorizontal: 20, marginBottom: 10 }, page: { paddingHorizontal: 14, gap: 10, paddingBottom: 20 },
   block: { borderRadius: 22, backgroundColor: C.card, padding: 16, paddingVertical: 14 }, head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 22 }, line: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 38 }, percent: { width: 42, textAlign: 'right', fontSize: 14, fontVariant: ['tabular-nums'] },
   tempo: { flexDirection: 'row', alignItems: 'center', height: 68, borderRadius: 16, backgroundColor: C.black, marginTop: 10 }, step: { width: 74, height: 68, alignItems: 'center', justifyContent: 'center' }, bpm: { textAlign: 'center', fontSize: 36, fontWeight: '800', fontVariant: ['tabular-nums'] }, small: { height: 42, borderRadius: 13, backgroundColor: '#2C302C', alignItems: 'center', justifyContent: 'center' },
+  count: { height: 46, borderRadius: 13, backgroundColor: C.black, flexDirection: 'row', alignItems: 'center', marginTop: 6 }, countStep: { width: 44, height: 46, alignItems: 'center', justifyContent: 'center' },
   choice: { flexDirection: 'row', padding: 3, borderRadius: 13, backgroundColor: C.black, alignSelf: 'flex-start' }, wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }, cell: { height: 37, borderRadius: 11, backgroundColor: '#2C302C', alignItems: 'center', justifyContent: 'center' },
   mic: { flex: 1, height: 74, borderRadius: 16, backgroundColor: '#2C302C', flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12 }, pill: { height: 34, borderRadius: 17, paddingHorizontal: 14, backgroundColor: '#2C302C', justifyContent: 'center' },
 });

@@ -11,6 +11,12 @@ export const C = {
   pop: '#1C1F1C', strip: '#191C19', white: '#FFFFFF', soft: 'rgba(255,255,255,0.72)', faint: 'rgba(255,255,255,0.45)', line: 'rgba(255,255,255,0.10)', chip: 'rgba(255,255,255,0.14)', bad: '#FF5A5A', warn: '#FFC24A',
 };
 
+/** What a track can be coloured with. The first is our green, which every track has by itself. */
+export const TRACK_COLORS: [string, string][] = [['Green', C.brand], ['Yellow', '#FFD84D'], ['Orange', '#FF9F43'], ['Red', '#FF6B6B'], ['Pink', '#FF7AC6'], ['Purple', '#B68CFF'], ['Blue', '#5AA9FF'], ['Teal', '#3FE0D0']];
+export const colorOfTrack = (t: { color?: string } | undefined): string => t?.color ?? C.brand;
+/** A colour on black: 1 is all of it. */
+export const tint = (hex: string, share: number): string => `#${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * share).toString(16).padStart(2, '0')).join('')}`;
+
 // Every kind of lyric section has its own shade of our green, from very light
 // for verses to the full brand colour for the hook, so a song's shape is
 // clear at a glance. The name always stands beside it.

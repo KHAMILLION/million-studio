@@ -8,15 +8,19 @@ import { Animated, Image, PanResponder, ScrollView, StyleSheet, TextInput, useWi
 import { blendOf, changeEffect, clearEffects, fxOn, GROUPS, KINDS, MOST_UNITS, moveEffect, noteName, paramsFor, placeOf, PRESETS, setBlend, settingOf, TABS, unitOf, UNITS, valueAt, type Knob, type Preset, type Unit } from '../effects';
 import { engine } from '../engine';
 import type { Effect, Track } from '../format';
+import type { LaterId } from '../later';
+import { useNav } from '../nav';
 import { studio, useStudio } from '../studio';
 import { placeName } from '../trail';
 import { coverOf, FACE, TALL } from '../ui/art';
-import { Icon } from '../ui/icons';
-import { anchorAt, AskName, Bare, Dots, Menu, Sheet, Slider, Tap, Toggle, Txt, u, type MenuItem } from '../ui/parts';
+import { Icon, type IconName } from '../ui/icons';
+import { anchorAt, AskName, Bare, Dots, Later, Menu, Sheet, Slider, Tap, Toggle, Txt, u, type MenuItem } from '../ui/parts';
 import { KeptScroll, useKept } from '../ui/keep';
 import { Pages, Pills, Sideways } from '../ui/swipe';
 import { C } from '../ui/theme';
+import { KnobDots } from '../ui/KnobDots';
 import { UnitPicture } from '../ui/Unit';
+import { useRoom } from './Mixer';
 import { PanelTop } from './Panels';
 
 // Effects. In front: presets with a picture, and one blend. Behind the sliders
@@ -41,10 +45,12 @@ function usePresetMenu() {
     if (open === 'chain') return [
       { label: 'Save as my preset', icon: 'plus', onPress: () => setName({ text: st.presetById(track?.preset?.id)?.name ?? 'My chain', id: '' }) },
       { label: track && fxOn(track) ? 'Turn off' : 'Turn on', icon: 'gain', onPress: () => track && st.switchFx(track.id, !fxOn(track)) },
+      { label: 'Macros', icon: 'sine', later: true, line: true, onPress: () => st.set({ tab: 'advanced', page: 'modulators' }) },
       { label: 'Remove all effects', icon: 'trash', danger: true, line: true, onPress: () => { if (track) { st.fx(clearEffects(v.project, track.id), 'Removed the effects'); st.set({ rack: '', unit: '' }); } } },
     ];
     const loved = st.loves(open.id);
     return [{ label: loved ? 'Remove from favourites' : 'Add to favourites', icon: loved ? 'starred' : 'star', onPress: () => st.love(open.id) },
+      { label: 'Share preset', icon: 'share', later: true, onPress: () => st.say('Sharing presets comes later') },
       ...(open.own ? [{ label: 'Rename', icon: 'pen' as const, onPress: () => setName({ text: open.name, id: open.id }) }, { label: 'Delete', icon: 'trash' as const, danger: true, line: true, onPress: () => st.deleteChain(open.id) }] : [])];
   };
   return {
@@ -58,17 +64,19 @@ const FRONT = ['star', 'My presets', ...TABS];
 export const findPresets = (all: Preset[], text: string): Preset[] => { const words = text.toLowerCase().split(/\s+/).filter(Boolean); return !words.length ? all : all.filter((x) => { const hay = `${x.name} ${x.about} ${x.words ?? ''} ${x.tabs.join(' ')} ${x.effects.map((e) => { const n = unitOf(e.type); return n ? `${n.name} ${n.kind}` : ''; }).join(' ')}`.toLowerCase(); return words.every((w) => hay.includes(w)); }); };
 
 export function EffectsPanel() {
-  const v = useStudio(), st = studio(), track = st.track(), { width } = useWindowDimensions(), menu = usePresetMenu(), mine = st.chains(), loved = v.settings.loved ?? [], here = placeName(v), [find, setFind] = useKept<string | null>(`${here}find`, null);
+  const v = useStudio(), st = studio(), track = st.track(), width = useRoom(), { width: screen } = useWindowDimensions(), menu = usePresetMenu(), mine = st.chains(), loved = v.settings.loved ?? [], here = placeName(v), [find, setFind] = useKept<string | null>(`${here}find`, null);
   const chosen = track ? st.presetById(track.preset?.id) : undefined, [tab, setTab] = useKept(`${here}tab`, chosen?.own ? 'My presets' : chosen?.tabs[0] ?? 'Vocal'), strip = useRef<ScrollViewInstance>(null), places = useRef(new Map<string, number>());
   useEffect(() => { const x = places.current.get(tab); if (x !== undefined) strip.current?.scrollTo({ x: Math.max(0, x - 60), animated: true }); }, [tab]);
   if (!track) return <View style={u.grow}><PanelTop title="Effects" /><Txt style={s.none}>Add a track first.</Txt></View>;
-  const on = fxOn(track), size = Math.floor((width - 28 - 22) / 3), all = [...mine, ...PRESETS];
+  const on = fxOn(track), across = width < screen ? 2 : 3, size = Math.floor((width - 28 - 11 * (across - 1)) / across), all = [...mine, ...PRESETS];
   const list = find !== null ? findPresets(all, find) : tab === 'star' ? all.filter((x) => loved.includes(x.id)) : tab === 'My presets' ? mine : PRESETS.filter((x) => x.tabs.includes(tab));
   const tile = (x: Preset) => { const active = track.preset?.id === x.id && on; return (
     <Tap key={x.id} label={x.name} on={active} onPress={() => { engine.feel(); st.choosePreset(x); }} onLongPress={(px, py) => { anchorAt(px, py); menu.show(x); }} style={{ width: size }}>
       <PresetCover name={x.cover} size={size} radius={16} />{active && <View style={[s.ring, { width: size, height: size }]} />}{loved.includes(x.id) && <View style={s.loved}><Icon name="starred" size={13} color={C.brand} /></View>}
       <Txt style={[s.tileName, active && { color: C.white }]} lines={1}>{x.name}</Txt>
     </Tap>); };
+  /** The way to a preset of one's own stands first in every group of ours. */
+  const own = find === null && TABS.includes(tab) && <Tap key="own" label="Make your own preset" onPress={() => { engine.feel(); st.startOwn(); }} style={{ width: size }}><View style={[s.own, { width: size, height: size }]}><Icon name="plus" size={30} color={C.ink} /></View><Txt style={s.tileName} lines={2}>Make your own preset</Txt></Tap>;
   const has = track.effects.length > 0, name = !has ? 'No effects' : `${chosen?.name ?? 'My chain'}${track.preset?.edited ? ', edited' : ''}`;
   return (
     <View style={u.grow}>
@@ -78,13 +86,13 @@ export function EffectsPanel() {
           {FRONT.map((x) => <View key={x} onLayout={(e) => { places.current.set(x, e.nativeEvent.layout.x); }}><Tap label={x === 'star' ? 'Favourites' : x} on={tab === x} onPress={() => { engine.feel(); setTab(x); }} style={[s.tab, tab === x && { borderColor: C.white }]}>{x === 'star' ? <Icon name={tab === x ? 'starred' : 'star'} size={20} /> : <Txt style={[s.tabText, tab === x && { color: C.white }]}>{x}</Txt>}</Tap></View>)}
         </ScrollView></Sideways>}
       <Pages at={find === null ? FRONT.indexOf(tab) : 0} count={find === null ? FRONT.length : 1} onGo={(i) => setTab(FRONT[i])}>
-        <KeptScroll key={tab} id={`${here}${tab}`} contentContainerStyle={s.grid} keyboardShouldPersistTaps="handled">{list.length ? list.map(tile) : <Txt style={s.empty}>{find ? 'Nothing found' : tab === 'star' ? 'No favourites yet' : 'Nothing saved yet'}</Txt>}</KeptScroll>
+        <KeptScroll key={tab} id={`${here}${tab}`} contentContainerStyle={s.grid} keyboardShouldPersistTaps="handled">{own}{list.length ? list.map(tile) : <Txt style={s.empty}>{find ? 'Nothing found' : tab === 'star' ? 'No favourites yet' : 'Nothing saved yet'}</Txt>}</KeptScroll>
       </Pages>
       {/* What is chosen, what is in it and how much of it. */}
       <View style={s.now}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           {has && <PresetCover name={chosen?.cover ?? 'lead'} size={48} radius={12} />}
-          <View style={u.grow}><Txt lines={1} style={{ fontWeight: '700', fontSize: 16 }}>{name}</Txt><Txt lines={1} style={u.note}>{!has ? 'The voice as it was recorded' : !on ? 'Off' : track.preset?.edited || !chosen ? 'Your own settings' : chosen.about}</Txt></View>
+          <View style={u.grow}><Txt lines={1} style={{ fontWeight: '700', fontSize: 16 }}>{name}</Txt><Txt lines={1} style={u.note}>{!has ? 'As it was recorded' : !on ? 'Off' : track.preset?.edited || !chosen ? 'Your own settings' : chosen.about}</Txt></View>
           {has && <Tap label="Edit effects" onPress={() => st.set({ rack: 'chain', unit: track.effects[0].id })} style={s.edit}><Icon name="tune" size={19} /></Tap>}
           {has && <View style={{ marginHorizontal: -8 }}><Dots label="Options for these effects" onPress={() => menu.show('chain')} /></View>}
         </View>
@@ -139,16 +147,18 @@ const Strip = memo(function Strip({ track, unit }: { track: Track; unit: string 
   );
 });
 
+/** Shares are typed in percent, everything else as it is shown. */
+const typed = (n: Knob): number => (n.show(n.max).includes('%') ? 100 : 1);
+/** "6.5" on a knob that shows kHz means 6.5 kHz. */
+const typedIn = (k: Knob, n: number): number => Math.max(k.min, Math.min(k.max, n / typed(k) < 20 && k.min >= 20 && k.show(k.max).includes('kHz') ? n * 1000 : n / typed(k)));
 function Value({ knob, value, text, onTurn, onDone, small }: { knob: Knob; value: number; text: (v: number) => string; onTurn: (v: number) => void; onDone: (v: number) => void; small: boolean }) {
   const [live, setLive] = useState<number | null>(null), now = live ?? value;
-  return <View style={[s.tile, small && { paddingTop: 9, paddingBottom: 1 }]}><View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Txt style={s.tileTitle}>{knob.name}</Txt><Txt style={s.tileValue}>{text(now)}</Txt></View>
+  return <View style={[s.tile, small && { paddingTop: 9, paddingBottom: 1 }]}><View style={{ flexDirection: 'row', alignItems: 'center' }}><Txt lines={1} style={[s.tileTitle, { flexShrink: 1 }]}>{knob.name}</Txt><View style={u.grow} /><Txt style={s.tileValue}>{text(now)}</Txt><View style={{ width: 22, height: 18, alignItems: 'center', justifyContent: 'center', marginRight: -8 }}><KnobDots small name={knob.name} text={String(Math.round(value * typed(knob) * 100) / 100)} note={`From ${knob.show(knob.min)} to ${knob.show(knob.max)}`} read={(n) => typedIn(knob, n)} onSet={onDone} onReset={Math.abs(value - knob.rest) < 1e-6 ? undefined : () => onDone(knob.rest)} /></View></View>
     <Slider calm label={knob.name} value={placeOf(knob, value)} rest={placeOf(knob, knob.rest)} text={text(now)} onChange={(x) => { const n = valueAt(knob, x); setLive(n); onTurn(n); }} onDone={(x) => { setLive(null); onDone(valueAt(knob, x)); }} /></View>;
 }
 
 export function Rack() {
   const v = useStudio(), st = studio(), track = st.track(), { width, height } = useWindowDimensions(), menu = usePresetMenu(), [help, setHelp] = useState(false), [more, setMore] = useState(false);
-  // Two settings of one unit, to go back and forth between.
-  const pair = useRef(new Map<string, { side: 'A' | 'B'; other: Effect['params'] }>()), [, again] = useState(0), [raw, setRaw] = useState(false);
   // While a finger turns something, the picture and the sliders below follow each other. Twenty times a second is enough for the eye; the engine hears every step.
   const [live, setLive] = useState<Effect['params'] | null>(null), drawn = useRef(0);
   const at = track?.effects.findIndex((e) => e.id === v.unit) ?? -1, e = track?.effects[at], unit = e && unitOf(e.type);
@@ -160,10 +170,7 @@ export function Rack() {
   const bpm = v.project.tempoMap[0].bpm, chosen = st.presetById(track.preset?.id), W = Math.min(width - 12, Math.round((height * 0.375) / TALL)), knobs = unit.knobs.filter((n) => more || !n.more), small = knobs.length > 4;
   const now = live ?? e.params, turn = (params: Effect['params'], done: boolean) => { if (done) setLive(null); else if (Date.now() - drawn.current > 50) { drawn.current = Date.now(); setLive(params); } st.fx(changeEffect(v.project, track.id, e.id, { params, enabled: true }), done ? 'Changed effects' : '', !done); };
   const step = (by: number) => { const n = (settingOf(e, bpm) + by + unit.settings.length + (settingOf(e, bpm) < 0 && by < 0 ? 1 : 0)) % unit.settings.length; engine.feel(); turn({ ...e.params, ...paramsFor(unit.settings[n], bpm) }, true); };
-  const which = settingOf(e, bpm), side = pair.current.get(e.id)?.side ?? 'A';
-  const swap = () => { const p = pair.current.get(e.id) ?? { side: 'A' as const, other: e.params }; engine.feel('press'); pair.current.set(e.id, { side: p.side === 'A' ? 'B' : 'A', other: e.params }); turn(p.other, true); again((n) => n + 1); };
-  /** While it is held, this unit steps aside and the sound before it is heard. */
-  const listen = (off: boolean) => { const i = v.project.tracks.indexOf(track); if (off) engine.feel('lift'); setRaw(off); engine.setEffectEnabled(i, at, !off && e.enabled && !track.effectsOff); };
+  const which = settingOf(e, bpm);
   const text = (n: Knob) => (x: number) => { const beat = n.key === 'timeMs' ? noteName(bpm, x) : ''; return beat || n.show(x); };
   return (
     <View style={u.grow}>
@@ -172,12 +179,11 @@ export function Rack() {
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 12, gap: 8 }}><Strip track={track} unit={v.unit} /><Tap label="Add effect" disabled={track.effects.length >= MOST_UNITS} onPress={() => st.set({ rack: 'add' })} style={s.add}><Icon name="plus" size={21} /></Tap></View>
       <Pages at={at} count={track.effects.length} onGo={(i) => st.set({ unit: track.effects[i]?.id ?? v.unit })}>
         <ScrollView contentContainerStyle={{ paddingBottom: 14 }} showsVerticalScrollIndicator={false}>
-          <View style={s.name}><Toggle label={unit.name} value={e.enabled && !track.effectsOff} onChange={(enabled) => { engine.feel(); st.fx(changeEffect(v.project, track.id, e.id, { enabled }), 'Changed effects'); }} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 16, fontWeight: '700' }}>{unit.name}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{raw ? 'Without it' : unit.kind}</Txt></View>
+          <View style={s.name}><Toggle label={unit.name} value={e.enabled && !track.effectsOff} onChange={(enabled) => { engine.feel(); st.fx(changeEffect(v.project, track.id, e.id, { enabled }), 'Changed effects'); }} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 16, fontWeight: '700' }}>{unit.name}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{unit.kind}</Txt></View>
             <Bare icon="info" label="What the controls do" onPress={() => setHelp(true)} /><Star id={unit.id} name={unit.name} /><Bare icon="trash" label={`Remove ${unit.name}`} onPress={() => st.removeUnit(e.id)} /></View>
-          <View style={[{ alignItems: 'center', marginTop: 2 }, (raw || !e.enabled || !!track.effectsOff) && { opacity: 0.55 }]}><UnitPicture key={unit.id} unit={unit} effect={{ ...e, params: now, enabled: e.enabled && !track.effectsOff }} W={W} bpm={bpm} onTurn={turn} onSwitch={() => st.fx(changeEffect(v.project, track.id, e.id, { enabled: !e.enabled }), 'Changed effects')} /></View>
+          <View style={[{ alignItems: 'center', marginTop: 2 }, (!e.enabled || !!track.effectsOff) && { opacity: 0.55 }]}><UnitPicture key={unit.id} unit={unit} effect={{ ...e, params: now, enabled: e.enabled && !track.effectsOff }} W={W} bpm={bpm} onTurn={turn} onSwitch={() => st.fx(changeEffect(v.project, track.id, e.id, { enabled: !e.enabled }), 'Changed effects')} /></View>
           <View style={s.bar}>
             <View style={s.steps}><Bare icon="back" size={16} label="Setting before" onPress={() => step(-1)} /><Txt lines={1} style={{ fontSize: 14, fontWeight: '600' }}>{which < 0 ? 'Your own' : unit.settings[which].name}</Txt><Bare icon="right" size={16} label="Next setting" onPress={() => step(1)} /></View>
-            <Compare side={side} onSwap={swap} onListen={listen} />
           </View>
           {unit.id === 'motion' && <Pills style={s.kinds} mark={{ top: 3, bottom: 3, borderRadius: 10 }} value={String(Math.round(e.params.kind ?? 0))} onPick={(k) => { engine.feel(); turn({ ...e.params, kind: Number(k) }, true); }} items={KINDS.map((label, i) => ({ id: String(i), label, style: { width: (width - 38) / 3, height: 36, alignItems: 'center', justifyContent: 'center' }, face: (on) => <Txt style={{ fontSize: 14, fontWeight: '600', color: on ? C.black : C.white }}>{label}</Txt> }))} />}
           <View style={s.tiles}>{knobs.map((n) => <View key={n.key} style={{ width: (width - 40) / 2 }}><Value knob={n} small={small} value={now[n.key] ?? n.rest} text={text(n)} onTurn={(x) => turn({ ...e.params, [n.key]: x }, false)} onDone={(x) => turn({ ...e.params, [n.key]: x }, true)} /></View>)}
@@ -188,16 +194,6 @@ export function Rack() {
       {menu.menu}
     </View>
   );
-}
-/** A tap goes to the other setting. Held, the unit is not heard at all. */
-function Compare({ side, onSwap, onListen }: { side: 'A' | 'B'; onSwap: () => void; onListen: (off: boolean) => void }) {
-  const act = useRef({ onSwap, onListen }); act.current = { onSwap, onListen };
-  const hands = useMemo(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null, away = false;
-    const end = (tap: boolean) => { if (timer) clearTimeout(timer); timer = null; if (away) { away = false; act.current.onListen(false); } else if (tap) act.current.onSwap(); };
-    return PanResponder.create({ onStartShouldSetPanResponder: () => true, onPanResponderTerminationRequest: () => false, onShouldBlockNativeResponder: () => true, onPanResponderGrant: () => { timer = setTimeout(() => { away = true; act.current.onListen(true); }, 260); }, onPanResponderRelease: () => end(true), onPanResponderTerminate: () => end(false) }).panHandlers;
-  }, []);
-  return <View {...hands} accessible accessibilityRole="button" accessibilityLabel={`Compare. Setting ${side}`} accessibilityActions={[{ name: 'activate' }]} onAccessibilityAction={onSwap} style={s.ab}>{(['A', 'B'] as const).map((x) => <View key={x} style={[s.abSide, x === side && { backgroundColor: C.white }]}><Txt style={{ fontSize: 13, fontWeight: '700', color: x === side ? C.black : C.soft }}>{x}</Txt></View>)}</View>;
 }
 const Top = ({ title, onBack, right }: { title: string; onBack: () => void; right?: ReactNode }) => <View style={s.top}><Bare icon="back" label="Back" onPress={onBack} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>{title}</Txt>{right}</View>;
 
@@ -211,15 +207,22 @@ export function UnitCard({ unit, onPress }: { unit: Unit; onPress: () => void })
 export function TuneCard() {
   return <View style={s.card}><Tap label="Milli Tune" onPress={() => studio().openTune()} style={s.cardMain}><Face id="tune" width={88} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>Pitch correction</Txt><Txt style={{ fontSize: 16, fontWeight: '700', marginTop: 1 }}>Milli Tune</Txt><Txt lines={1} style={{ fontSize: 13, color: C.soft, marginTop: 3 }}>Puts every note in key</Txt></View></Tap></View>;
 }
-const ALL = ['star', 'All', ...GROUPS];
+/** What will stand in this list later: things that play notes, and things that change them. */
+const NOTES: { name: string; kind: string; about: string; group: 'Instruments' | 'MIDI'; icon: IconName; to: LaterId; words: string }[] = [
+  { name: 'Milli Synth', kind: 'Synthesizer', about: 'Leads, pads and plucks', group: 'Instruments', icon: 'sine', to: 'instrument', words: 'synth lead pad pluck' }, { name: 'Milli Keys', kind: 'Piano and organ', about: 'Piano, electric piano, organ', group: 'Instruments', icon: 'keys', to: 'instrument', words: 'piano rhodes organ' },
+  { name: 'Milli Bass', kind: 'Bass', about: 'Log drum, 808 and sub', group: 'Instruments', icon: 'curve', to: 'instrument', words: '808 sub log drum amapiano' }, { name: 'Milli Sampler', kind: 'Sampler', about: 'Play your own sounds', group: 'Instruments', icon: 'pads', to: 'instrument', words: 'sample own sounds' }, { name: 'Milli Drums', kind: 'Drum machine', about: 'Pads and steps', group: 'Instruments', icon: 'pads', to: 'drums', words: 'drum beat pads kick snare' },
+  { name: 'Milli Arp', kind: 'Arpeggiator', about: 'Chords become patterns', group: 'MIDI', icon: 'tracks', to: 'roll', words: 'arp pattern' }, { name: 'Milli Chords', kind: 'Chord maker', about: 'One key, a whole chord', group: 'MIDI', icon: 'keys', to: 'roll', words: 'chord' }, { name: 'Milli Scale', kind: 'Scale', about: 'No wrong notes', group: 'MIDI', icon: 'note', to: 'roll', words: 'key scale notes' },
+];
+const ALL = ['star', 'All', ...GROUPS, 'Instruments', 'MIDI'];
 /** All units, by group. The same list opens from the chain, from a track and from Advanced. */
 export function UnitList({ onPick, find }: { onPick: (x: Unit) => void; find: string }) {
-  const v = useStudio(), here = placeName(v), [group, setGroup] = useKept(`${here}group`, 'All'), strip = useRef<ScrollViewInstance>(null), places = useRef(new Map<string, number>()), loved = v.settings.loved ?? [];
+  const v = useStudio(), nav = useNav(), here = placeName(v), [group, setGroup] = useKept(`${here}group`, 'All'), strip = useRef<ScrollViewInstance>(null), places = useRef(new Map<string, number>()), loved = v.settings.loved ?? [];
   useEffect(() => { const x = places.current.get(group); if (x !== undefined) strip.current?.scrollTo({ x: Math.max(0, x - 70), animated: true }); }, [group]);
   const tune = find ? find.toLowerCase().split(/\s+/).filter(Boolean).every((w) => 'milli tune pitch correction autotune auto-tune autopitch vocal'.includes(w)) : group === 'All' || group === 'Vocal', list = find ? findUnits(find) : group === 'All' ? UNITS : group === 'star' ? UNITS.filter((x) => loved.includes(x.id)) : UNITS.filter((x) => x.group === group);
+  const notes = NOTES.filter((x) => (find ? find.toLowerCase().split(/\s+/).filter(Boolean).every((w) => `${x.name} ${x.kind} ${x.about} ${x.group} ${x.words}`.toLowerCase().includes(w)) : group === 'All' || group === x.group));
   return <>
     {!find && <Sideways><ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 7, paddingHorizontal: 14, paddingBottom: 12 }}>{ALL.map((x) => <View key={x} onLayout={(e) => { places.current.set(x, e.nativeEvent.layout.x); }}><Tap label={x === 'star' ? 'Favourites' : x} on={group === x} onPress={() => { engine.feel(); setGroup(x); }} style={[s.group, group === x && { backgroundColor: C.white }]}>{x === 'star' ? <Icon name={group === x ? 'starred' : 'star'} size={17} color={group === x ? C.black : C.white} /> : <Txt style={{ fontSize: 14, fontWeight: '600', color: group === x ? C.black : C.white }}>{x}</Txt>}</Tap></View>)}</ScrollView></Sideways>}
-    <Pages at={find ? 0 : ALL.indexOf(group)} count={find ? 1 : ALL.length} onGo={(i) => setGroup(ALL[i])}><KeptScroll key={group} id={`${here}${group}`} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 20, gap: 8 }}>{tune && <TuneCard />}{list.length || tune ? list.map((x) => <UnitCard key={x.id} unit={x} onPress={() => onPick(x)} />) : <Txt style={s.empty}>{find ? 'Nothing found' : 'No favourites yet'}</Txt>}</KeptScroll></Pages>
+    <Pages at={find ? 0 : ALL.indexOf(group)} count={find ? 1 : ALL.length} onGo={(i) => setGroup(ALL[i])}><KeptScroll key={group} id={`${here}${group}`} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 20, gap: 8 }}>{tune && <TuneCard />}{list.length || tune || notes.length ? list.map((x) => <UnitCard key={x.id} unit={x} onPress={() => onPick(x)} />) : <Txt style={s.empty}>{find ? 'Nothing found' : 'No favourites yet'}</Txt>}{notes.map((x) => <Tap key={x.name} label={x.name} onPress={() => { void studio().stop().then(() => nav.go({ name: 'later', id: x.to })); }} style={[s.card, { gap: 14, paddingLeft: 12 }]}><View style={s.soon}><Icon name={x.icon} size={26} color={C.soft} /></View><View style={u.grow}><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{x.kind}</Txt><Txt style={{ fontSize: 16, fontWeight: '700', marginTop: 1 }}>{x.name}</Txt><Txt lines={1} style={{ fontSize: 13, color: C.soft, marginTop: 3 }}>{x.about}</Txt></View><Later style={{ marginRight: 14 }} /></Tap>)}</KeptScroll></Pages>
   </>;
 }
 function AddEffect() {
@@ -236,14 +239,14 @@ function AddEffect() {
 const s = StyleSheet.create({
   none: { color: C.soft, padding: 20, lineHeight: 22 }, empty: { color: C.soft, paddingVertical: 28, textAlign: 'center', width: '100%' },
   tabs: { paddingHorizontal: 14, gap: 20, paddingBottom: 10 }, tab: { height: 38, justifyContent: 'center', borderBottomWidth: 2, borderColor: 'transparent' }, tabText: { fontSize: 15, fontWeight: '600', color: C.soft },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 11, rowGap: 13, paddingHorizontal: 14, paddingBottom: 12 }, ring: { position: 'absolute', left: 0, top: 0, borderRadius: 16, borderWidth: 3, borderColor: C.white }, loved: { position: 'absolute', right: 7, top: 7, width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.6)' }, tileName: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.86)', marginTop: 7 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 11, rowGap: 13, paddingHorizontal: 14, paddingBottom: 12 }, ring: { position: 'absolute', left: 0, top: 0, borderRadius: 16, borderWidth: 3, borderColor: C.white }, loved: { position: 'absolute', right: 7, top: 7, width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.6)' }, own: { borderRadius: 16, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' }, tileName: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.86)', marginTop: 7 },
   now: { marginHorizontal: 10, marginBottom: 6, padding: 13, paddingBottom: 6, borderRadius: 22, backgroundColor: C.card }, edit: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#2C302C', alignItems: 'center', justifyContent: 'center' }, plus: { width: 50, height: 40, marginLeft: 7, borderRadius: 9, backgroundColor: '#2C302C', alignItems: 'center', justifyContent: 'center' },
   blend: { flexDirection: 'row', alignItems: 'center', gap: 12 }, percent: { width: 44, textAlign: 'right', fontSize: 14, fontVariant: ['tabular-nums'] },
   search: { height: 44, borderRadius: 22, backgroundColor: C.glass, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 16 }, input: { flex: 1, color: C.white, fontSize: 15, padding: 0, height: 44 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 9, height: 50, paddingLeft: 4, paddingRight: 12 }, chip: { height: 34, borderRadius: 17, paddingHorizontal: 15, backgroundColor: C.glass, justifyContent: 'center' }, chipText: { fontSize: 14, fontWeight: '600' },
   small: { position: 'absolute', top: 1, width: 68, height: 58, borderRadius: 13, borderWidth: 2, alignItems: 'center', justifyContent: 'center' }, add: { width: 50, height: 48, borderRadius: 11, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' },
   name: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 48, paddingLeft: 16, paddingRight: 6 }, bar: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginTop: 10 }, steps: { flex: 1, height: 42, borderRadius: 21, backgroundColor: C.glass, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  ab: { flexDirection: 'row', height: 42, borderRadius: 21, padding: 3, backgroundColor: C.glass }, abSide: { width: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }, kinds: { flexDirection: 'row', marginHorizontal: 16, marginTop: 8, padding: 3, borderRadius: 13, backgroundColor: C.card },
+  kinds: { flexDirection: 'row', marginHorizontal: 16, marginTop: 8, padding: 3, borderRadius: 13, backgroundColor: C.card },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, marginTop: 8 }, tile: { borderRadius: 14, backgroundColor: C.card, paddingHorizontal: 13, paddingTop: 12, paddingBottom: 4 }, tileTitle: { fontSize: 13, fontWeight: '600' }, tileValue: { fontSize: 13, color: C.soft, fontVariant: ['tabular-nums'] }, moreTile: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 58, paddingTop: 0, paddingBottom: 0 },
-  card: { height: 88, borderRadius: 18, backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', paddingRight: 4 }, cardMain: { flex: 1, height: 88, flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 12 }, group: { height: 36, borderRadius: 18, paddingHorizontal: 15, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' },
+  soon: { width: 88, height: 58, borderRadius: 12, backgroundColor: '#1C1F1C', alignItems: 'center', justifyContent: 'center' }, card: { height: 88, borderRadius: 18, backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', paddingRight: 4 }, cardMain: { flex: 1, height: 88, flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 12 }, group: { height: 36, borderRadius: 18, paddingHorizontal: 15, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' },
 });

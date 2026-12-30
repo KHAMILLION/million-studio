@@ -15,7 +15,8 @@ import { Finger, glideCurve } from '../scroll';
 import { studio, useStudio, type Clock } from '../studio';
 import { Icon } from '../ui/icons';
 import { anchorAt, Bare, Button, Menu, MenuButton, Round, Tap, Txt, u, type MenuItem } from '../ui/parts';
-import { C } from '../ui/theme';
+import { TrackIcon } from '../ui/TrackIcon';
+import { C, colorOfTrack, tint } from '../ui/theme';
 import { clockText, RATE } from '../ui/time';
 import { pullMixer } from '../ui/slide';
 import { ClipWave } from '../ui/wave';
@@ -65,6 +66,35 @@ export function ClockText() {
   const [text, setText] = useState('0:00.0');
   useEffect(() => studio().onTick((c) => setText(c.position < 0 ? '-' + clockText(-c.position) : clockText(c.position))), []);
   return <Txt style={s.clock}>{text}</Txt>;
+}
+
+/** Where the button beside Record goes back to. */
+function Mark({ scale }: { scale: number }) {
+  const [at, setAt] = useState(studio().clock.mark);
+  useEffect(() => studio().onTick((c) => setAt(c.mark)), []);
+  return <Svg width={12} height={9} style={{ position: 'absolute', left: at * scale - 6, top: 0 }}><Path d="M1 0.500H11L6 8.500Z" fill={C.brand} /></Svg>;
+}
+/**
+ * The line in the middle. It is bright while it is needed to aim: under a
+ * finger, while recording, and while a clip is chosen or waits to be pasted.
+ * Otherwise it steps back and leaves the song to be seen.
+ */
+function Playhead({ left, needed }: { left: number; needed: boolean }) {
+  const light = useRef(new Animated.Value(1)).current, need = useRef(needed); need.current = needed;
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null, bright = true;
+    const go = (on: boolean) => { if (on === bright) return; bright = on; Animated.timing(light, { toValue: on ? 1 : 0.28, duration: on ? 110 : 600, useNativeDriver: true }).start(); };
+    const look = (c: Clock) => {
+      const now = need.current || c.hand || !!c.glide || c.mode === 'recording';
+      if (now) { if (timer) clearTimeout(timer); timer = null; go(true); return; }
+      if (Date.now() - c.touched < 120) { if (timer) clearTimeout(timer); timer = null; go(true); }
+      if (bright && !timer) timer = setTimeout(() => { timer = null; go(false); }, c.mode === 'playing' ? 700 : 2000);
+    };
+    const stop = studio().onTick(look);
+    return () => { stop(); if (timer) clearTimeout(timer); };
+  }, [light]);
+  useEffect(() => { if (needed) light.setValue(1); studio().nudge(); }, [needed, light]);
+  return <Animated.View pointerEvents="none" style={[s.playhead, { left: left - 1, opacity: light }]}><View style={s.dot} /></Animated.View>;
 }
 
 /** Bars and beats above the tracks, and the loop: a bar to tap on or off, move and stretch. */
@@ -132,6 +162,7 @@ export function Ruler() {
             {loop.on && wide > 30 && <><View style={[s.grip, { left: 3 }]} /><View style={[s.grip, { right: 3 }]} /></>}
           </View>
           {marks}
+          <Mark scale={scale} />
         </Animated.View>
       </View>
       <View style={s.clockBox}><ClockText /></View>
@@ -157,13 +188,13 @@ function aboutClip(p: Project, r: Region): string {
   const o = p.assets.find((a) => a.id === r.clips[0]?.asset)?.origin, g = r.group.gainDb;
   return [g ? gainText(g) : '', o?.semitones ? `${o.semitones > 0 ? '+' : ''}${o.semitones} st` : '', o && o.speed !== 1 ? `${o.speed.toFixed(2)}x` : '', o?.reverse ? 'Reversed' : '', o?.denoise ? 'Clean' : ''].filter(Boolean).join(', ');
 }
-const RegionView = memo(function RegionView({ project, region, scale, top, height, on, selected, lifted, from, to }: { project: Project; region: Region; scale: number; top: number; height: number; on: boolean; selected: boolean; lifted: boolean; from: number; to: number }) {
+const RegionView = memo(function RegionView({ project, region, scale, top, height, on, color, selected, lifted, from, to }: { project: Project; region: Region; scale: number; top: number; height: number; on: boolean; /** The colour of its track, when it has one of its own. */ color?: string; selected: boolean; lifted: boolean; from: number; to: number }) {
   const left = region.start * scale, width = Math.max(4, (region.end - region.start) * scale), badge = left < from ? Math.min(from - left + 8, width - 70) : 8;
   if (left > to || left + width < from) return null;
-  const about = aboutClip(project, region);
+  const about = aboutClip(project, region), ink = color ?? C.brand;
   return (
-    <View pointerEvents="none" style={[s.clip, { left, top, width, height }, on && s.clipOn, selected && s.clipChosen, lifted && s.clipLifted]}>
-      {region.clips.map((c, i) => <View key={i} style={{ position: 'absolute', left: (c.startFrame - region.start) * scale, top: 0 }}><ClipWave project={project} clip={c} scale={scale} height={height - 4} color={on ? C.brand : 'rgba(232,235,230,0.62)'} from={Math.floor((from - left) / 240) * 240} to={Math.ceil((to - left) / 240) * 240} /></View>)}
+    <View pointerEvents="none" style={[s.clip, { left, top, width, height }, (on || color) && { backgroundColor: tint(ink, on ? 0.25 : 0.15) }, selected && s.clipChosen, lifted && s.clipLifted]}>
+      {region.clips.map((c, i) => <View key={i} style={{ position: 'absolute', left: (c.startFrame - region.start) * scale, top: 0 }}><ClipWave project={project} clip={c} scale={scale} height={height - 4} color={on ? ink : color ? `${color}B0` : 'rgba(232,235,230,0.62)'} from={Math.floor((from - left) / 240) * 240} to={Math.ceil((to - left) / 240) * 240} /></View>)}
       {([['in', region.group.fadeInFrames], ['out', region.group.fadeOutFrames]] as const).map(([side, f]) => { const w = Math.min(width, f * scale); return w < 3 ? null : <Svg key={side} width={w} height={height} style={{ position: 'absolute', top: 0, ...(side === 'in' ? { left: 0 } : { right: 0 }) }}><Path d={side === 'in' ? `M0 0H${w}L0 ${height}Z` : `M0 0H${w}V${height}Z`} fill="#000000" fillOpacity={0.6} /><Path d={side === 'in' ? `M0 ${height}L${w} 0` : `M0 0L${w} ${height}`} stroke={C.white} strokeOpacity={0.8} strokeWidth={1.4} /></Svg>; })}
       {width > 60 && (region.takes > 1 || about !== '') && <View style={[s.badges, { left: badge }]}>{region.takes > 1 && <View style={s.takes}><Txt style={s.takesText}>{region.takes} takes</Txt></View>}{about !== '' && <View style={[s.takes, { backgroundColor: 'rgba(0,0,0,0.6)' }]}><Txt style={[s.takesText, { color: C.white }]}>{about}</Txt></View>}</View>}
     </View>
@@ -179,7 +210,7 @@ export function Tracks() {
   const act = useRef({ v, rows, scale, held, middle }); act.current = { v, rows, scale, held, middle };
 
   const hands = useMemo(() => {
-    let mode: '' | 'scrub' | 'drag' | 'left' | 'right' | 'pinch' | 'mixer' | 'done' = '', timer: ReturnType<typeof setTimeout> | null = null, x0 = 0, y0 = 0, from = 0, begin = 0, spread = 0, zoom0 = 0, zoomed = 0, last = 0, gliding = false, region: Region | null = null, row = 0;
+    let mode: '' | 'scrub' | 'drag' | 'left' | 'right' | 'pinch' | 'mixer' | 'done' = '', timer: ReturnType<typeof setTimeout> | null = null, x0 = 0, y0 = 0, from = 0, begin = 0, spread = 0, zoom0 = 0, zoomed = 0, last = 0, gliding = false, ready = false, region: Region | null = null, row = 0;
     const finger = new Finger();
     const cancel = () => { if (timer) clearTimeout(timer); timer = null; };
     const fingers = (e: GestureResponderEvent) => { const t = e.nativeEvent.touches; return t.length > 1 ? Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY) : 0; };
@@ -214,14 +245,19 @@ export function Tracks() {
       onPanResponderTerminationRequest: () => mode === '' || mode === 'done',
       onPanResponderGrant: (e) => {
         const now = act.current;
-        gliding = studio().grab(); finger.reset(); last = 0;
+        gliding = studio().grab(); finger.reset(); last = 0; ready = false;
         mode = ''; x0 = e.nativeEvent.locationX; y0 = e.nativeEvent.locationY; from = studio().clock.position; row = Math.floor(y0 / ROW);
         const at = from + (x0 - now.middle) / now.scale, near = EDGE / now.scale, { pageX, pageY } = e.nativeEvent;
         region = [...(now.rows[row] ?? [])].reverse().find((r) => at >= r.start && at <= r.end) ?? null;
         // While a clip tool is open, a finger only moves the song.
         if (now.v.mode === 'recording' || now.v.tool || gliding) return;
         const chosen = (now.rows[row] ?? []).find((r) => r.id === now.v.regionId);
-        if (chosen && Math.abs(at - chosen.start) < near) { mode = 'left'; region = chosen; } else if (chosen && Math.abs(at - chosen.end) < near) { mode = 'right'; region = chosen; }
+        // Its edges are pulled in or out, everything between them moves it. However short it is, there is room for both.
+        const inner = chosen ? Math.min(near, (chosen.end - chosen.start) / 3.5) : 0;
+        if (chosen && at > chosen.start - near && at < chosen.start + inner) { mode = 'left'; region = chosen; } else if (chosen && at > chosen.end - inner && at < chosen.end + near) { mode = 'right'; region = chosen; }
+        ready = !mode && !!chosen && region?.id === chosen.id && x0 > 34;
+        // From here on the list stands still, or it would take the finger away.
+        if (mode || ready) setAcross(true);
         if (mode && region) { setHeld({ id: region.id, start: region.start, end: region.end, row }); return; }
         const track = now.v.project.tracks[row];
         if (region && x0 > 34) { const r = region; timer = setTimeout(() => { if (mode === '') { mode = 'drag'; engine.feel('lift'); studio().set({ trackId: track.id, regionId: r.id }); setHeld({ id: r.id, start: r.start, end: r.end, row }); } }, HOLD); }
@@ -231,10 +267,12 @@ export function Tracks() {
         const now = act.current, gap = fingers(e);
         if (gap && (mode === '' || mode === 'scrub')) { cancel(); mode = 'pinch'; setAcross(true); studio().letGo(); spread = gap; zoom0 = now.v.zoom; return; }
         if (mode === 'pinch') { if (gap && Date.now() - zoomed > 28) { zoomed = Date.now(); studio().set({ zoom: Math.max(6, Math.min(400, (zoom0 * gap) / spread)) }); } return; }
+        // A chosen clip goes with the finger at once, in every direction.
+        if (mode === '' && ready && region && Math.hypot(g.dx, g.dy) > 6) { cancel(); mode = 'drag'; engine.feel('lift'); setHeld({ id: region.id, start: region.start, end: region.end, row }); }
         if (mode === '' && Math.abs(g.dx) > 5 && Math.abs(g.dx) > Math.abs(g.dy)) {
           cancel();
           // To the right from the left side, or at the very start of the song where there is nothing to go back to, brings in the mixer.
-          mode = g.dx > 0 && now.v.mode !== 'recording' && !now.v.tool && (x0 < 28 || from <= 0) ? 'mixer' : 'scrub';
+          mode = g.dx > 0 && now.v.mode !== 'recording' && !now.v.tool && !now.v.regionId && (x0 < 28 || from <= 0) ? 'mixer' : 'scrub';
           begin = g.dx; setAcross(true);
           if (mode === 'mixer') pullMixer.start(now.middle * 2);
         }
@@ -262,37 +300,37 @@ export function Tracks() {
     <View style={s.area} onLayout={(e) => setTall(e.nativeEvent.layout.height)}>
       <ScrollView scrollEnabled={!held && !across && need > tall} onScroll={(e) => setScroll(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} showsVerticalScrollIndicator={false} contentContainerStyle={{ height: high }}>
         <View style={{ height: high }} {...hands} accessible accessibilityLabel={`Timeline with ${p.tracks.length} tracks`}>
-          {p.tracks.map((t, i) => <View key={t.id} pointerEvents="none" style={[s.row, { top: i * ROW }, t.id === v.trackId && s.rowOn]} />)}
+          {p.tracks.map((t, i) => <View key={t.id} pointerEvents="none" style={[s.row, { top: i * ROW }, t.id === v.trackId && { backgroundColor: tint(colorOfTrack(t), 0.13) }]} />)}
           <Animated.View pointerEvents="none" style={{ position: 'absolute', left: middle, top: 0, transform: [{ translateX: m.x }] }}>
             {m.from < 0 && p.tracks.map((t, i) => (
               <View key={t.id} style={[s.name, { top: i * ROW, left: 40 - middle, width: middle - 46 }]}>
-                <Txt lines={1} style={[s.nameText, t.id === v.trackId && { color: C.brand }]}>{t.name}</Txt>
-                <View style={[s.fx, t.id === v.trackId && fxOn(t) && { backgroundColor: C.brand }]}><Txt style={[s.fxText, t.id === v.trackId && fxOn(t) && { color: C.ink }]}>{t.mute ? 'Muted' : fxOn(t) ? 'FX on' : t.effectsOff ? 'FX off' : '+ FX'}</Txt></View>
+                <Txt lines={1} style={[s.nameText, t.id === v.trackId && { color: colorOfTrack(t) }]}>{t.name}</Txt>
+                <View style={[s.fx, t.id === v.trackId && fxOn(t) && { backgroundColor: colorOfTrack(t) }]}><Txt style={[s.fxText, t.id === v.trackId && fxOn(t) && { color: C.ink }]}>{t.mute ? 'Muted' : fxOn(t) ? 'FX on' : t.effectsOff ? 'FX off' : '+ FX'}</Txt></View>
               </View>
             ))}
             {rows.map((list, i) => list.map((r) => {
               const h = held?.id === r.id ? held : null, shown = h ? moved(r, h) : r;
-              return <RegionView key={r.id} project={p} region={shown} scale={scale} top={(h?.row ?? i) * ROW + 4} height={ROW - 9} on={p.tracks[i].id === v.trackId} selected={r.id === v.regionId} lifted={!!h} from={m.from} to={m.to} />;
+              return <RegionView key={r.id} project={p} region={shown} scale={scale} top={(h?.row ?? i) * ROW + 4} height={ROW - 9} on={p.tracks[i].id === v.trackId} color={p.tracks[h?.row ?? i]?.color} selected={r.id === v.regionId} lifted={!!h} from={m.from} to={m.to} />;
             }))}
             {chosen && !held && !v.tool && [chosen.start, chosen.end].map((f, k) => <View key={k} style={[s.handle, { left: f * scale - 7, top: chosenRow * ROW + ROW / 2 - 8 }]} />)}
           </Animated.View>
-          {p.tracks.map((t, i) => <View key={t.id} pointerEvents="none" style={[s.icon, { top: i * ROW }, t.id === v.trackId && { backgroundColor: C.brandRow }]}><Icon name={t.role === 'voice' ? 'mic' : 'note'} size={18} color={t.id === v.trackId ? C.brand : t.mute ? C.faint : C.white} />{fxOn(t) && <Txt style={[s.iconFx, t.id === v.trackId && { color: C.brand }]}>FX</Txt>}</View>)}
+          {p.tracks.map((t, i) => <View key={t.id} pointerEvents="none" style={[s.icon, { top: i * ROW }, t.id === v.trackId && { backgroundColor: tint(colorOfTrack(t), 0.13) }]}><TrackIcon track={t} index={i} on={t.id === v.trackId} playing={v.mode !== 'stopped'} />{fxOn(t) && <Txt style={[s.iconFx, t.id === v.trackId && { color: colorOfTrack(t) }]}>FX</Txt>}</View>)}
           <View style={[s.add, { top: p.tracks.length * ROW + 7 }]}><Tap label="Add track" onPress={() => nav.go({ name: 'newTrack' })} style={s.addButton}><Icon name="plus" size={21} /></Tap></View>
         </View>
       </ScrollView>
-      <View pointerEvents="none" style={[s.playhead, { left: middle - 1 }]}><View style={s.dot} /></View>
+      <Playhead left={middle} needed={!!chosen || !!v.tool || toolRow >= 0} />
       {empty && <View pointerEvents="box-none" style={[s.empty, { top: Math.min(tall - 170, p.tracks.length * ROW + 90) }]}><View style={u.pair}><Button label="Import a beat" icon="note" onPress={() => st.importFile()} /><Button label="Record" icon="mic" onPress={() => { if (!p.tracks.some((t) => t.role === 'voice')) st.addVoice(); st.set({ panel: 'voice' }); }} /></View></View>}
       {chosen && !held && !v.tool && (
         <View style={[s.tools, { top: Math.max(4, toolsTop) }]}>
           <Bare icon="split" label="Split at the line" onPress={() => { const r = splitRegion(p, chosen.id, st.clock.position); if (r) { st.edit(r.project, 'Split a clip'); st.set({ regionId: r.right }); } else st.say('The line is not on this clip'); }} />
           <Bare icon="trash" label="Delete clip" onPress={() => st.edit(deleteRegion(p, chosen.id), 'Deleted a clip')} />
-          {v.copied?.id !== chosen.id && <Bare icon="dup" label="Copy clip" onPress={st.copyClip} />}
-          {v.copied && <Bare icon="paste" label="Paste at the line" color={C.brand} onPress={st.paste} />}
-          <Bare icon="loop" label="Loop this clip" onPress={() => st.loop({ on: true, start: chosen.start, end: chosen.end })} />
+          {v.copied?.id !== chosen.id && <Bare icon="copy" label="Copy clip" onPress={st.copyClip} />}
+          {v.copied && <Bare icon="put" label="Paste at the line" color={C.brand} onPress={st.paste} />}
+          <Bare icon="dup" label="Duplicate clip" onPress={st.duplicateClip} />
           <MenuButton label="More for this clip" onPress={() => setMore(true)} style={[u.bare, { backgroundColor: C.chip, width: 38, height: 38, marginHorizontal: 2 }]}><Icon name="chev" /></MenuButton>
         </View>
       )}
-      {!chosen && toolRow >= 0 && !held && !v.tool && <View style={[s.tools, { top: Math.max(4, toolsTop) }]}><Tap label="Paste at the line" onPress={st.paste} style={s.paste}><Icon name="paste" color={C.brand} /><Txt style={{ fontWeight: '600', fontSize: 14 }}>Paste</Txt></Tap></View>}
+      {!chosen && toolRow >= 0 && !held && !v.tool && <View style={[s.tools, { top: Math.max(4, toolsTop) }]}><Tap label="Paste at the line" onPress={st.paste} style={s.paste}><Icon name="put" color={C.brand} /><Txt style={{ fontWeight: '600', fontSize: 14 }}>Paste</Txt></Tap></View>}
       {!empty && !v.tool && <View style={s.bring}><Round icon="note" label="Import a sound" size={46} onPress={() => st.importFile()} /></View>}
       <Menu pop onClose={() => setMore(false)} items={more && chosen ? clipMenu(p, chosen) : null} />
       <TrackMenu trackId={trackMenu} onClose={() => setTrackMenu('')} />
@@ -303,7 +341,9 @@ function clipMenu(p: Project, r: Region): MenuItem[] {
   const st = studio(), t = treatmentOf(p, r.id), g = r.group, fades = [g.fadeInFrames ? 'in' : '', g.fadeOutFrames ? 'out' : ''].filter(Boolean).join(', ');
   return [
     ...(r.takes > 1 ? [{ label: `${r.takes} takes`, icon: 'mic' as const, more: true, onPress: () => st.set({ panel: 'takes' }) }] : []),
-    { label: 'Gain', icon: 'gain', more: true, value: g.gainDb ? gainText(g.gainDb) : undefined, onPress: () => st.openTool('gain') },
+    { label: 'Duplicate', icon: 'dup', onPress: st.duplicateClip },
+    { label: 'Effects for this clip', icon: 'tune', more: true, onPress: st.clipEffects },
+    { label: 'Gain', icon: 'gain', line: true, more: true, value: g.gainDb ? gainText(g.gainDb) : undefined, onPress: () => st.openTool('gain') },
     { label: 'Normalize', icon: 'normal', onPress: st.normalize },
     { label: 'Transpose', icon: 'transpose', more: true, value: t.semitones ? `${t.semitones > 0 ? '+' : ''}${t.semitones}` : undefined, onPress: () => st.openTool('transpose') },
     { label: 'Time-stretch', icon: 'stretch', more: true, value: t.speed !== 1 ? `${t.speed.toFixed(2)}x` : undefined, onPress: () => st.openTool('stretch') },
@@ -311,6 +351,8 @@ function clipMenu(p: Project, r: Region): MenuItem[] {
     { label: 'Fade', icon: 'fade', more: true, value: fades || undefined, onPress: () => st.openTool('fade') },
     { label: 'Denoise', icon: 'wand', more: true, line: true, value: t.denoise ? `${Math.round(t.denoise * 100)}%` : undefined, onPress: () => st.openTool('denoise') },
     { label: 'Reverse', icon: 'reverse', on: t.reverse, onPress: st.reverse },
+    { label: 'Slice', icon: 'pads', later: true, line: true, onPress: () => st.set({ tab: 'advanced', page: 'slicer', regionId: '' }) },
+    { label: 'Warp', icon: 'curve', later: true, onPress: () => st.set({ tab: 'advanced', page: 'warp', regionId: '' }) },
   ];
 }
 /** How a clip looks while a finger holds it. The song changes only at the end. */
@@ -327,9 +369,9 @@ export function BigLane({ height }: { height: number }) {
     <View style={{ height, overflow: 'hidden' }} {...drag}>
       <View style={[s.base, { top: height / 2 }]} />
       <Animated.View pointerEvents="none" style={{ position: 'absolute', left: width / 2, top: 0, transform: [{ translateX: m.x }] }}>
-        {v.mode !== 'recording' && list.map((r) => <RegionView key={r.id} project={v.project} region={r} scale={scale} top={10} height={height - 20} on selected={r.id === v.lastTake} lifted={false} from={m.from} to={m.to} />)}
+        {v.mode !== 'recording' && list.map((r) => <RegionView key={r.id} project={v.project} region={r} scale={scale} top={10} height={height - 20} on color={track?.color} selected={r.id === v.lastTake} lifted={false} from={m.from} to={m.to} />)}
       </Animated.View>
-      <View pointerEvents="none" style={[s.playhead, { left: width / 2 - 1 }]}><View style={s.dot} /></View>
+      <Playhead left={width / 2} needed={false} />
     </View>
   );
 }
@@ -338,9 +380,9 @@ const s = StyleSheet.create({
   area: { flex: 1, overflow: 'hidden' }, clock: { fontSize: 13, fontWeight: '500', fontVariant: ['tabular-nums'] }, clockBox: { position: 'absolute', left: 0, top: 0, bottom: 0, paddingLeft: 14, paddingRight: 8, justifyContent: 'center', backgroundColor: C.black },
   ruler: { height: 36 }, rulerLane: { position: 'absolute', left: RULER_LEFT, right: 50, top: 0, bottom: 0, overflow: 'hidden' }, loop: { position: 'absolute', top: 17, height: 18, borderRadius: 5, backgroundColor: '#1D3017' }, loopOn: { backgroundColor: C.brand }, loopIcon: { position: 'absolute', left: 11, top: 1 }, grip: { position: 'absolute', top: 3, bottom: 3, width: 3, borderRadius: 2, backgroundColor: 'rgba(4,16,2,0.55)' }, magnet: { position: 'absolute', right: 12, top: 0 },
   bar: { position: 'absolute', top: 0, bottom: 0, borderLeftWidth: 1, borderColor: 'rgba(255,255,255,0.45)', paddingLeft: 5, width: 50 }, barText: { fontSize: 11, color: 'rgba(255,255,255,0.78)' }, beat: { position: 'absolute', bottom: 0, height: 10, borderLeftWidth: 1, borderColor: 'rgba(255,255,255,0.25)' },
-  row: { position: 'absolute', left: 0, right: 0, height: ROW - 1 }, rowOn: { backgroundColor: C.brandRow }, icon: { position: 'absolute', left: 0, width: 34, height: ROW - 1, alignItems: 'center', justifyContent: 'center', gap: 3, backgroundColor: C.black }, iconFx: { fontSize: 9, fontWeight: '800', color: C.soft },
+  row: { position: 'absolute', left: 0, right: 0, height: ROW - 1 }, icon: { position: 'absolute', left: 0, width: 34, height: ROW - 1, alignItems: 'center', justifyContent: 'center', gap: 3, backgroundColor: C.black }, iconFx: { fontSize: 9, fontWeight: '800', color: C.soft },
   name: { position: 'absolute', height: ROW - 1, justifyContent: 'center', alignItems: 'flex-start', gap: 4 }, nameText: { fontSize: 13, fontWeight: '600' }, fx: { borderRadius: 9, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: C.chip }, fxText: { fontSize: 11, fontWeight: '700' },
-  clip: { position: 'absolute', borderRadius: 9, overflow: 'hidden', backgroundColor: '#262A26' }, clipOn: { backgroundColor: C.brandDark }, clipChosen: { borderWidth: 2, borderColor: C.white }, clipLifted: { opacity: 0.85, borderColor: C.white },
+  clip: { position: 'absolute', borderRadius: 9, overflow: 'hidden', backgroundColor: '#262A26' }, clipChosen: { borderWidth: 2, borderColor: C.white }, clipLifted: { opacity: 0.85, borderColor: C.white },
   badges: { position: 'absolute', bottom: 3, flexDirection: 'row', gap: 4 }, takes: { borderRadius: 8, paddingHorizontal: 7, paddingVertical: 1, backgroundColor: C.brand }, takesText: { color: C.ink, fontSize: 11, fontWeight: '700' }, handle: { position: 'absolute', width: 15, height: 15, borderRadius: 8, backgroundColor: C.white },
   add: { position: 'absolute', left: 12 }, addButton: { width: 48, height: 48, borderRadius: 14, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
   playhead: { position: 'absolute', top: 0, bottom: 0, width: 2, backgroundColor: C.white }, dot: { position: 'absolute', left: -4, top: 0, width: 10, height: 10, borderRadius: 5, backgroundColor: C.white }, base: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: C.brand, opacity: 0.45 },
