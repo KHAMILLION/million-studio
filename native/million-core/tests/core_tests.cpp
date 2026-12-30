@@ -490,6 +490,13 @@ TEST(fingerWords, "Following a finger: at the speed of the song it is the song i
     CHECK(last > 0); CHECK(double(whole) / all > (speed < 1.1 ? 0.97 : speed < 2 ? 0.93 : 0.75)); CHECK(std::fabs(lagSum / all) < 48000 * 0.3);
   }
 }
+TEST(many, "32 tracks, each from its own file, play together 20 times faster than real time without a missing piece") {
+  auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); SimDevice* d = sim.get(); Engine e(std::move(sim), {32, 3, 1000, 24}); SongSpec song;
+  for (int i = 0; i < 32; ++i) { const std::string f = tmp("m" + std::to_string(i) + ".wav"); saveWav(f, sine(200 + 40 * i, 48000 * 30, 0.02f), 1); auto one = oneClip(f, 48000 * 30); song.tracks.push_back(one.tracks[0]); }
+  CHECK(e.setSong(song).ok); CHECK(e.play(0).ok); waitUntil([&] { return d->played > 48000 * 25; }); const auto s = e.status(); CHECK(s.missedFrames == 0); CHECK(s.state == State::Playing); CHECK(e.trackPeaks().size() == 32); e.stop();
+  std::vector<float> m; for (int64_t i = 48000 * 10; i < 48000 * 12; ++i) m.push_back(d->captured[size_t(2 * i)]);
+  for (int i : {0, 13, 31}) NEAR(strength(m, 200 + 40 * i, 0, m.size()), 0.02, 0.003);
+}
 TEST(rounds, "Recording in rounds: the marked part repeats while the recording goes straight on, and every track tells its level") {
   auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); SimDevice* d = sim.get(); Engine e(std::move(sim), {4, 4, 1500, 16});
   std::vector<float> steps(48000 * 8); for (size_t i = 0; i < steps.size(); ++i) steps[i] = 0.05f * float(1 + i / 48000); saveWav(tmp("ro.wav"), steps, 1); auto song = oneClip(tmp("ro.wav"), 48000 * 8); song.tracks.push_back(song.tracks[0]); song.tracks[1].mute = true;

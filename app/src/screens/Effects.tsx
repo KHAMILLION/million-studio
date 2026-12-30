@@ -118,7 +118,8 @@ const Strip = memo(function Strip({ track, unit }: { track: Track; unit: string 
   const st = studio(), v = useStudio(), WIDE = 70, x = useRef(new Animated.Value(0)).current, [held, setHeld] = useState(-1), [to, setTo] = useState(-1), list = useRef<ScrollViewInstance>(null), wide = useRef(300), scrolled = useRef(0);
   const act = useRef({ track, p: v.project }); act.current = { track, p: v.project };
   const at = track.effects.findIndex((e) => e.id === unit);
-  useEffect(() => { if (at < 0) return; const a = at * WIDE; if (a < scrolled.current) list.current?.scrollTo({ x: Math.max(0, a - 20), animated: true }); else if (a + WIDE > scrolled.current + wide.current) list.current?.scrollTo({ x: a + WIDE + 24 - wide.current, animated: true }); }, [at, track.effects.length]);
+  const show = () => { if (at < 0) return; const a = at * WIDE; if (a < scrolled.current) list.current?.scrollTo({ x: Math.max(0, a - 20), animated: true }); else if (a + WIDE > scrolled.current + wide.current) list.current?.scrollTo({ x: a + WIDE + 24 - wide.current, animated: true }); };
+  useEffect(show, [at, track.effects.length]);
   const hands = useMemo(() => {
     let timer: ReturnType<typeof setTimeout> | null = null, from = -1, lifted = false, target = -1;
     const cancel = () => { if (timer) clearTimeout(timer); timer = null; }, end = () => { cancel(); lifted = false; setHeld(-1); setTo(-1); x.setValue(0); };
@@ -136,7 +137,7 @@ const Strip = memo(function Strip({ track, unit }: { track: Track; unit: string 
     }).panHandlers;
   }, []);
   return (
-    <Sideways style={u.grow}><ScrollView ref={list} horizontal scrollEnabled={held < 0} showsHorizontalScrollIndicator={false} onLayout={(e) => { wide.current = e.nativeEvent.layout.width; }} scrollEventThrottle={32} onScroll={(e) => { scrolled.current = e.nativeEvent.contentOffset.x; }}>
+    <Sideways style={u.grow}><ScrollView ref={list} horizontal scrollEnabled={held < 0} showsHorizontalScrollIndicator={false} onLayout={(e) => { wide.current = e.nativeEvent.layout.width; show(); }} scrollEventThrottle={32} onScroll={(e) => { scrolled.current = e.nativeEvent.contentOffset.x; }}>
       <View {...hands} style={{ width: track.effects.length * WIDE, height: 60 }}>
         {track.effects.map((e, i) => {
           const q = unitOf(e.type), shift = held < 0 || i === held ? 0 : i > held && i <= to ? -WIDE : i < held && i >= to ? WIDE : 0;
