@@ -9,7 +9,7 @@ import Svg, { Path } from 'react-native-svg';
 import { engine } from '../engine';
 import type { Asset, AudioClip, Project, SongKey, Track, Tune } from '../format';
 import { Finger } from '../scroll';
-import { studio, useStudio } from '../studio';
+import { studio, useStudio, type Inner } from '../studio';
 import { editsText, FIRST_LEVEL, HARMONIES, hasLayers, isAdvanced, levelWord, midiName, MOST_VOICES, nearestNote, NEW_TUNE, NOTES, notesOf, ROOTS, SCALES, stepNote, styleOf, STYLES, toggleNote, toggleVoice, tuned, tuneText, type SungLines, type SungNote } from '../tune';
 import { Icon } from '../ui/icons';
 import { BigKnob } from '../ui/Knob';
@@ -206,14 +206,14 @@ const up = (x: number) => 18 - 7 * Math.sin(x * 6.3), PICTURES: Record<string, s
 const signed = (x: number, digits = 0) => `${x > 0 ? '+' : x < 0 ? '-' : ''}${Math.abs(x).toFixed(digits)}`;
 
 export function PitchPanel() {
-  const v = useStudio(), st = studio(), track = v.project.tracks.find((t) => t.id === v.trackId), [page, setPage] = useState<'' | 'advanced' | 'notes'>(''), [tall, setTall] = useState(0);
+  const v = useStudio(), st = studio(), track = v.project.tracks.find((t) => t.id === v.trackId), page = v.inner, setPage = (inner: Inner) => st.set({ inner }), [tall, setTall] = useState(0);
   if (!track || track.role === 'beat' || track.type !== 'audio') {
     const voices = v.project.tracks.filter((t) => t.role !== 'beat' && t.type === 'audio');
     return <View style={u.grow}><PanelTop title="Pitch" /><View style={{ padding: 20, gap: 10 }}><Txt style={{ fontSize: 19, fontWeight: '700', marginBottom: 6 }}>{voices.length ? 'Choose a voice' : 'Add a voice first'}</Txt>{voices.map((t) => <Button key={t.id} label={t.name} icon="mic" onPress={() => st.set({ trackId: t.id })} />)}</View></View>;
   }
   const tune = track.tune ?? NEW_TUNE, on = tuned(track), style = styleOf(track.tune);
-  if (page === 'notes' && track.clips.length > 0) return <NoteEditor track={track} onClose={() => setPage('advanced')} />;
-  if (page) return <Advanced track={track} onClose={() => setPage('')} onNotes={() => setPage('notes')} />;
+  if (page === 'notes' && track.clips.length > 0) return <NoteEditor track={track} onClose={st.back} />;
+  if (page) return <Advanced track={track} onClose={st.back} onNotes={() => setPage('notes')} />;
   const start = (change: Partial<Tune>) => { if (track.tune) st.tune(change); else void st.tuneStyle('classic', change); };
   return (
     <View style={u.grow}>

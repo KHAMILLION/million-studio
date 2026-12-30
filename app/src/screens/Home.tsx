@@ -17,6 +17,7 @@ import { studio } from '../studio';
 import { Cover } from '../ui/Cover';
 import { Icon, type IconName } from '../ui/icons';
 import { anchorAt, AskName, Button, Dots, Heading, Menu, Round, Tap, Txt, u } from '../ui/parts';
+import { KeptScroll, useKept } from '../ui/keep';
 import { Sideways } from '../ui/swipe';
 import { C } from '../ui/theme';
 import { useBelow } from './Bottom';
@@ -46,7 +47,7 @@ export function Create() {
   const tool = (label: string, icon: IconName, go: () => void) => <Tap label={label} onPress={go} style={s.tool}><View style={s.toolIcon}><Icon name={icon} size={24} /></View><Txt style={s.toolText}>{label}</Txt></Tap>;
   return (
     <View style={u.grow}>
-      <ScrollView contentContainerStyle={[s.page, { paddingBottom: below }]}>
+      <KeptScroll id={'screen/create//'} contentContainerStyle={[s.page, { paddingBottom: below }]}>
         <Txt style={s.title}>Create</Txt>
         <View style={s.start}>
           <Tap label="Start new song" onPress={() => start(() => nav.go({ name: 'newTrack' }))} style={s.big}><Icon name="plus" size={26} color={C.ink} /><Txt style={s.bigText}>Start new song</Txt></Tap>
@@ -73,7 +74,7 @@ export function Create() {
           ))}
           {([['Ideas', 'Ideas when you are stuck'], ['Shapes', 'Song shapes that work']] as const).map(([kind, title]) => <Tap key={kind} label={title} onPress={() => nav.go({ name: 'guide', kind })} style={s.learn}><View style={u.grow}><Txt style={u.rowTitle}>{title}</Txt></View><Icon name="right" size={18} /></Tap>)}
         </View>
-      </ScrollView>
+      </KeptScroll>
       {naming.dialog}
       <Menu pop title={held?.title} onClose={() => setHeld(null)} items={held && [{ label: 'Play', icon: 'play', disabled: !held.frames, onPress: () => player().toggle(held.id, '') }, { label: 'Open in studio', icon: 'mixer', onPress: () => open.studio(held.id) }, { label: 'Export', icon: 'down', disabled: !held.frames, onPress: () => open.export(held.id) }]} />
     </View>
@@ -81,17 +82,17 @@ export function Create() {
 }
 
 export function Songs() {
-  const nav = useNav(), open = useOpen(), below = useBelow(), playing = usePlayer(), naming = useNaming(), [deleted, setDeleted] = useState(false), { songs, load } = useSongs(deleted);
-  const [find, setFind] = useState<string | null>(null), [byName, setByName] = useState(false), [menu, setMenu] = useState<S.SongInfo | null>(null), [rename, setRename] = useState<S.SongInfo | null>(null);
+  const nav = useNav(), open = useOpen(), below = useBelow(), playing = usePlayer(), naming = useNaming(), [deleted, setDeleted] = useKept('screen/songs//deleted', false), { songs, load } = useSongs(deleted);
+  const [find, setFind] = useKept<string | null>('screen/songs//find', null), [byName, setByName] = useKept('screen/songs//byName', false), [menu, setMenu] = useState<S.SongInfo | null>(null), [rename, setRename] = useState<S.SongInfo | null>(null);
   const shown = useMemo(() => {
     const list = (songs ?? []).filter((x) => !find || x.title.toLowerCase().includes(find.toLowerCase()));
     return byName ? [...list].sort((a, b) => a.title.localeCompare(b.title)) : list;
   }, [songs, find, byName]);
   return (
     <View style={u.grow}>
-      <ScrollView contentContainerStyle={[s.page, { paddingBottom: below }]} keyboardShouldPersistTaps="handled">
+      <KeptScroll id={'screen/songs//'} contentContainerStyle={[s.page, { paddingBottom: below }]} keyboardShouldPersistTaps="handled">
         <View style={s.head}>
-          {find === null ? <Txt style={[s.title, u.grow, { paddingHorizontal: 0 }]}>Songs</Txt> : <TextInput value={find} onChangeText={setFind} autoFocus placeholder="Search songs" placeholderTextColor={C.soft} selectionColor={C.brand} style={[u.input, u.grow]} accessibilityLabel="Search songs" />}
+          {find === null ? <Txt style={[s.title, u.grow, { paddingHorizontal: 0 }]}>Songs</Txt> : <TextInput value={find} onChangeText={setFind} autoFocus={!find} placeholder="Search songs" placeholderTextColor={C.soft} selectionColor={C.brand} style={[u.input, u.grow]} accessibilityLabel="Search songs" />}
           <Round icon={find === null ? 'search' : 'x'} label={find === null ? 'Search songs' : 'Close search'} onPress={() => setFind(find === null ? '' : null)} />
         </View>
         <View style={s.switch}>{(['My songs', 'Deleted'] as const).map((t, i) => <Tap key={t} label={t} on={deleted === !!i} onPress={() => setDeleted(!!i)} style={[s.switchItem, deleted === !!i && s.switchOn]}><Txt style={[u.rowTitle, deleted !== !!i && { color: C.soft }]}>{t}</Txt></Tap>)}</View>
@@ -107,7 +108,7 @@ export function Songs() {
             <Dots label={`Options for ${x.title}`} onPress={() => setMenu(x)} />
           </View>
         ))}
-      </ScrollView>
+      </KeptScroll>
       {naming.dialog}
       <Menu pop title={menu?.title} onClose={() => setMenu(null)} items={menu && (deleted ? [
         { label: 'Bring back', icon: 'undo', onPress: () => { S.restoreProject(menu.id); void load(); } },
@@ -166,7 +167,7 @@ export function SongPage({ id }: { id: string }) {
   const erase = async () => { await player().close(); await S.trashProject(id); nav.start({ name: 'songs' }); studio().say(`"${p.title}" is in Deleted for 30 days`, { label: 'Undo', run: () => { S.restoreProject(id); nav.start({ name: 'songs' }, { name: 'song', id }); } }); };
   return (
     <View style={u.grow}>
-      <ScrollView contentContainerStyle={[s.page, { paddingBottom: below }]}>
+      <KeptScroll id={`screen/song/${id}/`} contentContainerStyle={[s.page, { paddingBottom: below }]}>
         <View style={s.bar}><Round icon="back" label="Back" onPress={nav.back} /><Txt style={[s.barTitle, u.grow]}>Song</Txt><Dots label="Song options" onPress={() => setMenu('song')} /></View>
         <View style={s.top}><Tap label="Change the cover" onPress={later(() => pickCover(id))}><Cover seed={p.id} uri={cover} size={116} /><View style={s.badge}><Icon name="image" size={16} /></View></Tap>
           <View style={u.grow}><Txt style={s.songTitle} lines={2}>{p.title}</Txt><Txt style={s.fact}>{lengthText(frames)}, {p.tracks.length} {p.tracks.length === 1 ? 'track' : 'tracks'}</Txt><Txt style={s.fact}>{p.tempoMap[0].bpm} BPM, {p.timeSignatures[0]?.numerator ?? 4}/{p.timeSignatures[0]?.denominator ?? 4}</Txt></View></View>
@@ -178,13 +179,13 @@ export function SongPage({ id }: { id: string }) {
           {!versions.length && <Txt style={{ color: C.soft, lineHeight: 21 }}>A version is kept each time you leave the studio after a change, so you can always go back.</Txt>}
           {versions.map((x) => <VersionRow key={x.name} songId={id} seed={p.id} cover={cover} version={x.name} title={nameOf(x)} note={[x.title ? momentText(x.at) : '', x.note].filter(Boolean).join('. ')} frames={x.frames} onOpen={() => open.studio(id, x.name)} onMenu={() => { setOld(x); setMenu('old'); }} />)}
         </View>
-      </ScrollView>
+      </KeptScroll>
       <Menu pop title={p.title} onClose={() => setMenu('')} items={menu === 'song' ? [
         { label: 'Rename', icon: 'pen', onPress: () => setRename('song') },
         { label: cover ? 'Change cover' : 'Add a cover', icon: 'image', onPress: later(() => pickCover(id)) },
         ...(cover ? [{ label: 'Remove cover', icon: 'x' as const, onPress: later(async () => { await S.changeCover((await S.openProject(id)).project); player().refresh(id, { cover: '' }); }) }] : []),
         { label: 'Export', icon: 'down', disabled: !frames, onPress: () => open.export(id) },
-        { label: 'Make a copy', icon: 'dup', onPress: () => studio().run('Copying', async () => { const copy = await S.copyProject(id); nav.start({ name: 'songs' }, { name: 'song', id: copy }); }) },
+        { label: 'Make a copy', icon: 'dup', onPress: () => studio().run('Copying', async () => { const copy = await S.copyProject(id); nav.go({ name: 'song', id: copy }); }) },
         { label: 'Delete song', icon: 'trash', danger: true, line: true, onPress: erase },
       ] : null} />
       <Menu pop title="Current version" onClose={() => setMenu('')} items={menu === 'now' ? [

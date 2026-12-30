@@ -16,6 +16,7 @@ import { StudioScreen } from './screens/Studio';
 import { runSelfTest, voiceSong } from './selftest';
 import { clearSession, lastSession, saveSession } from './storage';
 import { studio, useStudio } from './studio';
+import { forget, goTo, screenName } from './trail';
 import { Logo, OPENING_SIZE } from './ui/Logo';
 import { Asking } from './ui/Asking';
 import { Icon } from './ui/icons';
@@ -29,7 +30,8 @@ export default function App() {
   const [stack, setStack] = useState<Screen[]>([]), [opening, setOpening] = useState('');
   const [shownAt] = useState(() => Date.now());
   const nav = useMemo(() => ({
-    go: (s: Screen) => setStack((x) => [...x, s]), back: () => setStack((x) => (x.length > 1 ? x.slice(0, -1) : x)), start: (...s: Screen[]) => setStack(s),
+    go: (s: Screen) => { if (s.name !== 'studio') forget(screenName(s)); setStack((x) => goTo(x, s)); }, back: () => setStack((x) => (x.length > 1 ? x.slice(0, -1) : x)), start: (...s: Screen[]) => setStack(s),
+    out: (id: string) => setStack((x) => (x.length > 1 ? x.slice(0, -1) : [{ name: 'songs' }, { name: 'song', id }])),
   }), []);
 
   // Android may have closed the app while the user was in the studio. Then it
@@ -76,7 +78,7 @@ export default function App() {
         <StatusBar barStyle="light-content" />
         <NavContext.Provider value={nav}>
           <View style={{ flex: 1 }}>
-          {!top ? null : place >= 0 ? <Pages at={place} count={HOME.length} onGo={(i) => nav.start({ name: HOME[i] })}>{top.name === 'create' ? <Create /> : top.name === 'songs' ? <Songs /> : <Settings onEdge={() => nav.start({ name: 'create' })} />}</Pages> : top.name === 'song' ? <SongPage id={top.id} /> : top.name === 'newTrack' ? <NewTrack /> : top.name === 'studio' ? <StudioScreen />
+          {!top ? null : place >= 0 ? <Pages at={place} count={HOME.length} onGo={(i) => nav.go({ name: HOME[i] })}>{top.name === 'create' ? <Create /> : top.name === 'songs' ? <Songs /> : <Settings onEdge={() => nav.go({ name: 'create' })} />}</Pages> : top.name === 'song' ? <SongPage id={top.id} /> : top.name === 'newTrack' ? <NewTrack /> : top.name === 'studio' ? <StudioScreen />
             : top.name === 'export' ? <Export parts={top.name === 'export' ? top.parts : undefined} /> : top.name === 'phoneTest' ? <PhoneTest /> : top.name === 'guide' ? <Guide kind={top.kind} /> : <Licences />}
           {home && !keys && <Bottom on={top.name} />}
           {top && <Notice low={top.name === 'studio' ? 128 : home ? 84 : 24} />}

@@ -9,9 +9,11 @@ import { blendOf, changeEffect, clearEffects, fxOn, GROUPS, KINDS, MOST_UNITS, m
 import { engine } from '../engine';
 import type { Effect, Track } from '../format';
 import { studio, useStudio } from '../studio';
+import { placeName } from '../trail';
 import { coverOf, FACE, TALL } from '../ui/art';
 import { Icon } from '../ui/icons';
 import { anchorAt, AskName, Bare, Dots, Menu, Sheet, Slider, Tap, Toggle, Txt, u, type MenuItem } from '../ui/parts';
+import { KeptScroll, useKept } from '../ui/keep';
 import { Pages, Pills, Sideways } from '../ui/swipe';
 import { C } from '../ui/theme';
 import { UnitPicture } from '../ui/Unit';
@@ -56,8 +58,8 @@ const FRONT = ['star', 'My presets', ...TABS];
 export const findPresets = (all: Preset[], text: string): Preset[] => { const words = text.toLowerCase().split(/\s+/).filter(Boolean); return !words.length ? all : all.filter((x) => { const hay = `${x.name} ${x.about} ${x.words ?? ''} ${x.tabs.join(' ')} ${x.effects.map((e) => { const n = unitOf(e.type); return n ? `${n.name} ${n.kind}` : ''; }).join(' ')}`.toLowerCase(); return words.every((w) => hay.includes(w)); }); };
 
 export function EffectsPanel() {
-  const v = useStudio(), st = studio(), track = st.track(), { width } = useWindowDimensions(), menu = usePresetMenu(), mine = st.chains(), loved = v.settings.loved ?? [], [find, setFind] = useState<string | null>(null);
-  const chosen = track ? st.presetById(track.preset?.id) : undefined, [tab, setTab] = useState(() => (chosen?.own ? 'My presets' : chosen?.tabs[0] ?? 'Vocal')), strip = useRef<ScrollViewInstance>(null), places = useRef(new Map<string, number>());
+  const v = useStudio(), st = studio(), track = st.track(), { width } = useWindowDimensions(), menu = usePresetMenu(), mine = st.chains(), loved = v.settings.loved ?? [], here = placeName(v), [find, setFind] = useKept<string | null>(`${here}find`, null);
+  const chosen = track ? st.presetById(track.preset?.id) : undefined, [tab, setTab] = useKept(`${here}tab`, chosen?.own ? 'My presets' : chosen?.tabs[0] ?? 'Vocal'), strip = useRef<ScrollViewInstance>(null), places = useRef(new Map<string, number>());
   useEffect(() => { const x = places.current.get(tab); if (x !== undefined) strip.current?.scrollTo({ x: Math.max(0, x - 60), animated: true }); }, [tab]);
   if (!track) return <View style={u.grow}><PanelTop title="Effects" /><Txt style={s.none}>Add a track first.</Txt></View>;
   const on = fxOn(track), size = Math.floor((width - 28 - 22) / 3), all = [...mine, ...PRESETS];
@@ -71,12 +73,12 @@ export function EffectsPanel() {
   return (
     <View style={u.grow}>
       <PanelTop title={track.name} right={<Bare icon="search" label="Search presets" onPress={() => setFind(find === null ? '' : null)} />} />
-      {find !== null ? <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}><SearchField value={find} onChange={setFind} hint="Search presets" onClose={() => setFind(null)} /></View>
+      {find !== null ? <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}><SearchField value={find} onChange={setFind} hint="Search presets" auto={!find} onClose={() => setFind(null)} /></View>
         : <Sideways><ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={s.tabs}>
           {FRONT.map((x) => <View key={x} onLayout={(e) => { places.current.set(x, e.nativeEvent.layout.x); }}><Tap label={x === 'star' ? 'Favourites' : x} on={tab === x} onPress={() => { engine.feel(); setTab(x); }} style={[s.tab, tab === x && { borderColor: C.white }]}>{x === 'star' ? <Icon name={tab === x ? 'starred' : 'star'} size={20} /> : <Txt style={[s.tabText, tab === x && { color: C.white }]}>{x}</Txt>}</Tap></View>)}
         </ScrollView></Sideways>}
       <Pages at={find === null ? FRONT.indexOf(tab) : 0} count={find === null ? FRONT.length : 1} onGo={(i) => setTab(FRONT[i])}>
-        <ScrollView contentContainerStyle={s.grid} keyboardShouldPersistTaps="handled">{list.length ? list.map(tile) : <Txt style={s.empty}>{find ? 'Nothing found' : tab === 'star' ? 'No favourites yet' : 'Nothing saved yet'}</Txt>}</ScrollView>
+        <KeptScroll key={tab} id={`${here}${tab}`} contentContainerStyle={s.grid} keyboardShouldPersistTaps="handled">{list.length ? list.map(tile) : <Txt style={s.empty}>{find ? 'Nothing found' : tab === 'star' ? 'No favourites yet' : 'Nothing saved yet'}</Txt>}</KeptScroll>
       </Pages>
       {/* What is chosen, what is in it and how much of it. */}
       <View style={s.now}>
@@ -154,7 +156,7 @@ export function Rack() {
   useEffect(() => () => engine.watchEffect(-2, -1), []);
   useEffect(() => { setMore(false); setLive(null); }, [v.unit]);
   if (v.rack === 'add') return <AddEffect />;
-  if (!track || !e || !unit) return <View style={u.grow}><Top title="Effects" onBack={() => st.set({ rack: '', unit: '' })} /><Txt style={s.none}>{e ? 'This effect was made by a newer version.' : 'No effects yet.'}</Txt></View>;
+  if (!track || !e || !unit) return <View style={u.grow}><Top title="Effects" onBack={st.back} /><Txt style={s.none}>{e ? 'This effect was made by a newer version.' : 'No effects yet.'}</Txt></View>;
   const bpm = v.project.tempoMap[0].bpm, chosen = st.presetById(track.preset?.id), W = Math.min(width - 12, Math.round((height * 0.375) / TALL)), knobs = unit.knobs.filter((n) => more || !n.more), small = knobs.length > 4;
   const now = live ?? e.params, turn = (params: Effect['params'], done: boolean) => { if (done) setLive(null); else if (Date.now() - drawn.current > 50) { drawn.current = Date.now(); setLive(params); } st.fx(changeEffect(v.project, track.id, e.id, { params, enabled: true }), done ? 'Changed effects' : '', !done); };
   const step = (by: number) => { const n = (settingOf(e, bpm) + by + unit.settings.length + (settingOf(e, bpm) < 0 && by < 0 ? 1 : 0)) % unit.settings.length; engine.feel(); turn({ ...e.params, ...paramsFor(unit.settings[n], bpm) }, true); };
@@ -165,7 +167,7 @@ export function Rack() {
   const text = (n: Knob) => (x: number) => { const beat = n.key === 'timeMs' ? noteName(bpm, x) : ''; return beat || n.show(x); };
   return (
     <View style={u.grow}>
-      <View style={s.top}><Bare icon="back" label="Back to effects" onPress={() => st.set({ rack: '', unit: '' })} /><PresetCover name={chosen?.cover ?? 'lead'} size={30} radius={9} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 16, fontWeight: '700' }}>{`${chosen?.name ?? 'My chain'}${track.preset?.edited ? ', edited' : ''}`}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{track.name}</Txt></View><Tap label="Save as my preset" onPress={menu.save} style={s.chip}><Txt style={s.chipText}>Save</Txt></Tap><View style={{ marginRight: -8 }}><Dots label="Options for these effects" onPress={() => menu.show('chain')} /></View></View>
+      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><PresetCover name={chosen?.cover ?? 'lead'} size={30} radius={9} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 16, fontWeight: '700' }}>{`${chosen?.name ?? 'My chain'}${track.preset?.edited ? ', edited' : ''}`}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{track.name}</Txt></View><Tap label="Save as my preset" onPress={menu.save} style={s.chip}><Txt style={s.chipText}>Save</Txt></Tap><View style={{ marginRight: -8 }}><Dots label="Options for these effects" onPress={() => menu.show('chain')} /></View></View>
       <View style={{ paddingHorizontal: 16 }}><Blend track={track} /></View>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 12, gap: 8 }}><Strip track={track} unit={v.unit} /><Tap label="Add effect" disabled={track.effects.length >= MOST_UNITS} onPress={() => st.set({ rack: 'add' })} style={s.add}><Icon name="plus" size={21} /></Tap></View>
       <Pages at={at} count={track.effects.length} onGo={(i) => st.set({ unit: track.effects[i]?.id ?? v.unit })}>
@@ -212,19 +214,19 @@ export function TuneCard() {
 const ALL = ['star', 'All', ...GROUPS];
 /** All units, by group. The same list opens from the chain, from a track and from Advanced. */
 export function UnitList({ onPick, find }: { onPick: (x: Unit) => void; find: string }) {
-  const v = useStudio(), [group, setGroup] = useState('All'), strip = useRef<ScrollViewInstance>(null), places = useRef(new Map<string, number>()), loved = v.settings.loved ?? [];
+  const v = useStudio(), here = placeName(v), [group, setGroup] = useKept(`${here}group`, 'All'), strip = useRef<ScrollViewInstance>(null), places = useRef(new Map<string, number>()), loved = v.settings.loved ?? [];
   useEffect(() => { const x = places.current.get(group); if (x !== undefined) strip.current?.scrollTo({ x: Math.max(0, x - 70), animated: true }); }, [group]);
   const tune = find ? find.toLowerCase().split(/\s+/).filter(Boolean).every((w) => 'milli tune pitch correction autotune auto-tune autopitch vocal'.includes(w)) : group === 'All' || group === 'Vocal', list = find ? findUnits(find) : group === 'All' ? UNITS : group === 'star' ? UNITS.filter((x) => loved.includes(x.id)) : UNITS.filter((x) => x.group === group);
   return <>
     {!find && <Sideways><ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 7, paddingHorizontal: 14, paddingBottom: 12 }}>{ALL.map((x) => <View key={x} onLayout={(e) => { places.current.set(x, e.nativeEvent.layout.x); }}><Tap label={x === 'star' ? 'Favourites' : x} on={group === x} onPress={() => { engine.feel(); setGroup(x); }} style={[s.group, group === x && { backgroundColor: C.white }]}>{x === 'star' ? <Icon name={group === x ? 'starred' : 'star'} size={17} color={group === x ? C.black : C.white} /> : <Txt style={{ fontSize: 14, fontWeight: '600', color: group === x ? C.black : C.white }}>{x}</Txt>}</Tap></View>)}</ScrollView></Sideways>}
-    <Pages at={find ? 0 : ALL.indexOf(group)} count={find ? 1 : ALL.length} onGo={(i) => setGroup(ALL[i])}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 20, gap: 8 }}>{tune && <TuneCard />}{list.length || tune ? list.map((x) => <UnitCard key={x.id} unit={x} onPress={() => onPick(x)} />) : <Txt style={s.empty}>{find ? 'Nothing found' : 'No favourites yet'}</Txt>}</ScrollView></Pages>
+    <Pages at={find ? 0 : ALL.indexOf(group)} count={find ? 1 : ALL.length} onGo={(i) => setGroup(ALL[i])}><KeptScroll key={group} id={`${here}${group}`} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 20, gap: 8 }}>{tune && <TuneCard />}{list.length || tune ? list.map((x) => <UnitCard key={x.id} unit={x} onPress={() => onPick(x)} />) : <Txt style={s.empty}>{find ? 'Nothing found' : 'No favourites yet'}</Txt>}</KeptScroll></Pages>
   </>;
 }
 function AddEffect() {
-  const st = studio(), v = useStudio(), [find, setFind] = useState('');
+  const st = studio(), [find, setFind] = useState('');
   return (
     <View style={u.grow}>
-      <Top title="Add effect" onBack={() => st.set({ rack: v.unit ? 'chain' : '' })} />
+      <Top title="Add effect" onBack={st.back} />
       <View style={{ paddingHorizontal: 14, paddingBottom: 12 }}><SearchField value={find} onChange={setFind} hint="Search effects" auto={false} onClose={() => setFind('')} /></View>
       <UnitList find={find} onPick={(x) => st.openUnit(x, true)} />
     </View>

@@ -10,6 +10,7 @@ import { ask, tell } from './ask';
 import * as E from './edit';
 import * as F from './effects';
 import { engine, LEVELS, suggestedLevel, type DeviceInfo, type Level } from './engine';
+import { forget, placeName, placeOf, ROOT, step, type Place } from './trail';
 import * as T from './tune';
 import { createProject, dbToGain, engineEffects, toEngineSong, type Finish, type Project, type Asset, type SongKey, type TakeGroup, type Track, type Tune } from './format';
 import { masterChain, mixSign, setFinish } from './master';
@@ -25,6 +26,7 @@ export type Tab = 'tracks' | 'lyrics' | 'advanced' | 'settings';
 export type Page = '' | 'master' | 'tuner' | 'plugins' | 'tools' | 'sounds' | 'recording' | 'engine'; // what is open in a tab
 /** In the effects: the chain, the list to add from, or nothing but the presets. */
 export type Rack = '' | 'chain' | 'add';
+export type Inner = '' | 'advanced' | 'notes'; // how deep in pitch correction
 export type Panel = '' | 'voice' | 'effects' | 'pitch' | 'takes';
 export type Mode = 'stopped' | 'playing' | 'recording';
 /** What can be turned on one clip. While one is open, its sliders stand where the record button was. */
@@ -48,6 +50,7 @@ export interface View {
   tab: Tab;
   page: Page;
   panel: Panel;
+  inner: Inner;
   rack: Rack;
   unit: string; // the effect that is open in the chain
   mixer: boolean;
@@ -70,7 +73,7 @@ const LONG_ENOUGH = 200; // MB that must be free before recording
 export class Studio {
   readonly phone: DeviceInfo = engine.deviceInfo();
   view: View = {
-    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', message: '', good: false, copied: null, spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', rack: '', unit: '', mixer: false, trackId: '', regionId: '', snap: true, zoom: 48,
+    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', message: '', good: false, copied: null, spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', inner: '', rack: '', unit: '', mixer: false, trackId: '', regionId: '', snap: true, zoom: 48,
     click: false, canUndo: false, canRedo: false, lastTake: '', settings: {},
   };
   clock: Clock = { position: 0, output: 0, input: 0, mode: 'stopped', at: 0, glide: null, hand: false };
@@ -102,10 +105,30 @@ export class Studio {
     // A tapped empty place is forgotten as soon as anything else is chosen.
     if ('tab' in change && !('page' in change)) change = { ...change, page: '' };
     if (('tab' in change || 'panel' in change || ('trackId' in change && change.trackId !== this.view.trackId)) && !('rack' in change)) change = { ...change, rack: '', unit: '' };
+    if (('tab' in change || 'panel' in change || ('trackId' in change && change.trackId !== this.view.trackId)) && !('inner' in change)) change = { ...change, inner: '' };
+    const from = placeOf(this.view);
     this.view = { ...this.view, ...('regionId' in change || 'panel' in change || 'mixer' in change ? { spot: false } : {}), ...change };
+    if (!this.returning) { const way = step(this.trail, from, placeOf(this.view)); this.trail = way.trail; if (way.fresh) forget(placeName(this.view)); }
     this.watchers.forEach((f) => f());
     if (this.open && ('tab' in change || 'panel' in change || 'trackId' in change || 'zoom' in change)) this.noteSession();
   }
+  private trail: Place[] = []; // the places Back goes to, the last one first
+  private returning = false;
+  private return(to: Place): void { this.returning = true; this.set({ ...to, regionId: '' }); this.returning = false; }
+  /** Where Back would go inside the studio, or nothing when it would leave it. */
+  behind = (): Place | null => {
+    for (let i = this.trail.length - 1; i >= 0; i--) if (this.trail[i].rack !== 'chain' || this.track()?.effects.length) return this.trail[i];
+    return placeName(placeOf(this.view)) === placeName(ROOT) ? null : ROOT;
+  };
+  /** Back to the place that was open before this one. */
+  back = (): boolean => {
+    const to = this.behind();
+    if (!to) return false;
+    this.trail = this.trail.slice(0, Math.max(0, this.trail.indexOf(to)));
+    const list = this.track()?.effects ?? [];
+    this.return(to.rack === 'chain' && !list.some((e) => e.id === to.unit) ? { ...to, unit: list[0]?.id ?? '' } : to);
+    return true;
+  };
   private tick(change: Partial<Clock>): void { this.clock = { ...this.clock, ...change, at: Date.now() }; this.ticks.forEach((f) => f(this.clock)); }
   say = (message: string, action: Action | null = null, good = false): void => {
     if (this.messageTimer) clearTimeout(this.messageTimer);
@@ -132,7 +155,9 @@ export class Studio {
   private enter(project: Project, at: Partial<View> = {}, position = 0): void {
     this.past = []; this.future = []; this.livePeaks = []; this.changes = []; this.newest = null; this.toolBase = null; this.settle(); this.scrubbing = false; this.saved = project;
     const track = project.tracks.find((t) => t.id === at.trackId) ?? project.tracks.find((t) => t.role === 'voice') ?? project.tracks[0];
+    this.trail = []; this.left = false;
     this.set({ tab: 'tracks', panel: '', mixer: false, regionId: '', lastTake: '', canUndo: false, canRedo: false, tool: null, version: '', message: '', action: null, copied: null, spot: false, metered: '', ...at, project, trackId: track?.id ?? '' });
+    this.trail = [];
     this.applyMeter();
     this.tick({ position, output: 0, input: 0, mode: 'stopped' });
   }
@@ -181,13 +206,24 @@ export class Studio {
     } catch { return false; }
   };
   /** The studio is on the screen. From now on its state survives anything. */
-  arrive = (): void => { this.open = true; this.noteSession(); };
+  arrive = (): void => { this.open = true; this.noteSession(); if (this.left) { this.left = false; void this.reopen(); } };
+  private left = false;
+  /** Back from the page of the song, where it may have been renamed or changed. */
+  private async reopen(): Promise<void> {
+    const { project: p, version } = this.view, place = placeOf(this.view), way = this.trail;
+    try {
+      const { project } = await S.openProject(p.id);
+      if (version || JSON.stringify(project) === JSON.stringify(p)) return;
+      this.enter(project, { ...place, trackId: this.view.trackId, zoom: this.view.zoom }, this.clock.position);
+      this.trail = way;
+    } catch { /* it is gone: the studio still has all of it, and saves it with the next change */ }
+  }
   /** Leaves the studio. Everything is already saved; this also keeps a version. */
   leave = async (): Promise<void> => {
     await this.stop();
     this.settle(); this.closeTool();
     if (this.changes.length) { await this.save(); await S.keepVersion(this.view.project, summary(this.changes)); this.changes = []; }
-    this.open = false;
+    this.open = false; this.left = true;
     S.clearSession();
     // Sounds made for changes that were taken back are not needed any more.
     if (!this.newest) { try { const p = await S.tidySounds(this.view.project); if (p !== this.view.project) this.set({ project: p }); } catch { /* they only take space */ } }
@@ -566,7 +602,7 @@ export class Studio {
   private full(): boolean {
     const most = LEVELS[this.level()].tracks;
     if (this.view.project.tracks.length < most) return false;
-    this.say(`This phone is set to ${most} tracks. Settings, Audio performance, Balanced allows 16.`);
+    this.say(`This phone is set to ${most} tracks. Settings, Engine, Balanced allows 16.`);
     return true;
   }
   importFile = async (role: Track['role'] = 'beat'): Promise<void> => {

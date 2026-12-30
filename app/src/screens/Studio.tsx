@@ -11,6 +11,7 @@ import { newId, type LyricSection } from '../format';
 import { nameSections, SECTIONS, syllables } from '../guide';
 import { useNav } from '../nav';
 import { studio, useStudio, type Panel, type Tab } from '../studio';
+import { placeName, ROOT } from '../trail';
 import { tuned } from '../tune';
 import { Icon, type IconName } from '../ui/icons';
 import { Bare, Dots, Menu, MenuButton, Round, Tap, Txt, u } from '../ui/parts';
@@ -36,8 +37,7 @@ export function StudioScreen() {
     if (leaving.current) return;
     leaving.current = true;
     await st.leave();
-    const p = st.view.project;
-    nav.start({ name: 'songs' }, { name: 'song', id: p.id });
+    nav.out(st.view.project.id);
   };
   useEffect(() => { st.arrive(); }, [st]);
   // The studio has the whole screen. Android's own bars come back with a swipe from the edge, and when the studio closes.
@@ -46,7 +46,10 @@ export function StudioScreen() {
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       const now = st.view;
-      if (now.mode === 'recording') void st.stop(); else if (now.tool) st.closeTool(); else if (now.rack) st.set(now.rack === 'add' && now.unit ? { rack: 'chain' } : { rack: '', unit: '' }); else if (now.panel) st.set({ panel: '' }); else if (now.mixer) closeMixer(wide.current); else if (now.regionId) st.set({ regionId: '' }); else if (now.page) st.set({ page: '' }); else if (now.tab !== 'tracks') st.set({ tab: 'tracks' }); else void goBack.current();
+      const to = st.behind();
+      if (now.mode === 'recording') void st.stop(); else if (now.tool) st.closeTool();
+      else if (to && now.mixer && !now.panel && placeName(to) === placeName(ROOT)) closeMixer(wide.current);
+      else if (to) st.back(); else if (now.regionId) st.set({ regionId: '' }); else void goBack.current();
       return true;
     });
     return () => sub.remove();

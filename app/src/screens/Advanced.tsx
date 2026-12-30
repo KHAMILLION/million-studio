@@ -12,10 +12,12 @@ import { engine } from '../engine';
 import { colorOf, COLORS, FIRST_AMOUNT, loudWord } from '../master';
 import { useNav, type Nav } from '../nav';
 import { studio, useStudio, type Page } from '../studio';
+import { placeName } from '../trail';
 import { NOTES } from '../tune';
 import { Icon, type IconName } from '../ui/icons';
 import { BigKnob } from '../ui/Knob';
 import { Bare, Tap, Toggle, Txt, u } from '../ui/parts';
+import { KeptScroll, useKept } from '../ui/keep';
 import { Sideways } from '../ui/swipe';
 import { C } from '../ui/theme';
 import { Face, findPresets, findUnits, PresetCover, SearchField, UnitCard, UnitList } from './Effects';
@@ -44,20 +46,20 @@ const findTools = (text: string): Tool[] => { const words = text.toLowerCase().s
 const usePreset = (x: Preset) => { const st = studio(), t = st.track() ?? st.view.project.tracks[0]; if (!t) { st.say('Add a track first'); return; } st.set({ tab: 'tracks', trackId: t.id, mixer: false, panel: 'effects' }); if (t.preset?.id !== x.id || t.preset.edited || t.effectsOff) st.choosePreset(x); };
 
 export function Advanced() {
-  const v = useStudio(), st = studio(), nav = useNav(), { width } = useWindowDimensions(), [find, setFind] = useState('');
+  const v = useStudio(), st = studio(), nav = useNav(), { width } = useWindowDimensions(), here = placeName(v), [find, setFind] = useKept(`${here}find`, '');
   if (v.page === 'master') return <Mastering />;
   if (v.page === 'tuner') return <Tuner />;
   if (v.page === 'plugins') return <View style={u.grow}><PageTop title="Plugins and Instruments" /><UnitList find="" onPick={(x) => st.openUnit(x)} /></View>;
   if (v.page === 'sounds') return <Sounds />;
   const row = (x: Tool) => { const f = v.project.master.finish, on = x.name === 'Mastering' && !!f?.on; return (
     <Tap key={x.name} label={x.name} onPress={() => { engine.feel(); x.go(nav); }} style={s.tool}><View style={[s.icon, on && { backgroundColor: C.brand }]}><Icon name={x.icon} size={22} color={on ? C.ink : C.white} /></View><View style={u.grow}><Txt style={{ fontSize: 16, fontWeight: '600' }}>{x.name}</Txt><Txt style={u.note}>{on ? `${colorOf(f).name}, ${loudWord(f!.amount).toLowerCase()}` : x.note}</Txt></View><Icon name="right" size={18} color={C.soft} /></Tap>); };
-  if (v.page === 'tools') return <View style={u.grow}><PageTop title="Production Tools" /><ScrollView contentContainerStyle={{ paddingHorizontal: 14, gap: 8, paddingBottom: 24 }}>{TOOLS.map(row)}</ScrollView></View>;
+  if (v.page === 'tools') return <View style={u.grow}><PageTop title="Production Tools" /><KeptScroll id={here} contentContainerStyle={{ paddingHorizontal: 14, gap: 8, paddingBottom: 24 }}>{TOOLS.map(row)}</KeptScroll></View>;
   const units = find ? findUnits(find) : [], presets = find ? findPresets([...st.chains(), ...PRESETS], find) : [], tools = find ? findTools(find) : [];
   const recent = [...(v.settings.recent ?? []), 'comp', 'space', 'eq', 'echo', 'heat'].filter((x, i, a) => a.indexOf(x) === i).map(unitById).filter((x): x is Unit => !!x).slice(0, 6);
   const W = Math.min(112, width * 0.29), door = (title: string, note: string, to: Page, art: ReactNode) => <Tap label={title} onPress={() => { engine.feel(); st.set({ page: to }); }} style={s.door}>{art}<View style={s.doorText}><Txt style={{ fontSize: 18, fontWeight: '700' }}>{title}</Txt><Txt style={{ fontSize: 13, lineHeight: 18, color: C.soft, marginTop: 4 }}>{note}</Txt></View></Tap>;
   const two = (a: Unit['id'] | 'tune', b: Unit['id']) => <><View style={[s.art, { right: W * 0.42, top: 14 }]}><Face id={a} width={W} /></View><View style={[s.art, { right: -W * 0.2, top: 38 }]}><Face id={b} width={W * 1.14} /></View></>;
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 20 }}>
+    <KeptScroll id={here} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 20 }}>
       <View style={{ paddingHorizontal: 18, paddingTop: 6 }}><Txt style={{ fontSize: 24, fontWeight: '800', letterSpacing: -0.4 }}>Advanced Studio</Txt><Txt style={{ color: C.soft, fontSize: 14, marginTop: 2 }}>Everything behind your sound.</Txt></View>
       <View style={{ paddingHorizontal: 14, marginTop: 12 }}><SearchField value={find} onChange={setFind} hint="Search everything" auto={false} onClose={() => setFind('')} /></View>
       {find ? <View style={{ paddingHorizontal: 14, marginTop: 14, gap: 8 }}>
@@ -73,18 +75,18 @@ export function Advanced() {
           {door('Sounds and Presets', 'Ready chains and your own', 'sounds', <>{(['hook', 'afro', 'radio'] as const).map((c, i) => <View key={c} style={[s.art, { right: 92 - i * 44, top: 12 + i * 24 }]}><PresetCover name={c} size={84} radius={14} /></View>)}</>)}
         </View>
       </>}
-    </ScrollView>
+    </KeptScroll>
   );
 }
 function PageTop({ title, right }: { title: string; right?: ReactNode }) {
-  return <View style={s.top}><Bare icon="back" label="Back to advanced" onPress={() => studio().set({ page: '' })} /><Txt style={[u.grow, { fontSize: 18, fontWeight: '700' }]}>{title}</Txt>{right}</View>;
+  return <View style={s.top}><Bare icon="back" label="Back" onPress={studio().back} /><Txt style={[u.grow, { fontSize: 18, fontWeight: '700' }]}>{title}</Txt>{right}</View>;
 }
 /** All presets, one's own first. */
 function Sounds() {
   const st = studio(), v = useStudio(), { width } = useWindowDimensions(), size = Math.floor((width - 28 - 22) / 3), mine = st.chains(), track = st.track();
   const group = (title: string, list: Preset[]) => list.length > 0 && <View key={title}><Txt style={s.small}>{title}</Txt><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 11, paddingHorizontal: 14 }}>{list.map((x) => { const on = track?.preset?.id === x.id && !track.effectsOff; return <Tap key={x.id} label={x.name} on={on} onPress={() => { engine.feel(); usePreset(x); }} style={{ width: size }}><PresetCover name={x.cover} size={size} radius={16} />{on && <View style={[s.ring, { width: size, height: size }]} />}<Txt lines={1} style={{ fontSize: 13, fontWeight: '600', marginTop: 6 }}>{x.name}</Txt></Tap>; })}</View></View>;
   // Each one stands in its first group only.
-  return <View style={u.grow}><PageTop title="Sounds and Presets" /><ScrollView contentContainerStyle={{ paddingBottom: 24 }}>{group('Favourites', [...mine, ...PRESETS].filter((x) => v.settings.loved?.includes(x.id)))}{group('My presets', mine)}{TABS.map((t) => group(t, PRESETS.filter((x) => x.tabs[0] === t)))}</ScrollView></View>;
+  return <View style={u.grow}><PageTop title="Sounds and Presets" /><KeptScroll id={placeName(v)} contentContainerStyle={{ paddingBottom: 24 }}>{group('Favourites', [...mine, ...PRESETS].filter((x) => v.settings.loved?.includes(x.id)))}{group('My presets', mine)}{TABS.map((t) => group(t, PRESETS.filter((x) => x.tabs[0] === t)))}</KeptScroll></View>;
 }
 
 // ---- Mastering ----

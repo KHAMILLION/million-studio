@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { PanResponder, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { ask } from '../ask';
@@ -17,6 +17,7 @@ import { studio, useStudio, type Page } from '../studio';
 import { NOTES, SCALES } from '../tune';
 import { Icon, type IconName } from '../ui/icons';
 import { AskName, Card, Line, Radio, Row, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
+import { KeptScroll, useKept } from '../ui/keep';
 import { Pages, Pills } from '../ui/swipe';
 import { C } from '../ui/theme';
 import { useBelow } from './Bottom';
@@ -126,8 +127,8 @@ function EnginePart({ inside }: { inside: boolean }) {
     <Block title="Your phone right now" right={<Txt style={{ fontSize: 13, fontWeight: '700', color: now.load >= 0.5 ? C.warn : C.brand }}>{word}</Txt>}><View style={{ flexDirection: 'row', marginTop: 12 }}><Gauge name="Power" share={now.load} text={`${Math.round(now.load * 100)}%`} warn={now.load >= 0.5} />{inside && <Gauge name="Tracks" share={p.tracks.length / most} text={`${p.tracks.length} of ${most}`} />}<Gauge name="Memory" share={now.memory} text={`${Math.round(now.memory * 100)}%`} warn={now.memory > 0.92} /></View></Block>
     <Card style={{ paddingTop: 12 }}><Txt style={{ fontSize: 15, fontWeight: '600', paddingHorizontal: 18, marginBottom: 2 }}>Audio performance</Txt>{(Object.keys(LEVELS) as Level[]).map((l, i) => <View key={l}>{i > 0 && <Line />}<Radio title={{ basic: 'High stability', standard: 'Balanced', fast: 'Low latency' }[l]} note={`${l === suggestedLevel(d) ? 'Best for your phone' : { basic: 'If the sound crackles', standard: 'For most phones', fast: 'For strong phones' }[l]}, ${LEVELS[l].tracks} tracks`} on={l === level} onPress={() => { engine.feel(); void st.changeSettings({ level: l }); }} /></View>)}</Card>
     <Card>{inside && top && <><Row title="Heaviest effect" value={`${top.name}, ${Math.max(1, Math.round(top.share * 100))}%`} onPress={() => { const x = [...costs.keys()].map(unitOf).find((q) => q?.name === top.name); if (x) st.openUnit(x); }} /><Line /></>}
-      {inside && kept !== null && <><Row title="Version history" value={`${kept} saved`} onPress={async () => { await st.leave(); nav.start({ name: 'songs' }, { name: 'song', id: p.id }); }} /><Line /></>}
-      <Row title="Storage" value={size === null ? undefined : mb(size)} onPress={tidy} /><Line /><Row title="Test the engine" onPress={async () => { if (inside) { await st.leave(); nav.start({ name: 'create' }, { name: 'phoneTest' }); } else nav.go({ name: 'phoneTest' }); }} /></Card>
+      {inside && kept !== null && <><Row title="Version history" value={`${kept} saved`} onPress={async () => { await st.leave(); st.hush(); nav.go({ name: 'song', id: p.id }); }} /><Line /></>}
+      <Row title="Storage" value={size === null ? undefined : mb(size)} onPress={tidy} /><Line /><Row title="Test the engine" onPress={async () => { if (inside) await st.stop(); nav.go({ name: 'phoneTest' }); }} /></Card>
   </>;
 }
 function AboutPart() {
@@ -143,11 +144,11 @@ function Tabs({ items, at, onGo }: { items: string[]; at: number; onGo: (i: numb
 const PARTS: Page[] = ['', 'recording', 'engine'];
 export function StudioSettings({ onEdge }: { onEdge?: (by: -1 | 1) => void }) {
   const v = useStudio(), st = studio(), at = Math.max(0, PARTS.indexOf(v.page)), go = (i: number) => st.set({ page: PARTS[i] });
-  return <View style={u.grow}><Tabs items={['Song', 'Recording', 'Engine']} at={at} onGo={go} /><Pages at={at} count={3} onGo={go} onEdge={onEdge && ((by) => { if (by < 0) onEdge(by); })}><ScrollView key={at} showsVerticalScrollIndicator={false} contentContainerStyle={s.page}>{at === 0 ? <SongPart /> : at === 1 ? <RecordingPart inside /> : <EnginePart inside />}</ScrollView></Pages></View>;
+  return <View style={u.grow}><Tabs items={['Song', 'Recording', 'Engine']} at={at} onGo={go} /><Pages at={at} count={3} onGo={go} onEdge={onEdge && ((by) => { if (by < 0) onEdge(by); })}><KeptScroll key={at} id={`studio/settings//////${at}`} showsVerticalScrollIndicator={false} contentContainerStyle={s.page}>{at === 0 ? <SongPart /> : at === 1 ? <RecordingPart inside /> : <EnginePart inside />}</KeptScroll></Pages></View>;
 }
 export function Settings({ onEdge }: { onEdge?: (by: -1 | 1) => void }) {
-  const [at, setAt] = useState(0), below = useBelow();
-  return <View style={u.grow}><Txt style={s.title}>Settings</Txt><Tabs items={['Recording', 'Engine', 'About']} at={at} onGo={setAt} /><Pages at={at} count={3} onGo={setAt} onEdge={onEdge && ((by) => { if (by < 0) onEdge(by); })}><ScrollView key={at} showsVerticalScrollIndicator={false} contentContainerStyle={[s.page, { paddingBottom: below }]}>{at === 0 ? <RecordingPart inside={false} /> : at === 1 ? <EnginePart inside={false} /> : <AboutPart />}</ScrollView></Pages></View>;
+  const [at, setAt] = useKept('screen/settings//at', 0), below = useBelow();
+  return <View style={u.grow}><Txt style={s.title}>Settings</Txt><Tabs items={['Recording', 'Engine', 'About']} at={at} onGo={setAt} /><Pages at={at} count={3} onGo={setAt} onEdge={onEdge && ((by) => { if (by < 0) onEdge(by); })}><KeptScroll key={at} id={`screen/settings//${at}`} showsVerticalScrollIndicator={false} contentContainerStyle={[s.page, { paddingBottom: below }]}>{at === 0 ? <RecordingPart inside={false} /> : at === 1 ? <EnginePart inside={false} /> : <AboutPart />}</KeptScroll></Pages></View>;
 }
 
 const s = StyleSheet.create({

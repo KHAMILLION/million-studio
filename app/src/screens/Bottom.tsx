@@ -27,7 +27,7 @@ export const useBelow = (): number => NAV + GAP * 2 + 20 + (usePlayer().id ? MIN
 export function Bottom({ on }: { on: Screen['name'] }) {
   const nav = useNav(), under = usePlayer().full, value = on === 'song' ? 'songs' : on;
   // The mark keeps to its place, so the row can be slid along like the one in the studio. Create stays green, whatever is open.
-  return <View pointerEvents={under ? 'none' : 'box-none'} style={s.bottom}><MiniPlayer /><Pills style={s.nav} mark={s.here} value={value} onPick={(name) => { engine.feel(); nav.start({ name: name as (typeof HOME)[number] }); }} items={([['songs', 'Songs', 'folder'], ['create', 'Create', 'plus'], ['settings', 'Settings', 'gear']] as const).map(([id, label, icon]) => ({ id, label, style: [s.tab, id === 'create' && s.create], face: (here) => <Icon name={icon} size={id === 'create' ? 25 : 23} color={id === 'create' ? C.ink : here ? C.brand : C.white} /> }))} /></View>;
+  return <View pointerEvents={under ? 'none' : 'box-none'} style={s.bottom}><MiniPlayer /><Pills style={s.nav} mark={s.here} value={value} onPick={(name) => { engine.feel(); nav.go({ name: name as (typeof HOME)[number] }); }} items={([['songs', 'Songs', 'folder'], ['create', 'Create', 'plus'], ['settings', 'Settings', 'gear']] as const).map(([id, label, icon]) => ({ id, label, style: [s.tab, id === 'create' && s.create], face: (here) => <Icon name={icon} size={id === 'create' ? 25 : 23} color={id === 'create' ? C.ink : here ? C.brand : C.white} /> }))} /></View>;
 }
 export const HOME = ['songs', 'create', 'settings'] as const;
 
@@ -98,7 +98,7 @@ function Full() {
       </ScrollView>
       <Menu pop title={now.title} onClose={() => setMenu(false)} items={menu ? [
         { label: 'Open in studio', icon: 'mixer', onPress: leave('studio') }, { label: 'Export', icon: 'down', onPress: leave('export') },
-        { label: 'Go to the song', icon: 'note', onPress: () => { const { id } = now; player().setFull(false); nav.start({ name: 'songs' }, { name: 'song', id }); } },
+        { label: 'Go to the song', icon: 'note', onPress: () => { const { id } = now; player().setFull(false); nav.go({ name: 'song', id }); } },
       ] : null} />
     </Animated.View>
   );
