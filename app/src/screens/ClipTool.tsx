@@ -37,7 +37,7 @@ export function ClipTool() {
   const note = t.working >= 0 ? `Working on it, ${Math.round(t.working * 100)}%` : t.kind === 'stretch' ? `Now ${lengthText(long)} long` : t.kind === 'denoise' ? 'Takes away hiss, hum and fans' : t.kind === 'transpose' ? 'The length stays the same' : t.kind === 'shift' ? 'Puts a late voice back on the beat' : '';
   const fade = (label: string, frames: number, other: number, set: (f: number, live: boolean) => void) => {
     const most = Math.max(480, long - other);
-    return <View style={s.fade}><Txt style={{ width: 62, fontSize: 14, fontWeight: '600' }}>{label}</Txt><Slider big label={label} value={Math.min(frames, most)} max={most} text={k.show(frames / RATE)} color={C.brand} onChange={(f) => set(f, true)} onDone={(f) => set(f, false)} /><Txt style={s.fadeText}>{k.show(frames / RATE)}</Txt></View>;
+    return <View style={s.fade}><Txt style={{ width: 62, fontSize: 14, fontWeight: '600' }}>{label}</Txt><Slider big label={label} value={Math.min(frames, most)} max={most} rest={0} text={k.show(frames / RATE)} color={C.brand} onChange={(f) => set(f, true)} onDone={(f) => set(f, false)} /><Txt style={s.fadeText}>{k.show(frames / RATE)}</Txt></View>;
   };
   return (
     <View style={s.box}>
