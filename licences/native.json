@@ -274,7 +274,7 @@
       "path": "app/assets/units/*.webp",
       "kind": "pictures of the Milli units and preset covers",
       "licence": "MPL-2.0",
-      "origin": "Our own designs, drawn by the scripts in art/ with Blender. Letters come from fonts under the SIL Open Font License and are only drawn into the pictures. No font is in the app"
+      "origin": "Our own designs, drawn by the scripts in art/ with Blender. The pictures of the presets are lit by the small panoramas that come with Blender (hotel room, Venice sunset, Portland landing pad, courtyard, Spruit sunrise by Greg Zaal, Poly Haven, CC0), which can be seen out of focus behind some of them. Letters come from fonts under the SIL Open Font License and are only drawn into the pictures. No font is in the app"
     }
   ],
   "fonts": {
