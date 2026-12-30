@@ -15,6 +15,7 @@ import { Create, Home, NewTrack, SongPage, Songs } from './screens/Home';
 import { LaterScreen } from './screens/Later';
 import { Export, Guide, Licences, PhoneTest } from './screens/More';
 import { Settings } from './screens/Settings';
+import { Welcome } from './screens/Welcome';
 import { StudioScreen } from './screens/Studio';
 import { runSelfTest, voiceSong } from './selftest';
 import { clearSession, lastSession, saveSession } from './storage';
@@ -63,7 +64,8 @@ export default function App() {
       }
       clearSession();
       await logoSeen();
-      nav.start({ name: 'home' });
+      // Who is here? Asked once.
+      if (st.view.settings.me) nav.start({ name: 'home' }); else nav.start({ name: 'home' }, { name: 'welcome' });
     })();
   }, [nav, shownAt]);
 
@@ -75,7 +77,7 @@ export default function App() {
   // The engine belongs to the studio while it is open.
   useEffect(() => { if (top && !listening) void player().close(); }, [top, listening]);
   // Android draws the keyboard over the app. What it covers is taken off the bottom, unless Android has already made the window smaller.
-  const keys = useKeyboard(), full = useRef(0), [high, setHigh] = useState(0), covered = keys ? Math.max(0, keys - (full.current - high)) : 0;
+  const st0 = useStudio().settings, keys = useKeyboard(), full = useRef(0), [high, setHigh] = useState(0), covered = keys ? Math.max(0, keys - (full.current - high)) : 0;
   return (
     <SafeAreaProvider>
       <View style={{ flex: 1, backgroundColor: C.black }} onLayout={(e) => { const h = e.nativeEvent.layout.height; if (!keys || h > full.current) full.current = h; setHigh(h); }}>
@@ -84,7 +86,7 @@ export default function App() {
         <NavContext.Provider value={nav}>
           <View style={{ flex: 1 }}>
           {!top ? null : place >= 0 ? <Pages at={place} count={HOME.length} onGo={(i) => nav.go({ name: HOME[i] })}>{top.name === 'home' ? <Home /> : top.name === 'create' ? <Create /> : top.name === 'songs' ? <Songs /> : top.name === 'account' ? <Account /> : <Settings onEdge={() => nav.go({ name: 'account' })} />}</Pages> : top.name === 'studio' || top.name === 'newTrack' ? <Come key="studio" style={{ flex: 1 }}><StudioScreen /></Come>
-            : <Come key={screenName(top)} style={{ flex: 1 }}>{top.name === 'song' ? <SongPage id={top.id} /> : top.name === 'export' ? <Export parts={top.name === 'export' ? top.parts : undefined} /> : top.name === 'phoneTest' ? <PhoneTest /> : top.name === 'guide' ? <Guide kind={top.kind} /> : top.name === 'later' ? <LaterScreen key={top.id} id={top.id} /> : <Licences />}</Come>}
+            : <Come key={screenName(top)} style={{ flex: 1 }}>{top.name === 'song' ? <SongPage id={top.id} /> : top.name === 'export' ? <Export parts={top.name === 'export' ? top.parts : undefined} /> : top.name === 'phoneTest' ? <PhoneTest /> : top.name === 'welcome' ? <Welcome again={!!st0.me?.name} onDone={() => nav.close('welcome')} /> : top.name === 'guide' ? <Guide kind={top.kind} /> : top.name === 'later' ? <LaterScreen key={top.id} id={top.id} /> : <Licences />}</Come>}
           {top?.name === 'newTrack' && <NewTrack />}
           {home && !keys && <Bottom on={top.name} />}
           {top && <Notice low={top.name === 'studio' ? 128 : home ? 84 : 24} />}

@@ -12,10 +12,11 @@ import { cloud, useCloud, type CloudView } from '../drive';
 import { engine } from '../engine';
 import { player } from '../player';
 import * as S from '../storage';
-import { studio } from '../studio';
+import { useNav } from '../nav';
+import { studio, useStudio } from '../studio';
 import { Icon } from '../ui/icons';
 import { KeptScroll } from '../ui/keep';
-import { Button, Card, Heading, Line, Row, Sheet, Toggle, Txt, u } from '../ui/parts';
+import { Button, Card, Heading, Line, Row, Sheet, Tap, Toggle, Txt, u } from '../ui/parts';
 import { C } from '../ui/theme';
 import { useBelow } from './Bottom';
 import { mb, tidyStorage } from './Settings';
@@ -49,6 +50,11 @@ const ids = (name: string) => name.replace(/\.million$/, '');
 export function cloudWords(v: CloudView, now = new Date()): string {
   const day = v.at ? new Date(v.at) : null, time = day ? `${String(day.getHours()).padStart(2, '0')}:${String(day.getMinutes()).padStart(2, '0')}` : '', when = !day ? '' : day.toDateString() === now.toDateString() ? `, ${time}` : `, ${day.getDate()}/${day.getMonth() + 1}`;
   return v.state === 'working' ? v.text || 'Looking at your songs' : v.state === 'wifi' ? 'Waiting for Wi-Fi' : v.state === 'offline' ? 'Waiting for the internet' : v.text || (v.at ? `Everything is saved${when}` : 'Your songs go to your Drive soon');
+}
+/** The artist, as Home greets them. */
+function Me() {
+  const nav = useNav(), me = useStudio().settings.me;
+  return <Tap label={me?.name ? `${me.name}. Change your profile` : 'Add your artist name'} onPress={() => nav.go({ name: 'welcome' })} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: 22, backgroundColor: C.card, padding: 18 }}><View style={[s.face, { backgroundColor: C.brand }]}>{me?.name ? <Txt style={{ fontSize: 24, fontWeight: '800', color: C.ink }}>{me.name[0].toUpperCase()}</Txt> : <Icon name="user" size={26} color={C.ink} />}</View><View style={u.grow}><Txt lines={1} style={{ fontSize: 19, fontWeight: '800' }}>{me?.name || 'Your artist name'}</Txt><Txt lines={1} style={u.note}>{me?.kind || 'Shown on Home and when your songs play'}</Txt></View><Icon name="pen" size={18} color={C.soft} /></Tap>;
 }
 /** Who is signed in, and whether the songs are safe. */
 function Person() {
@@ -85,6 +91,7 @@ export function Account() {
     <View style={u.grow}>
       <KeptScroll id={'screen/account//'} contentContainerStyle={{ paddingTop: 16, paddingBottom: below, paddingHorizontal: 14, gap: 10 }}>
         <Txt style={s.title}>Account</Txt>
+        <Me />
         <Person />
         <View style={{ marginTop: 16, paddingHorizontal: 6 }}><Heading>Keep your songs safe</Heading></View>
         <Card><Row title="Back up all songs" note={songs.length ? `${songs.length} ${songs.length === 1 ? 'song' : 'songs'} in one file` : 'No songs yet'} onPress={() => backup.make(songs.map((x) => x.id), 'Million Studio songs')} /><Line /><Row title="Open a backup" note="Nothing here is replaced" onPress={open} /></Card>

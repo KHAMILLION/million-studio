@@ -180,7 +180,7 @@ def scene(w,h,key=1.0,env=.35):
     area((-5,9,9),5,1500*key); area((8,4,10),4,350*key); area((0,-10,7),8,160*key,2)
     c=bpy.data.cameras.new('c'); co=bpy.data.objects.new('c',c); bpy.context.collection.objects.link(co); s.camera=co; D=46; co.location=(0,-1.6,D); co.rotation_euler=(Vector((0,0,0))-Vector(co.location)).to_track_quat('-Z','Y').to_euler()
     c.sensor_width=36; c.sensor_fit='HORIZONTAL'; c.lens=36*D/(w+.3)
-OUT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'out')
+OUT=os.environ.get('OUT') or os.path.join(os.path.dirname(os.path.abspath(__file__)),'out')
 def go(name):
     bpy.context.scene.render.filepath=f'{OUT}/{name}.png'; bpy.ops.render.render(write_still=True)
 

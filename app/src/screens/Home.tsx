@@ -9,12 +9,13 @@ import { Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View
 import { ask } from '../ask';
 import { songLength } from '../edit';
 import type { Project } from '../format';
-import { SECTIONS } from '../guide';
+import { greeting, ofTheDay } from '../greeting';
+import { PROMPTS, SECTIONS } from '../guide';
 import type { LaterId } from '../later';
 import { useNav } from '../nav';
 import { player, usePlayer } from '../player';
 import * as S from '../storage';
-import { studio } from '../studio';
+import { studio, useStudio } from '../studio';
 import { Cover } from '../ui/Cover';
 import { Icon, type IconName } from '../ui/icons';
 import { anchorAt, AskName, Button, Dots, Heading, Later, Menu, Round, Sheet, Tap, Txt, u } from '../ui/parts';
@@ -49,29 +50,36 @@ function useHeld() {
   const open = useOpen(), [held, setHeld] = useState<S.SongInfo | null>(null);
   return { hold: (x: S.SongInfo) => (px: number, py: number) => { anchorAt(px, py); setHeld(x); }, menu: <Menu pop title={held?.title} onClose={() => setHeld(null)} items={held && [{ label: 'Play', icon: 'play', disabled: !held.frames, onPress: () => player().toggle(held.id, '') }, { label: 'Open in studio', icon: 'mixer', onPress: () => open.studio(held.id) }, { label: 'Export', icon: 'down', disabled: !held.frames, onPress: () => open.export(held.id) }]} /> };
 }
-/** The first screen: back into the last song with one tap, or on to a new one. */
+const TURN = Math.floor(Math.random() * 1000); // another hello every time the app opens
+/** The first screen: hello, back into the last song with one tap, or on to a new one. */
 export function Home() {
-  const nav = useNav(), open = useOpen(), below = useBelow(), { songs } = useSongs(), naming = useNaming(), held = useHeld(), last = songs?.[0];
+  const nav = useNav(), open = useOpen(), below = useBelow(), { songs } = useSongs(), naming = useNaming(), held = useHeld(), last = songs?.[0], me = useStudio().settings.me, [now] = useState(() => new Date()), playing = usePlayer();
   const start = (then?: () => unknown) => naming.ask(async () => { nav.go({ name: 'studio' }); await then?.(); });
+  const hi = greeting({ now, name: me?.name ?? '', turn: TURN + now.getHours(), song: last?.title, days: last ? (now.getTime() - Date.parse(last.modifiedAt)) / 86400e3 : undefined }), idea = ofTheDay(PROMPTS, now), on = !!last && playing.id === last.id && playing.state !== 'paused';
+  const quick = (label: string, icon: IconName, go: () => void, main = false) => <Tap key={label} label={label} onPress={go} style={s.quick}><View style={[s.quickIcon, main && { backgroundColor: C.brand }]}><Icon name={icon} size={24} color={main ? C.ink : C.white} /></View><Txt lines={1} style={{ fontSize: 13, fontWeight: '600' }}>{label}</Txt></Tap>;
   return (
     <View style={u.grow}>
-      <KeptScroll id={'screen/home//'} contentContainerStyle={[s.page, { paddingBottom: below }]}>
-        <Txt style={s.title}>Home</Txt>
-        {songs && <View style={s.start}>
-          {last && <View style={s.last}><Tap label={`Open ${last.title}`} onPress={() => nav.go({ name: 'song', id: last.id })} onLongPress={held.hold(last)} style={s.lastSong}><Cover seed={last.id} uri={last.cover} size={76} /><View style={u.grow}><Txt lines={2} style={{ fontSize: 19, fontWeight: '800' }}>{last.title}</Txt><Txt style={u.note}>{dayText(last.modifiedAt)}</Txt></View></Tap>
-            <Button label="Continue" kind="main" style={{ minHeight: 52, borderRadius: 26 }} onPress={() => open.studio(last.id)} /></View>}
-          <View style={u.pair}>
-            <Tap label="New song" onPress={() => start(() => nav.go({ name: 'newTrack' }))} style={[s.half, !last && { backgroundColor: C.brand }]}><Icon name="plus" size={23} color={last ? C.white : C.ink} /><Txt style={[u.rowTitle, !last && { color: C.ink }]}>New song</Txt></Tap>
-            <Tap label="Import" onPress={() => start(() => studio().importFile())} style={s.half}><Icon name="note" size={23} /><Txt style={u.rowTitle}>Import</Txt></Tap>
-          </View>
+      <KeptScroll id={'screen/home//'} showsVerticalScrollIndicator={false} contentContainerStyle={[s.page, { paddingBottom: below }]}>
+        <View style={s.hello}><View style={u.grow}><Txt style={{ fontSize: 17, fontWeight: '600', color: C.soft }}>{me?.name ? `${hi.hello},` : hi.hello}</Txt>{me?.name ? <Txt lines={1} style={s.name}>{me.name}</Txt> : null}</View>
+          <Tap label="Your account" onPress={() => nav.go({ name: 'account' })} style={s.face}>{me?.name ? <Txt style={{ fontSize: 20, fontWeight: '800', color: C.ink }}>{me.name[0].toUpperCase()}</Txt> : <Icon name="user" size={22} color={C.ink} />}</Tap></View>
+        {songs && <Txt lines={2} style={s.line}>{hi.line}</Txt>}
+        {last && <View style={s.last}>
+          <Tap label={`Open ${last.title}`} onPress={() => nav.go({ name: 'song', id: last.id })} onLongPress={held.hold(last)} style={s.lastSong}><Cover seed={last.id} uri={last.cover} size={92} /><View style={u.grow}><Txt style={{ fontSize: 13, fontWeight: '700', color: C.brand }}>Where you stopped</Txt><Txt lines={2} style={{ fontSize: 21, lineHeight: 26, fontWeight: '800', marginTop: 3 }}>{last.title}</Txt><Txt style={u.note}>{[last.frames ? lengthText(last.frames) : '', `${last.bpm} BPM`, dayText(last.modifiedAt).split(',')[0]].filter(Boolean).join(', ')}</Txt></View></Tap>
+          <View style={{ flexDirection: 'row', gap: 10 }}><Button label="Continue" kind="main" style={[u.grow, { minHeight: 52, borderRadius: 26 }]} onPress={() => open.studio(last.id)} /><Tap label={on ? 'Pause' : 'Listen'} disabled={!last.frames} onPress={() => player().toggle(last.id, '')} style={s.listen}><Icon name={on ? 'pause' : 'play'} size={21} /></Tap></View>
         </View>}
+        {songs && <View style={s.quicks}>{quick('New song', 'plus', () => start(() => nav.go({ name: 'newTrack' })), !last)}{quick('Record', 'mic', () => start(() => { studio().addVoice(); studio().set({ panel: 'voice' }); }))}{quick('Import', 'note', () => start(() => studio().importFile()))}{quick('Lyrics', 'pen', () => start(() => studio().set({ tab: 'lyrics' })))}</View>}
         {songs && songs.length > 1 && <View><View style={[s.pad, { flexDirection: 'row', alignItems: 'flex-start' }]}><View style={u.grow}><Heading>Recent songs</Heading></View><Tap label="See all songs" onPress={() => nav.go({ name: 'songs' })}><Txt style={{ fontWeight: '600', color: C.brand, marginTop: 3 }}>See all</Txt></Tap></View>
           <Sideways><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recent}>
-            {songs.slice(1, 9).map((x) => <Tap key={x.id} label={`Open ${x.title}`} onPress={() => nav.go({ name: 'song', id: x.id })} onLongPress={held.hold(x)} style={{ width: 112 }}><Cover seed={x.id} uri={x.cover} size={112} /><Txt style={[u.rowTitle, { marginTop: 8 }]} lines={1}>{x.title}</Txt><Txt style={u.note} lines={1}>{dayText(x.modifiedAt).split(',')[0]}</Txt></Tap>)}
+            {songs.slice(1, 9).map((x) => <Tap key={x.id} label={`Open ${x.title}`} onPress={() => nav.go({ name: 'song', id: x.id })} onLongPress={held.hold(x)} style={{ width: 124 }}><Cover seed={x.id} uri={x.cover} size={124} /><Txt style={[u.rowTitle, { marginTop: 8 }]} lines={1}>{x.title}</Txt><Txt style={u.note} lines={1}>{dayText(x.modifiedAt).split(',')[0]}</Txt></Tap>)}
           </ScrollView></Sideways></View>}
-        <View style={s.pad}><Heading>Learn</Heading>
-          {[...SECTIONS.filter((x) => ['Chorus', 'Verse', 'Bridge'].includes(x.kind)).reverse().map((x) => [x.kind, `How to write a ${x.kind.toLowerCase()}`]), ['Ideas', 'Ideas when you are stuck'], ['Shapes', 'Song shapes that work']].map(([kind, title]) => <Tap key={kind} label={title} onPress={() => nav.go({ name: 'guide', kind })} style={s.learn}><Txt style={[u.grow, u.rowTitle]}>{title}</Txt><Icon name="right" size={18} color={C.soft} /></Tap>)}
-        </View>
+        <View style={s.pad}><Tap label={`Idea for today. ${idea}`} onPress={() => nav.go({ name: 'guide', kind: 'Ideas' })} style={s.idea}><Txt style={{ fontSize: 13, fontWeight: '800', color: C.ink, opacity: 0.7 }}>Idea for today</Txt><Txt style={{ fontSize: 20, lineHeight: 26, fontWeight: '800', color: C.ink, marginTop: 6 }}>{idea}</Txt></Tap></View>
+        <View><View style={s.pad}><Heading>Learn</Heading></View>
+          <Sideways><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recent}>
+            {[...SECTIONS.filter((x) => ['Chorus', 'Verse', 'Bridge', 'Hook'].includes(x.kind)).reverse().map((x) => [x.kind, `Write a ${x.kind.toLowerCase()}`, x.job]), ['Shapes', 'Song shapes that work', 'The order big songs follow']].map(([kind, title, job]) => <Tap key={kind} label={title} onPress={() => nav.go({ name: 'guide', kind })} style={s.learn}><Txt style={{ fontSize: 16, fontWeight: '800' }}>{title}</Txt><Txt lines={3} style={{ fontSize: 13, lineHeight: 18, color: C.soft, marginTop: 6 }}>{job}</Txt></Tap>)}
+          </ScrollView></Sideways></View>
+        <View style={s.pad}><Heading>On the way</Heading><View style={u.pair}>
+          {([['Sound packs', 'folder', () => nav.go({ name: 'later', id: 'library' })], ['Friends', 'user', () => studio().say('Making songs with friends comes later')]] as const).map(([label, icon, go]) => <Tap key={label} label={label} onPress={go} style={s.soon}><Icon name={icon} size={22} color={C.soft} /><Txt lines={1} style={{ fontWeight: '700', color: C.soft }}>{label}</Txt><Later style={{ position: 'absolute', right: 10, top: 10 }} /></Tap>)}
+        </View></View>
       </KeptScroll>
       {naming.dialog}{held.menu}
     </View>
@@ -258,9 +266,11 @@ export function NewTrack() {
 const s = StyleSheet.create({
   page: { paddingTop: 16, paddingBottom: 30 }, pad: { paddingHorizontal: 20, marginTop: 24 }, title: { fontSize: 30, fontWeight: '800', letterSpacing: -0.6, paddingHorizontal: 20 },
   start: { margin: 16, padding: 14, gap: 10, borderRadius: 28, backgroundColor: '#0D0F0D' }, big: { height: 92, borderRadius: 20, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center', gap: 6 }, bigText: { color: C.ink, fontSize: 16, fontWeight: '700' },
-  half: { flex: 1, height: 88, borderRadius: 20, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', gap: 8 },
-  recent: { paddingHorizontal: 20, gap: 14 }, last: { gap: 14, padding: 4, paddingBottom: 6 }, lastSong: { flexDirection: 'row', alignItems: 'center', gap: 16 }, ways: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }, way: { height: 96, borderRadius: 20, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', gap: 9 },
-  learn: { minHeight: 62, borderRadius: 20, backgroundColor: C.card, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
+  hello: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20 }, name: { fontSize: 34, lineHeight: 41, fontWeight: '800', letterSpacing: -0.8 }, face: { width: 46, height: 46, borderRadius: 23, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' }, line: { fontSize: 18, lineHeight: 25, fontWeight: '600', color: C.brand, paddingHorizontal: 20, marginTop: 6 },
+  listen: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#232723', alignItems: 'center', justifyContent: 'center' }, quicks: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 18, marginTop: 22 }, quick: { width: 74, alignItems: 'center', gap: 8 }, quickIcon: { width: 58, height: 58, borderRadius: 29, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' },
+  idea: { borderRadius: 24, backgroundColor: C.brand, padding: 20 }, soon: { flex: 1, height: 92, borderRadius: 20, backgroundColor: C.card, padding: 14, justifyContent: 'space-between' },
+  recent: { paddingHorizontal: 20, gap: 14 }, last: { gap: 14, padding: 14, marginHorizontal: 14, marginTop: 20, borderRadius: 28, backgroundColor: C.card }, lastSong: { flexDirection: 'row', alignItems: 'center', gap: 16 }, ways: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }, way: { height: 96, borderRadius: 20, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', gap: 9 },
+  learn: { width: 186, minHeight: 116, borderRadius: 20, backgroundColor: C.card, padding: 16 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, minHeight: 50 }, switch: { flexDirection: 'row', gap: 26, paddingHorizontal: 20, marginTop: 8 }, switchItem: { height: 42, justifyContent: 'center', borderBottomWidth: 2, borderColor: 'transparent' }, switchOn: { borderColor: C.white },
   sort: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 20, marginTop: 14, marginBottom: 6 }, empty: { color: C.soft, paddingHorizontal: 20, paddingVertical: 24, lineHeight: 21 }, song: { flexDirection: 'row', alignItems: 'center', minHeight: 76, paddingLeft: 20, paddingRight: 12 }, songMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14 }, barTitle: { fontSize: 19, fontWeight: '700' }, top: { flexDirection: 'row', alignItems: 'center', gap: 18, paddingHorizontal: 20, marginTop: 18 }, songTitle: { fontSize: 24, fontWeight: '800' }, fact: { color: C.soft, marginTop: 4 },

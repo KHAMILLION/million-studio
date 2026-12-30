@@ -17,12 +17,13 @@ import { studio, useStudio, type Page } from '../studio';
 import type { LaterId } from '../later';
 import { NOTES, SCALES } from '../tune';
 import { Icon, type IconName } from '../ui/icons';
-import { AskName, Card, Later, Line, Radio, Row, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
+import { AskName, Card, Later, Line, MenuButton, Radio, Row, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
 import { KeptScroll, useKept } from '../ui/keep';
 import { Hold } from '../ui/Hold';
 import { Pages, Pills } from '../ui/swipe';
 import { C } from '../ui/theme';
 import { useBelow } from './Bottom';
+import { PartsMenu } from './SongParts';
 import { FindKey } from './Pitch';
 import { INPUT_NAMES, useInputs } from './Panels';
 
@@ -92,8 +93,10 @@ function Soon({ title, note, to }: { title: string; note: string; to: LaterId })
   return <Tap label={title} onPress={() => { void studio().stop().then(() => nav.go({ name: 'later', id: to })); }} style={u.row}><View style={u.grow}><Txt style={u.rowTitle}>{title}</Txt><Txt style={u.note}>{note}</Txt></View><Later /></Tap>;
 }
 function SongPart() {
-  const v = useStudio(), st = studio(), [naming, setNaming] = useState<string | null>(null), m = v.project.timeSignatures[0] ?? { numerator: 4, denominator: 4 };
+  const v = useStudio(), st = studio(), [naming, setNaming] = useState<string | null>(null), [parts, setParts] = useState(false), m = v.project.timeSignatures[0] ?? { numerator: 4, denominator: 4 };
   return <><Tempo /><Block title="Time signature"><View style={{ marginTop: 8 }}><Choice value={`${m.numerator}/${m.denominator}`} items={['4/4', '3/4', '2/4', '6/8'].map((x) => [x, x])} onPick={(x) => { const [a, b] = x.split('/').map(Number); st.edit(setBeatsPerBar(st.view.project, a, b), 'Changed the time signature'); }} /></View></Block><Key /><LoopPart />
+    <Card><MenuButton label="Song parts" onPress={() => setParts(true)} style={u.row}><View style={u.grow}><Txt style={u.rowTitle}>Song parts</Txt><Txt style={u.note}>Hold the bars above the tracks to mark one</Txt></View><Txt style={{ color: C.soft }}>{v.project.parts?.length ? String(v.project.parts.length) : ''}</Txt><Icon name="right" size={16} color={C.soft} /></MenuButton></Card>
+    <PartsMenu open={parts} onClose={() => setParts(false)} />
     <Card><Row title="Save this version" note="Under a name, to come back to" onPress={() => setNaming(`${v.project.title} ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`)} /></Card>
     <AskName title="Name this version" action="Save" value={naming} onClose={() => setNaming(null)} onDone={(name) => void st.saveVersion(name)} /></>;
 }

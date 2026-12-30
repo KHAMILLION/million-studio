@@ -308,10 +308,12 @@ export class Studio {
   };
   /** Keeps the song as it is now, under a name. Named versions are never thrown away. */
   saveVersion = async (name: string, id = this.view.project.id): Promise<void> => {
-    if (id === this.view.project.id && this.open) { await this.save(); await S.keepVersion(this.view.project, summary(this.changes), name); this.changes = []; }
+    if (id === this.view.project.id && this.open) { await this.save(); if (this.older) await S.keepVersion(this.base, OLDER); await S.keepVersion(this.view.project, summary(this.changes), name); this.changes = []; await this.isSaved(); }
     else await S.keepVersion((await S.openProject(id)).project, '', name);
     this.say(`Saved "${name}"`, null, true);
   };
+  /** What is here now is what the user saved. */
+  private async isSaved(): Promise<void> { this.base = this.view.project; this.born = false; this.older = false; if (this.kept) { this.kept = false; await S.dropBefore(this.view.project.id); } }
   replaceWithVersion = (id: string, name: string) => this.run('Opening', async () => {
     const now = (await S.openProject(id)).project;
     await S.keepVersion(now, 'Before going back');
