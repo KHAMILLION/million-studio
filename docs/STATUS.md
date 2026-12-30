@@ -68,7 +68,7 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Song parts on the ruler | Editing tests, preview |
 | Clips that cut what is under them, clips longer than their sound, merging, choosing several with a frame | Editing tests, engine test for the silent end, preview |
 | Save, Discard and Undo of a discard | Preview, storage tests. A crash loses nothing either way |
-| Autotune styles that fade to nothing | Engine test: at Untouched every style is the recorded voice to the sample, at a tenth of the knob it differs by 1.7 to 2.9 dB, and it grows from there |
+| Autotune styles that fade to nothing | Engine test: at Untouched no difference to the recorded voice is measured in any style, at a tenth of the knob it differs by 1.7 to 2.9 dB, and it grows from there |
 | Lyrics that move by themselves | Tests for the counting. How right it feels is not judged yet |
 | Songs in Google Drive: what goes where | Tests with a pretend Drive and two pretend phones: installing again, changes on both, a lost connection, erasing. **Never tried with the real Google Drive** |
 | Sending and bringing files | Tested against a stand-in that cuts the line, is busy, refuses keys and damages files |
