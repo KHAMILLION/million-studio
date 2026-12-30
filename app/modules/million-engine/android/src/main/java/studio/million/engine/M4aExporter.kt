@@ -20,7 +20,6 @@ import java.nio.ByteOrder
  * never damage the song or the WAV.
  */
 internal object M4aExporter {
-  private const val RATE = 48000
   private const val WAIT_US = 10_000L
 
   fun encode(wavPath: String, target: String, bitrate: Int): String {
@@ -33,8 +32,10 @@ internal object M4aExporter {
     var finished = false
     try {
       val channels = Native.wavChannels(wav)
-      val total = maxOf(1L, JSONObject(Native.inspectWav(wavPath)).getLong("frames"))
-      val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, channels).apply {
+      val about = JSONObject(Native.inspectWav(wavPath))
+      val total = maxOf(1L, about.getLong("frames"))
+      val rate = about.getInt("sampleRate")
+      val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, channels).apply {
         setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
         setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
         setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
@@ -62,7 +63,7 @@ internal object M4aExporter {
             pcm.clear()
             val got = Native.wavRead(wav, frame, pcm, room)
             if (got < 0) throw IOException("The exported song could not be read")
-            val time = frame * 1_000_000L / RATE
+            val time = frame * 1_000_000L / rate
             if (got == 0) {
               encoder.queueInputBuffer(slot, 0, 0, time, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
               inputDone = true

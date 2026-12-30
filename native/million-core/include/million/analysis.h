@@ -4,6 +4,7 @@
 
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -41,6 +42,13 @@ class LoudnessOf {
 
 // The highest sample in a part of a file, 0 to 1 (or above). -1 when it cannot be read.
 float peakBetween(const std::string& path, int64_t from, int64_t length);
+
+// The last step of an export: a finished mix in the wanted form. `from` and
+// `to` choose a part of it, and 0 for `to` means the end. `normalise` brings
+// its loudest sample to -1 dB.
+struct FinishSpec { int rate = 48000, channels = 2, bits = 24; int64_t from = 0, to = 0; bool normalise = false; };
+struct FinishResult { bool ok = false; std::string error; int64_t frames = 0; double gainDb = 0; };
+FinishResult finishWav(const std::string& wav, const std::string& target, const FinishSpec& spec, const std::function<bool(float)>& progress = {});
 
 // Writes a WAV again as AIFF, 16 or 24 bit, sample for sample.
 bool wavToAiff(const std::string& wav, const std::string& target, int bits, std::string& error);

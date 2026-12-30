@@ -144,8 +144,9 @@ class Session {
   void requestFadeOut() { fadeRequested_.store(true); }
   bool faded() const { return faded_.load(); }
 
-  // Turns this session into one that follows a finger: the song is heard as
-  // fast as `target` moves, forwards and backwards, like tape under a hand.
+  // Turns this session into one that follows a finger. Forwards the song keeps
+  // its pitch: near its own speed it simply plays, slower and faster it is
+  // heard in pieces that belong together. Backwards it turns like tape.
   // Effects rest meanwhile. Call before open().
   void follow(const std::atomic<int64_t>* target);
 
@@ -215,6 +216,9 @@ class Session {
   std::vector<std::atomic<float>> around_;
   std::vector<std::atomic<int64_t>> holds_;  // which piece of the song each place has
   double hand_ = 0, speed_ = 0, heard_ = 0;  // audio thread only
+  int64_t voice_ = -1, leaving_ = 0;  // where the song is heard forwards, and where it was before the last jump
+  int blend_ = 0, since_ = 0;         // frames left of that change, and since it
+  double forward_ = 0;                // 1 is all of it, 0 is tape
   MeterReader meter_;
   int metered_ = -1;
   std::vector<float> measured_;

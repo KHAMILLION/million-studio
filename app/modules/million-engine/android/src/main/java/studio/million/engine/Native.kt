@@ -24,7 +24,7 @@ internal object Native {
   external fun setPerformance(tracks: Int, bursts: Int, prefetchMs: Int, bits: Int): String
   external fun setSong(song: Long): String
   external fun play(from: Long): String
-  external fun record(path: String, from: Long, countInBars: Int): String
+  external fun record(path: String, from: Long, countInBars: Int, rounds: Boolean): String
   external fun stop(): String
   external fun status(): String
   external fun setEffectEnabled(track: Int, effect: Int, on: Boolean): Boolean
@@ -51,6 +51,7 @@ internal object Native {
   external fun findSungKey(pitch: String): String
   external fun setMeter(track: Int)
   external fun clearOver()
+  external fun trackPeaks(): String
   external fun levels(): String
   external fun setLoop(from: Long, to: Long)
   external fun setInputDevice(id: Int)
@@ -74,6 +75,7 @@ internal object Native {
   external fun treatCancel()
   external fun loudness(path: String): String
   external fun tempo(path: String): String
+  external fun finishWav(wav: String, target: String, rate: Int, channels: Int, bits: Int, from: Long, to: Long, normalise: Boolean): String
   external fun encodeAiff(wav: String, target: String, bits: Int): String
   external fun encodeMp3(wav: String, target: String, kbps: Int, title: ByteArray, cover: String): String
 

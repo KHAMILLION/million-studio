@@ -19,6 +19,9 @@ export interface DelayResult extends Reply { ms: number; spreadMs: number; found
 export interface TempoFound extends Reply { bpm: number; clarity: number; firstSound: number }
 /** `reduction`: how far it turned down, in dB. Two hex digits for each value: 48 tones from -90 to 0 dB, and 96 pairs of left and right. */
 export interface Seen { fresh: boolean; reduction: number; peak: number; bands: string; sides: string }
+/** What a finished mix is written as. `to` 0 is the end of the song. */
+export interface Form { rate: 44100 | 48000; channels: 1 | 2; bits: 16 | 24 | 32; from: number; to: number; normalise: boolean }
+export interface Finished extends Reply { frames: number; gainDb: number }
 export type InputKind = 'phone' | 'earphones' | 'usb';
 export interface Input { id: number; kind: InputKind; name: string }
 export interface Loudness extends Reply { lufs: number; peakDb: number }
@@ -121,9 +124,11 @@ export const engine = {
   measureDelay: async (): Promise<DelayResult> => JSON.parse(await native.measureDelay()),
   importAudio: (source: string, destination: string) => read<Imported>(native.importAudio(source, destination)),
   inspectWav: (uri: string) => read<WavInfo>(native.inspectWav(uri)),
-  exportWav: (s: EngineSong, uri: string, bits: 16 | 24) => read<Exported>(native.exportWav(JSON.stringify(s), uri, bits)),
+  exportWav: (s: EngineSong, uri: string, bits: 16 | 24 | 32) => read<Exported>(native.exportWav(JSON.stringify(s), uri, bits)),
   encodeM4a: (wav: string, uri: string, bitrate = 192000) => read<Encoded>(native.encodeM4a(wav, uri, bitrate)),
   encodeMp3: (wav: string, uri: string, kbps: number, title: string, cover = '') => read<Encoded>(native.encodeMp3(wav, uri, kbps, title, cover)),
+  /** The last step of an export: rate, channels, bits, and a part of the song. */
+  finishWav: (wav: string, uri: string, form: Form) => read<Finished>(native.finishWav(wav, uri, JSON.stringify(form))),
   encodeAiff: (wav: string, uri: string, bits: 16 | 24) => read<Reply>(native.encodeAiff(wav, uri, bits)),
   /** The highest sample in a part of a file: 1 is full scale. */
   peakBetween: (wav: string, from: number, length: number): Promise<number> => native.peakBetween(wav, from, length),

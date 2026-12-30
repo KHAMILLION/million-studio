@@ -126,12 +126,12 @@ Result Engine::setSong(const SongSpec& song) {
   return {};
 }
 
-Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int countInBars) {
+Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int countInBars, bool rounds) {
   if (ear_) stopLocked();
   auto session = std::make_unique<Session>(song_, controls_, std::max<int64_t>(0, from),
                                            perf_.prefetchMs * kRate / 1000);
   Result r;
-  if (!recorder && loopTo_ > loopFrom_) session->setLoop(loopFrom_, loopTo_);
+  if ((!recorder || rounds) && loopTo_ > loopFrom_) session->setLoop(loopFrom_, loopTo_);
   if (!session->open(r.error)) { r.ok = false; return r; }
   while (session->fill()) {}  // ready before the first callback, so the start is clean
   const bool recording = recorder != nullptr;
@@ -223,17 +223,23 @@ Engine::Levels Engine::levels() {
   Meter& m = controls_->meter;
   return {m.left.exchange(0), m.right.exchange(0), m.loudness.load(), m.over.load()};
 }
+std::vector<float> Engine::trackPeaks() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  std::vector<float> out;
+  if (controls_) for (auto& t : controls_->tracks) out.push_back(t->peak.exchange(0));
+  return out;
+}
 void Engine::clearOver() {
   std::lock_guard<std::mutex> lock(mutex_);
   controls_->meter.over = false;
 }
 
-Result Engine::record(const std::string& path, int64_t from, int countInBars) {
+Result Engine::record(const std::string& path, int64_t from, int countInBars, bool rounds) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (open_) stopLocked();
   auto recorder = std::make_unique<Recorder>();
   if (!recorder->open(path, perf_.recordBits)) return Result::fail("Cannot create the recording file. Is storage full?");
-  Result r = start(from, std::move(recorder), std::clamp(countInBars, 0, 4));
+  Result r = start(from, std::move(recorder), std::clamp(countInBars, 0, 4), rounds);
   if (r.ok) takePath_ = path;
   else std::remove(path.c_str());
   return r;

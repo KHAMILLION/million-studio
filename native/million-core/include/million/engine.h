@@ -71,7 +71,7 @@ class Engine : private AudioCallback {
   Result setSong(const SongSpec& song);         // only while stopped
   Result play(int64_t fromFrame);               // while playing, this seeks
   // While playing, repeats this part of the song. 0, 0 is off. Used from the
-  // next play() on. Recording never loops.
+  // next play() on. Recording only loops when it is asked for rounds.
   void setLoop(int64_t from, int64_t to);
   // While playing: the song follows a finger. scrubTo() is cheap and may be
   // called for every movement. play() goes on normally from any place.
@@ -84,10 +84,12 @@ class Engine : private AudioCallback {
   struct Levels { float left = 0, right = 0, loudness = -120; bool over = false; };
   Levels levels();   // the highest since the last call
   void clearOver();  // puts the red light out
+  std::vector<float> trackPeaks();  // the highest of every track since the last call, as it is heard
   // Which microphone to open, by the system's own number. 0 lets it choose.
   void setInputDevice(int id);
   // countInBars clicks first, then the song and the recording start together.
-  Result record(const std::string& path, int64_t fromFrame, int countInBars = 0);
+  // With `rounds` the part set by setLoop repeats while the recording goes on.
+  Result record(const std::string& path, int64_t fromFrame, int countInBars = 0, bool rounds = false);
   TakeResult stop();  // path is empty unless a take was recorded
   Status status();
 
@@ -127,7 +129,7 @@ class Engine : private AudioCallback {
   void process(const float* in, float* out, int frames) noexcept override;
   void deviceLost() noexcept override { lost_.store(true); }
   void diskLoop();
-  Result start(int64_t fromFrame, std::unique_ptr<Recorder> recorder, int countInBars = 0);
+  Result start(int64_t fromFrame, std::unique_ptr<Recorder> recorder, int countInBars = 0, bool rounds = false);
   void publish(std::unique_ptr<Session> session);
   void retireOld();
   void resetMeters();

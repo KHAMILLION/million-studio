@@ -403,6 +403,21 @@ TEST(loudness, "Loudness: matches the reference values of the standard") {
   saveWav(tmp("gate.wav"), all, 2); NEAR(measureLoudness(tmp("gate.wav")).lufs, -23, 0.1);
   saveWav(tmp("sil.wav"), std::vector<float>(96000), 1); CHECK(measureLoudness(tmp("sil.wav")).lufs == -70);
 }
+TEST(finish, "Export settings: 44.1 kHz, mono, bit depth, a part of the song and normalise") {
+  const auto level = [](const std::vector<float>& x, size_t a, size_t b, size_t step) { double e = 0; size_t n = 0; for (size_t i = a; i + step <= b; i += step, ++n) e += double(x[i]) * x[i]; return 10 * std::log10(2 * e / double(n) + 1e-20); };
+  for (double hz : {60.0, 1000.0, 10000.0, 19500.0, 23000.0}) {
+    std::vector<float> x(48000 * 2 * 2); for (size_t i = 0; i < x.size() / 2; ++i) { x[2 * i] = float(0.5 * std::sin(2 * M_PI * hz * double(i) / 48000)); x[2 * i + 1] = 0.5f * x[2 * i]; } saveWav(tmp("fi.wav"), x, 2);
+    FinishSpec s; s.rate = 44100; s.bits = 32; const auto r = finishWav(tmp("fi.wav"), tmp("fo.wav"), s); CHECK(r.ok); CHECK(r.frames == 88200); WavReader w; std::string e; CHECK(w.open(tmp("fo.wav"), e)); CHECK(w.sampleRate() == 44100 && w.channels() == 2 && w.bits() == 32);
+    const auto y = loadWav(tmp("fo.wav")); if (hz > 22050) { CHECK(level(y, 8820, 160000, 2) < -95); continue; }
+    // The same tone at the same moment, with nothing else beside it.
+    double worst = 0; for (size_t i = 4410; i < 83000; ++i) { const double want = 0.5 * std::sin(2 * M_PI * hz * double(i) / 44100); worst = std::max({worst, std::fabs(y[2 * i] - want), std::fabs(y[2 * i + 1] - 0.5 * want)}); } CHECK(worst < 0.0005);
+  }
+  std::vector<float> x(48000 * 2 * 2); for (size_t i = 0; i < x.size() / 2; ++i) { x[2 * i] = float(0.25 * std::sin(double(i) * 0.05)); x[2 * i + 1] = float(0.1 * std::sin(double(i) * 0.031)); } saveWav(tmp("fi.wav"), x, 2);
+  FinishSpec part; part.from = 12000; part.to = 36000; part.bits = 32; CHECK(finishWav(tmp("fi.wav"), tmp("fo.wav"), part).frames == 24000); auto y = loadWav(tmp("fo.wav")); double off = 0; for (size_t i = 0; i < y.size(); ++i) off = std::max(off, std::fabs(double(y[i]) - x[24000 + i])); CHECK(off < 1e-6);
+  FinishSpec mono; mono.channels = 1; mono.bits = 16; mono.normalise = true; const auto r = finishWav(tmp("fi.wav"), tmp("fo.wav"), mono); CHECK(r.ok); y = loadWav(tmp("fo.wav")); CHECK(y.size() == 96000); off = 0; const double g = std::pow(10, r.gainDb / 20); for (size_t i = 0; i < y.size(); ++i) off = std::max(off, std::fabs(double(y[i]) - g * 0.5 * (double(x[2 * i]) + x[2 * i + 1]))); CHECK(off < 1e-4); NEAR(r.gainDb, 20 * std::log10(0.891251 / 0.25), 0.02);
+  mono.channels = 3; CHECK(!finishWav(tmp("fi.wav"), tmp("fo.wav"), mono).ok); part.from = 900000; CHECK(!finishWav(tmp("fi.wav"), tmp("fo.wav"), part).ok); CHECK(finishWav(tmp("fi.wav"), tmp("fo.wav"), FinishSpec{}, [](float) { return false; }).error == "Export cancelled");
+  FinishSpec cd; cd.rate = 44100; cd.bits = 16; std::string e; CHECK(finishWav(tmp("fi.wav"), tmp("fo.wav"), cd).ok); CHECK(wavToAiff(tmp("fo.wav"), tmp("fo.aiff"), 16, e));
+}
 TEST(aiff, "AIFF: header and samples are exactly right") {
   std::string e; auto x = sine(300, 4801, 0.8f, 1); saveWav(tmp("ai.wav"), x, 1);
   for (int bits : {16, 24}) {
@@ -437,7 +452,7 @@ TEST(meter, "Meter: levels and loudness of one track or the whole song, and the 
   e.setMeter(-1); e.setMasterGain(2); const int64_t then = d->played; waitUntil([&] { return d->played > then + 48000; }); l = e.levels(); NEAR(l.left, 1.14, 0.03); CHECK(l.over);
   e.setMasterGain(0.5f); const int64_t last = d->played; waitUntil([&] { return d->played > last + 24000; }); CHECK(e.levels().over); e.clearOver(); waitUntil([&] { return d->played > last + 48000; }); CHECK(!e.levels().over); e.stop();
 }
-TEST(finger, "Following a finger: the song plays as fast as it moves, both ways, is silent when it rests, and goes on after it") {
+TEST(finger, "Following a finger: forwards the song keeps its pitch at every speed, backwards it turns like tape, and it is silent at rest") {
   SimDevice::Options o; o.speed = 1; auto sim = std::make_unique<SimDevice>(o); SimDevice* d = sim.get(); Engine e(std::move(sim), {4, 4, 1500, 16});
   // Low in the first ten seconds and higher in the next ten, to tell the places apart.
   auto x = sine(300, 48000 * 20, 0.5f), y = sine(500, 48000 * 20, 0.5f); std::copy(y.begin() + 480000, y.end(), x.begin() + 480000); saveWav(tmp("fi.wav"), x, 1);
@@ -448,10 +463,39 @@ TEST(finger, "Following a finger: the song plays as fast as it moves, both ways,
   CHECK(e.play(48000 * 2).ok); std::this_thread::sleep_for(std::chrono::milliseconds(500)); CHECK(e.status().position > 48000 * 2.2); CHECK(e.status().position < 48000 * 3); e.stop();
   auto pitch = [&](int64_t from, int64_t to) { std::vector<float> m; for (int64_t i = from; i < to; ++i) m.push_back(d->captured[size_t(2 * i)]); double best = 0, hz = 0; for (double f = 60; f < 5000; f *= 1.01) { const double s = strength(m, f, 0, m.size()); if (s > best) { best = s; hz = f; } } return hz; };
   const int64_t rest = 48000 * 3 / 10;
-  NEAR(pitch(marks[0] + rest, marks[1]), 600, 40); NEAR(pitch(marks[1] + rest, marks[2]), 150, 12); NEAR(pitch(marks[2] + rest, marks[3]), 300, 20);
+  NEAR(pitch(marks[0] + rest, marks[1]), 300, 6); NEAR(pitch(marks[1] + rest, marks[2]), 300, 6); NEAR(pitch(marks[2] + rest, marks[3]), 300, 20);
   double loud = 0; for (int64_t i = marks[4] - 4800; i < marks[4]; ++i) loud = std::max(loud, std::fabs(double(d->captured[size_t(2 * i)]))); CHECK(loud < 0.01);
-  NEAR(pitch(marks[5] - 9600, marks[5]), 4000, 700);
+  NEAR(pitch(marks[5] - 9600, marks[5]), 500, 10);
   double jump = 0; for (int64_t i = marks[0] + 1000; i < marks[4]; ++i) jump = std::max(jump, std::fabs(double(d->captured[size_t(2 * i + 2)]) - d->captured[size_t(2 * i)])); CHECK(jump < 0.12);  // no clicks
+}
+TEST(fingerWords, "Following a finger: at the speed of the song it is the song itself, and faster it is made of whole pieces of it") {
+  SimDevice::Options o; o.speed = 1; auto sim = std::make_unique<SimDevice>(o); SimDevice* d = sim.get(); Engine e(std::move(sim), {4, 4, 1500, 16});
+  // Noise is never the same twice, so every place of the song can be recognised.
+  std::vector<float> x(48000 * 24); uint32_t seed = 7; for (auto& v : x) { seed = seed * 1664525u + 1013904223u; v = float(seed) / 4294967296.0f * 0.6f - 0.3f; } saveWav(tmp("fw.wav"), x, 1);
+  CHECK(e.setSong(oneClip(tmp("fw.wav"), int64_t(x.size()))).ok);
+  for (double speed : {1.0, 1.15, 3.0}) {
+    CHECK(e.play(0).ok); std::this_thread::sleep_for(std::chrono::milliseconds(100)); CHECK(e.scrubStart(48000).ok); auto t0 = std::chrono::steady_clock::now(); const int64_t begin = d->played;
+    for (double t = 0; t < 2.2;) { std::this_thread::sleep_for(std::chrono::milliseconds(16)); t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); e.scrubTo(48000 + int64_t(speed * t * 48000)); }
+    const int64_t end = d->played; e.stop();
+    // Which part of the song is each hundredth of a second? Counted are those that follow the one before without a jump.
+    int whole = 0, all = 0; int64_t before = -1, last = 0; double lagSum = 0;
+    for (int64_t at = begin + 24000; at + 480 < end; at += 480) {
+      const auto like = [&](int64_t from) { if (from < 0 || from + 480 > int64_t(x.size())) return 0.0; double ab = 0, a = 1e-9, b = 1e-9; for (int k = 0; k < 480; k += 3) { const double p = d->captured[size_t(2 * (at + k))], q = x[size_t(from + k)]; ab += p * q; a += p * p; b += q * q; } return ab / std::sqrt(a * b); };
+      ++all; int64_t found = -1;
+      if (before >= 0 && like(before + 480) > 0.97) { found = before + 480; ++whole; }
+      else { const int64_t guess = 48000 + int64_t(speed * double(at - begin)); for (int64_t f = std::max<int64_t>(0, guess - 26000); f < guess + 26000; ++f) if (like(f) > 0.97) { found = f; break; } }
+      if (found >= 0) { last = found; lagSum += double(48000 + int64_t(speed * double(at - begin)) - found); } before = found;
+    }
+    std::cout << "    " << speed << " times: " << 100 * whole / all << "% plays on without a jump, " << lagSum / all / 48 << " ms behind the finger\n";
+    CHECK(last > 0); CHECK(double(whole) / all > (speed < 1.1 ? 0.97 : speed < 2 ? 0.93 : 0.75)); CHECK(std::fabs(lagSum / all) < 48000 * 0.3);
+  }
+}
+TEST(rounds, "Recording in rounds: the marked part repeats while the recording goes straight on, and every track tells its level") {
+  auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); SimDevice* d = sim.get(); Engine e(std::move(sim), {4, 4, 1500, 16});
+  std::vector<float> steps(48000 * 8); for (size_t i = 0; i < steps.size(); ++i) steps[i] = 0.05f * float(1 + i / 48000); saveWav(tmp("ro.wav"), steps, 1); auto song = oneClip(tmp("ro.wav"), 48000 * 8); song.tracks.push_back(song.tracks[0]); song.tracks[1].mute = true;
+  CHECK(e.setSong(song).ok); e.setLoop(48000 * 2, 48000 * 3); CHECK(e.record(tmp("rot.wav"), 48000 * 2, 0, true).ok); const int64_t begun = d->played; waitUntil([&] { return d->played > begun + 48000 * 4; }); CHECK(e.status().state == State::Recording); CHECK(e.status().position < 48000 * 3);
+  const auto peaks = e.trackPeaks(); CHECK(peaks.size() == 2); NEAR(peaks[0], 0.15, 0.005); CHECK(peaks[1] < 1e-3f); const auto take = e.stop(); CHECK(take.startFrame == 48000 * 2); CHECK(take.frames > 48000 * 3); CHECK(take.lostFrames == 0);
+  CHECK(e.record(tmp("rot.wav"), 48000 * 2).ok); const int64_t was = d->played; waitUntil([&] { return d->played > was + 48000 * 2; }); CHECK(e.status().position > 48000 * 3); e.stop();
 }
 TEST(loop, "Loop: a part repeats without a gap, all tracks together, and recording ignores it") {
   auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); SimDevice* d = sim.get(); Engine e(std::move(sim), {4, 4, 1500, 16});

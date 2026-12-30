@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 
 #include "million/meter.h"
 #include "million/wav.h"
@@ -88,10 +89,88 @@ float peakBetween(const std::string& path, int64_t from, int64_t length) {
   return top;
 }
 
+// ---- The last step of an export ----
+
+namespace {
+// 48 to 44.1 kHz: 147 new samples for every 160 old ones, each made from its
+// 192 neighbours. Flat to 20 kHz, and nothing folds back below it.
+class To441 {
+ public:
+  static constexpr int kUp = 147, kDown = 160, kTaps = 192;
+  To441() : h_(size_t(kUp * kTaps)) {
+    const auto bessel = [](double x) { double sum = 1, term = 1; for (int k = 1; k < 60; ++k) { term *= (x / (2 * k)) * (x / (2 * k)); sum += term; } return sum; };
+    constexpr double kCut = 21025.0 / 24000.0, kBeta = 11.0;  // half way between 20 and 22.05 kHz
+    for (int p = 0; p < kUp; ++p) {
+      double sum = 0;
+      for (int i = 0; i < kTaps; ++i) {
+        const double t = double(i - kTaps / 2 + 1) - double(p) / kUp, w = t / (kTaps / 2);
+        const double v = std::fabs(w) >= 1 ? 0 : bessel(kBeta * std::sqrt(1 - w * w)) * (t == 0 ? kCut : std::sin(kPi * kCut * t) / (kPi * t));
+        h_[size_t(p * kTaps + i)] = v; sum += v;
+      }
+      for (int i = 0; i < kTaps; ++i) h_[size_t(p * kTaps + i)] /= sum;
+    }
+  }
+  // Where the neighbours of new sample n begin, and the weights for them.
+  static int64_t first(int64_t n) { return n * kDown / kUp - kTaps / 2 + 1; }
+  const double* weights(int64_t n) const { return &h_[size_t((n * kDown % kUp) * kTaps)]; }
+ private:
+  static constexpr double kPi = 3.14159265358979323846;
+  std::vector<double> h_;
+};
+}  // namespace
+
+FinishResult finishWav(const std::string& wav, const std::string& target, const FinishSpec& s, const std::function<bool(float)>& progress) {
+  FinishResult r;
+  auto fail = [&](const char* e) { r.ok = false; r.error = e; return r; };
+  WavReader in;
+  if (!in.open(wav, r.error)) return r;
+  if (in.sampleRate() != 48000 || (s.rate != 48000 && s.rate != 44100) || s.channels < 1 || s.channels > 2) return fail("These export settings are not possible");
+  const int64_t from = std::clamp<int64_t>(s.from, 0, in.frames()), to = s.to <= 0 ? in.frames() : std::clamp<int64_t>(s.to, from, in.frames()), length = to - from;
+  if (length <= 0) return fail("There is nothing to export here");
+  double gain = 1;
+  if (s.normalise) {
+    const float peak = peakBetween(wav, from, length);
+    if (peak > 1e-5f) gain = 0.891251 / peak;  // -1 dB
+  }
+  const int inCh = in.channels(), ch = s.channels;
+  const bool slower = s.rate == 44100;
+  const int64_t total = slower ? (length * To441::kUp + To441::kDown - 1) / To441::kDown : length;
+  std::unique_ptr<To441> filter(slower ? new To441 : nullptr);
+  const std::string temp = target + ".part";
+  WavWriter out;
+  if (!out.open(temp, s.rate, ch, s.bits)) return fail("Cannot create the export file");
+  auto drop = [&](const char* e) { out.close(); std::remove(temp.c_str()); return fail(e); };
+  constexpr int kBlock = 4096;
+  std::vector<float> raw, y(size_t(kBlock * ch));
+  for (int64_t at = 0; at < total; at += kBlock) {
+    const int64_t n = std::min<int64_t>(kBlock, total - at);
+    // What lies outside the chosen part still helps to shape its edges, as it would have at 48 kHz.
+    const int64_t a = from + (slower ? To441::first(at) : at), b = from + (slower ? To441::first(at + n - 1) + To441::kTaps : at + n);
+    raw.assign(size_t((b - a) * inCh), 0.0f);
+    const int64_t a0 = std::max<int64_t>(0, a), b0 = std::min(b, in.frames());
+    for (int64_t k = a0; k < b0;) { const int64_t got = in.read(k, &raw[size_t((k - a) * inCh)], b0 - k); if (got <= 0) return drop("The exported song could not be read"); k += got; }
+    if (ch < inCh) { for (int64_t i = 0; i < b - a; ++i) raw[size_t(i)] = 0.5f * (raw[size_t(2 * i)] + raw[size_t(2 * i + 1)]); }
+    else if (ch > inCh) { raw.resize(size_t((b - a) * 2)); for (int64_t i = b - a - 1; i >= 0; --i) raw[size_t(2 * i + 1)] = raw[size_t(2 * i)] = raw[size_t(i)]; }
+    for (int64_t i = 0; i < n; ++i) for (int c = 0; c < ch; ++c) {
+      double v = 0;
+      if (slower) { const double* w = filter->weights(at + i); const float* x = &raw[size_t((from + To441::first(at + i) - a) * ch + c)]; for (int k = 0; k < To441::kTaps; ++k) v += w[k] * double(x[k * ch]); }
+      else v = raw[size_t(i * ch + c)];
+      y[size_t(i * ch + c)] = float(v * gain);
+    }
+    if (!out.write(y.data(), n)) return drop("The export could not be written. Storage may be full.");
+    if (progress && (at / kBlock) % 16 == 0 && !progress(float(double(at) / double(total)))) return drop("Export cancelled");
+  }
+  r.frames = out.frames(); r.gainDb = 20 * std::log10(gain);
+  if (!out.close() || std::rename(temp.c_str(), target.c_str())) { std::remove(temp.c_str()); return fail("The export could not be saved. Storage may be full."); }
+  if (progress) progress(1.0f);
+  r.ok = true;
+  return r;
+}
+
 bool wavToAiff(const std::string& wav, const std::string& target, int bits, std::string& error) {
   WavReader in;
   if (!in.open(wav, error)) return false;
-  if ((bits != 16 && bits != 24) || in.sampleRate() != 48000) { error = "AIFF export is 48 kHz, 16 or 24 bit"; return false; }
+  if ((bits != 16 && bits != 24) || (in.sampleRate() != 48000 && in.sampleRate() != 44100)) { error = "AIFF export is 44.1 or 48 kHz, 16 or 24 bit"; return false; }
   const int ch = in.channels(), width = bits / 8;
   const uint64_t bytes = uint64_t(in.frames()) * uint64_t(ch * width);
   if (bytes > 0xFFFFFF00ull) { error = "The song is too long for one AIFF file"; return false; }
@@ -103,7 +182,7 @@ bool wavToAiff(const std::string& wav, const std::string& target, int bits, std:
   auto big = [&](uint32_t v, int n) { for (int s = (n - 1) * 8; s >= 0; s -= 8) h.push_back(uint8_t(v >> s)); };
   tag("FORM"); big(uint32_t(46 + bytes + (bytes & 1)), 4); tag("AIFF");
   tag("COMM"); big(18, 4); big(uint32_t(ch), 2); big(uint32_t(in.frames()), 4); big(uint32_t(bits), 2);
-  big(0x400E, 2); big(0xBB800000u, 4); big(0, 4);  // 48000 as an 80-bit number
+  big(0x400E, 2); big(uint32_t(in.sampleRate()) << 16, 4); big(0, 4);  // the rate as an 80-bit number
   tag("SSND"); big(uint32_t(bytes + 8), 4); big(0, 4); big(0, 4);
   bool ok = std::fwrite(h.data(), 1, h.size(), out) == h.size();
   std::vector<float> x(size_t(4096 * ch));

@@ -56,6 +56,7 @@ class MillionEngineModule : Module() {
     Function("pitchProgress") { Native.pitchProgress() }
     Function("setMeter") { track: Int -> Native.setMeter(track) }
     Function("clearOver") { Native.clearOver() }
+    Function("trackPeaks") { Native.trackPeaks() }
     Function("levels") { Native.levels() }
     Function("setLoop") { from: Double, to: Double -> Native.setLoop(from.toLong(), to.toLong()) }
     Function("setInputDevice") { id: Int -> Native.setInputDevice(id) }
@@ -82,8 +83,8 @@ class MillionEngineModule : Module() {
     AsyncFunction("scrubStart") Coroutine { from: Double ->
       withContext(Dispatchers.IO) { Native.scrubStart(from.toLong()) }
     }
-    AsyncFunction("record") Coroutine { uri: String, from: Double, countInBars: Int ->
-      withContext(Dispatchers.IO) { begin(); Native.record(Files.path(uri), from.toLong(), countInBars) }
+    AsyncFunction("record") Coroutine { uri: String, from: Double, countInBars: Int, rounds: Boolean ->
+      withContext(Dispatchers.IO) { begin(); Native.record(Files.path(uri), from.toLong(), countInBars, rounds) }
     }
     AsyncFunction("stop") Coroutine { ->
       withContext(Dispatchers.IO) { Native.stop().also { end() } }
@@ -111,6 +112,12 @@ class MillionEngineModule : Module() {
     }
     AsyncFunction("encodeMp3") Coroutine { wav: String, uri: String, kbps: Int, title: String, cover: String ->
       withContext(Dispatchers.IO) { Native.encodeMp3(Files.path(wav), Files.path(uri), kbps, title.toByteArray(Charsets.UTF_8), Files.path(cover)) }
+    }
+    AsyncFunction("finishWav") Coroutine { wav: String, uri: String, settings: String ->
+      withContext(Dispatchers.IO) {
+        val s = JSONObject(settings)
+        Native.finishWav(Files.path(wav), Files.path(uri), s.getInt("rate"), s.getInt("channels"), s.getInt("bits"), s.getLong("from"), s.getLong("to"), s.getBoolean("normalise"))
+      }
     }
     AsyncFunction("encodeAiff") Coroutine { wav: String, uri: String, bits: Int ->
       withContext(Dispatchers.IO) { Native.encodeAiff(Files.path(wav), Files.path(uri), bits) }

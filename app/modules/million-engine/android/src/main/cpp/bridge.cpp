@@ -133,8 +133,8 @@ FN(jstring, setPerformance)(JNIEnv* env, jobject, jint tracks, jint bursts, jint
 }
 FN(jstring, setSong)(JNIEnv* env, jobject, jlong p) { return result(env, engine().setSong(*song(p))); }
 FN(jstring, play)(JNIEnv* env, jobject, jlong from) { return result(env, engine().play(from)); }
-FN(jstring, record)(JNIEnv* env, jobject, jstring path, jlong from, jint countInBars) {
-  return result(env, engine().record(text(env, path), from, countInBars));
+FN(jstring, record)(JNIEnv* env, jobject, jstring path, jlong from, jint countInBars, jboolean rounds) {
+  return result(env, engine().record(text(env, path), from, countInBars, rounds));
 }
 FN(jstring, stop)(JNIEnv* env, jobject) {
   const TakeResult t = engine().stop();
@@ -209,6 +209,12 @@ FN(jboolean, setTune)(JNIEnv* env, jobject, jint track, jstring tune, jstring ed
   return engine().setTune(track, text(env, tune), each);
 }
 FN(void, setMeter)(JNIEnv*, jobject, jint track) { engine().setMeter(track); }
+// Two hex digits for each track, from -60 to 0 dB.
+FN(jstring, trackPeaks)(JNIEnv* env, jobject) {
+  std::string out;
+  for (float v : engine().trackPeaks()) { static const char kHex[] = "0123456789abcdef"; const int n = v <= 0.001f ? 0 : std::clamp(int((20 * std::log10(v) + 60) / 60 * 255 + 0.5f), 0, 255); out += kHex[n >> 4]; out += kHex[n & 15]; }
+  return env->NewStringUTF(out.c_str());
+}
 FN(void, clearOver)(JNIEnv*, jobject) { engine().clearOver(); }
 FN(jstring, levels)(JNIEnv* env, jobject) {
   const auto l = engine().levels();
@@ -334,6 +340,11 @@ FN(jstring, findSungKey)(JNIEnv* env, jobject, jstring pitch) {
 FN(jstring, loudness)(JNIEnv* env, jobject, jstring path) {
   const Loudness r = measureLoudness(text(env, path));
   return Json().add("ok", r.ok).add("error", r.error).add("lufs", r.lufs).add("peakDb", r.peakDb).done(env);
+}
+FN(jstring, finishWav)(JNIEnv* env, jobject, jstring wav, jstring target, jint rate, jint channels, jint bits, jlong from, jlong to, jboolean normalise) {
+  FinishSpec s; s.rate = rate; s.channels = channels; s.bits = bits; s.from = from; s.to = to; s.normalise = normalise;
+  const FinishResult r = finishWav(text(env, wav), text(env, target), s, exportStep);
+  return Json().add("ok", r.ok).add("error", r.error).add("frames", r.frames).add("gainDb", r.gainDb).done(env);
 }
 FN(jstring, encodeAiff)(JNIEnv* env, jobject, jstring wav, jstring target, jint bits) {
   Result r; r.ok = wavToAiff(text(env, wav), text(env, target), bits, r.error);

@@ -233,7 +233,7 @@ bool Session::fillAround() {
 void Session::followed(float* out, int frames) noexcept {
   const double to = double(target_->load(std::memory_order_relaxed));
   // A jump further than sound could follow: start again there.
-  if (std::fabs(to - hand_) > 6.0 * kRate) { hand_ = to; speed_ = 0; heard_ = 0; }
+  if (std::fabs(to - hand_) > 6.0 * kRate) { hand_ = to; speed_ = 0; heard_ = 0; voice_ = -1; blend_ = 0; forward_ = 0; }
   const float master = controls_->masterGain.load(std::memory_order_relaxed);
   const bool fading = fadeRequested_.load(std::memory_order_relaxed);
   int64_t had = -1;
@@ -247,6 +247,28 @@ void Session::followed(float* out, int frames) noexcept {
     }
     return place ? place[size_t((f % kChunk) * 2 + ch)].load(std::memory_order_relaxed) : 0;
   };
+  const auto ready = [&](int64_t f) { const int64_t piece = std::max<int64_t>(0, f) / kChunk; return piece * kChunk >= end_ || holds_[size_t(piece % kChunks)].load(std::memory_order_acquire) == piece; };
+  // Moves the place that is heard to where the finger is. It looks a little
+  // around for the spot where both sounds swing alike, so a held note goes on
+  // without a bump.
+  constexpr int kBlend = 480, kSearch = 384, kCompare = 512;
+  const auto jump = [&](double finger) {
+    int64_t best = std::max<int64_t>(0, int64_t(finger));
+    if (!ready(best) || !ready(best + kBlend + kSearch)) return;
+    if (voice_ >= 0) {
+      double most = -1e30;
+      const int64_t centre = best;
+      for (int lag = -kSearch; lag <= kSearch; lag += 4) {
+        if (centre + lag < 0) continue;
+        double sum = 0, own = 1e-9;
+        for (int k = 0; k < kCompare; k += 4) { const double a = look(voice_ + k, 0), b = look(centre + lag + k, 0); sum += a * b; own += b * b; }
+        const double like = sum / std::sqrt(own);
+        if (like > most) { most = like; best = centre + lag; }
+      }
+      leaving_ = voice_; blend_ = kBlend;
+    }
+    voice_ = best; since_ = 0;
+  };
   float peak = 0;
   for (int i = 0; i < frames; ++i) {
     // The sound runs after the finger with about 50 ms, which turns its
@@ -254,16 +276,30 @@ void Session::followed(float* out, int frames) noexcept {
     speed_ += (std::clamp((to - hand_) / 2400.0, -16.0, 16.0) - speed_) / 600.0;
     hand_ += speed_;
     const double quick = std::fabs(speed_);
-    // Standing still is silence, and very fast is a little quieter.
-    const double want = fading ? 0 : std::min(1.0, quick / 0.06) / std::sqrt(std::max(1.0, quick / 2));
+    const bool ahead = speed_ > 0.03;
+    if (ahead) {
+      const double off = hand_ - double(voice_);
+      // Near the speed of the song it plays on by itself, and only a long way off it comes back to the finger.
+      // Otherwise pieces of an eighth of a second, long enough for a syllable; shorter ones when it creeps.
+      const bool own = quick > 0.75 && quick < 1.35;
+      const int piece = own ? 0 : quick < 0.75 ? 2880 : 6240;
+      if (voice_ < 0 || forward_ < 0.001) { voice_ = -1; jump(hand_); }
+      else if (blend_ == 0 && (std::fabs(off) > (own ? 9600.0 : 24000.0) || (!own && since_ >= piece && std::fabs(off) > 480))) jump(hand_);
+    }
+    forward_ += ((ahead && voice_ >= 0 ? 1.0 : 0.0) - forward_) / 240.0;
+    // Standing still is silence. Tape gets a little quieter when it runs very fast.
+    const double want = fading ? 0 : ahead ? std::min(1.0, quick / 0.12) : std::min(1.0, quick / 0.06) / std::sqrt(std::max(1.0, quick / 2));
     heard_ += (want - heard_) / 240.0;
     const int64_t f = int64_t(std::floor(hand_));
-    const float x = float(hand_ - double(f)), g = float(heard_) * master;
+    const float x = float(hand_ - double(f)), g = float(heard_) * master, w = float(forward_), old = float(blend_) / kBlend;
     for (int c = 0; c < 2; ++c) {
       const float a = look(f, c), b = look(f + 1, c);
-      out[2 * i + c] = (a + (b - a) * x) * g;
+      float v = (a + (b - a) * x) * (1 - w);
+      if (voice_ >= 0 && w > 0.0005f) { float song = look(voice_, c) * (1 - old); if (blend_ > 0) song += look(leaving_, c) * old; v += song * w; }
+      out[2 * i + c] = v * g;
       peak = std::max(peak, std::fabs(out[2 * i + c]));
     }
+    if (voice_ >= 0) { ++voice_; ++since_; if (blend_ > 0) { --blend_; ++leaving_; } }
   }
   raisePeak(controls_->masterPeak, peak);
   position_.store(int64_t(hand_), std::memory_order_relaxed);
