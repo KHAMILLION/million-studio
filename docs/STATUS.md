@@ -61,6 +61,7 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | What the needle, bars and lamps on a unit show | Compared with the real change of the sound in the engine tests |
 | Blend, chains of one's own, moving and removing effects | Editing tests, and the computer preview |
 | Automation of volume, left and right, shares, every effect setting and switch | Engine tests: the line is followed to a tenth of a decibel, steps do not click, playing is the same as the export, also in a loop. Changed while playing without a gap |
+| Many quick changes of a line | Engine test: the last one is always heard. Until 0.11.0 it could wait until the next touch |
 | Automation of the autotune knobs | Engine test: the same voice is free before a point and on the note after it. An even line sounds the same to the sample as a still knob |
 | Groups and shared effects | Engine tests: volumes add up exactly, solo is heard all the way, another way while playing does not click. A shared reverb, echo or chorus gives exactly what it would add on the track itself |
 | A compressor or gate that listens to another track | Engine test: the bass goes down with the kick, whichever track comes first |

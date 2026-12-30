@@ -1004,6 +1004,18 @@ TEST(lanesLive, "Lines: playing sounds like the export, also in a loop; a new li
   CHECK(e.setTrackGain(0, 0.5f)); pass(0.3); NEAR(level(), -9, 0.1); CHECK(e.hold(0, "gain")); pass(0.3); NEAR(level(), -6.02, 0.1); CHECK(e.hold(0, "")); pass(0.3); NEAR(level(), -9, 0.1);
   CHECK(e.setEffects(0, {{"million.drive", true, {{"drive", 0.0f}, {"mix", 0.0f}}}}, {{"gain", line("0,-3,0;")}})); pass(0.4); NEAR(level(), -3, 0.1); CHECK(e.setLanes(0, {})); pass(0.3); NEAR(level(), -6.02, 0.1); CHECK(!e.setLanes(3, {})); CHECK(e.status().missedFrames == 0); e.stop();
 }
+TEST(lanesQuick, "Lines: the last of many quick changes is always the one that is heard") {
+  saveWav(tmp("fq.wav"), flat(0.25f, 12), 1); SimDevice::Options fast; fast.speed = 4; fast.reserveSeconds = 60; auto sim = std::make_unique<SimDevice>(fast); SimDevice* d = sim.get(); Engine e(std::move(sim)); CHECK(e.setSong(oneClip(tmp("fq.wav"), 48000 * 12)).ok); e.setLoop(0, 48000 * 10); CHECK(e.play(0).ok);
+  // Long lines take a moment to hand over, which is when the sound may come in between.
+  const auto held = [](int down) { std::vector<LanePoint> p; for (int i = 0; i < 40000; ++i) p.push_back({int64_t(i) * 10, float(-down), false}); return p; };
+  const std::vector<std::vector<LanePoint>> levels = {held(1), held(5), held(9)}; int stuck = 0;
+  for (int round = 0; round < 120; ++round) {
+    for (int k = 0; k <= 12; ++k) e.setLanes(0, {{"gain", levels[size_t((round + k) % 3)]}});
+    const int64_t until = d->played + 12000; waitUntil([&] { return d->played > until; });
+    stuck += std::fabs(db(double(d->captured[size_t(d->played.load()) * 2 - 400]) / 0.25) + double(-levels[size_t((round + 12) % 3)][0].value)) > 0.2;
+  }
+  CHECK(stuck == 0); e.stop();
+}
 TEST(groups, "Groups and shares: a group has its own volume and effects, a shared effect gets its part, and solo is heard all the way") {
   saveWav(tmp("g1.wav"), flat(0.1f, 2), 1); saveWav(tmp("g2.wav"), flat(0.2f, 2), 1); SongSpec song; song.tracks.resize(4);
   // The group stands first, so the order in the list does not matter.

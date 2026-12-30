@@ -473,6 +473,8 @@ void Session::refresh(Track& t) {
 }
 
 bool Session::fill() {
+  // Lines and chains the sound has let go of. While the old line lies here, the next one cannot be taken.
+  for (auto& t : tracks_) { delete t->oldLanes.exchange(nullptr); delete t->gone.exchange(nullptr); }
   if (target_) return fillAround();
   for (auto& t : tracks_) refresh(*t);
   bool worked = false;
