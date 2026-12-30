@@ -25,12 +25,11 @@ def adb(*args, check=True):
 
 
 def find_result(log):
-    for line in log.splitlines():
-        if "MILLION_RESULT" in line and "{" in line:
-            try:
-                return json.loads(line[line.index("{"): line.rindex("}") + 1])
-            except ValueError:
-                pass
+    parts = {}
+    for n, of, text in re.findall(r"MILLION_RESULT (\d+)/(\d+) (.*)\|\s*$", log, re.M):
+        parts[int(n)] = text
+        if len(parts) == int(of):
+            return json.loads("".join(parts[k] for k in sorted(parts)))
     return None
 
 

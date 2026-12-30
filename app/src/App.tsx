@@ -109,7 +109,9 @@ function Notice({ low }: { low: number }) {
 async function automaticTest(): Promise<void> {
   if ((await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) !== PermissionsAndroid.RESULTS.GRANTED) return;
   const r = await runSelfTest({ seconds: 10 });
-  console.log(`MILLION_RESULT ${JSON.stringify(r)}`);
+  // Android cuts a line off after 4 KB, so it comes in pieces.
+  const text = JSON.stringify(r), size = 900, all = Math.ceil(text.length / size);
+  for (let i = 0; i < all; i++) console.log(`MILLION_RESULT ${i + 1}/${all} ${text.slice(i * size, (i + 1) * size)}|`);
 }
 
 const s = StyleSheet.create({
