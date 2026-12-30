@@ -12,7 +12,7 @@ import { FRAMES_PER_PEAK, soundShape } from '../storage';
 // Waveforms. The engine measures each sound once; here it is only drawn, and
 // only the piece that is near the screen, so a long song stays light.
 
-const STEP = 3; // points between two lines
+const STEP = 1.5; // points between two places of the outline
 const TILE = 240;
 
 /** The loudest value of every slice, of every two slices, every four, and so on. Any stretch of sound is found in a moment, and never misses a short loud sound, so the picture stays the same while zooming. */
@@ -34,17 +34,28 @@ function loudest(shape: Shape, from: number, to: number): number {
   return b < 0 ? 0 : top / 255;
 }
 
+/** The level at one place, going smoothly from one slice to the next. For when a slice is wider than a point on the screen. */
+function between(shape: Shape, frame: number): number {
+  const level = shape[0], at = frame / FRAMES_PER_PEAK - 0.5, i = Math.floor(at), x = at - i, v = (k: number) => level[Math.max(0, Math.min(level.length - 1, k))] ?? 0, soft = (1 - Math.cos(Math.PI * x)) / 2;
+  return at < -0.5 || at > level.length - 0.5 ? 0 : (v(i) * (1 - soft) + v(i + 1) * soft) / 255;
+}
+/** The outline of a sound, filled. `level(x)` is 0 to 1, as the square root of how loud it is there. */
+export function outline(level: (x: number) => number, width: number, height: number, step = STEP): string {
+  const mid = height / 2, room = mid - 3, high: number[] = [], xs: number[] = [];
+  // Quiet words are drawn a little higher than they are, so they can be seen. Loud and quiet still keep their order.
+  for (let x = 0; ; x = Math.min(width, x + step)) { xs.push(x); high.push(Math.max(0.5, Math.pow(Math.min(1, level(x)), 1.45) * room)); if (x >= width) break; }
+  const side = (way: number, i: number) => `${xs[i].toFixed(1)} ${(mid + way * high[i]).toFixed(1)}`;
+  let out = `M${side(-1, 0)}`;
+  for (let i = 1; i < xs.length; i++) out += `L${side(-1, i)}`;
+  for (let i = xs.length - 1; i >= 0; i--) out += `L${side(1, i)}`;
+  return `${out}Z`;
+}
 const Tile = memo(function Tile({ shape, source, scale, x, width, height, color, gain }: { shape: Shape; source: number; scale: number; x: number; width: number; height: number; color: string; gain: number }) {
   const d = useMemo(() => {
-    let out = '';
-    const mid = height / 2, loud = Math.sqrt(gain);
-    for (let at = STEP / 2; at < width; at += STEP) {
-      const f = source + (x + at) / scale, v = Math.min(1, loudest(shape, f - STEP / 2 / scale, f + STEP / 2 / scale) * loud), h = Math.max(0.6, Math.pow(v, 0.85) * (mid - 3));
-      out += `M${at} ${(mid - h).toFixed(1)}V${(mid + h).toFixed(1)}`;
-    }
-    return out;
+    const loud = Math.sqrt(gain), half = STEP / 2 / scale, fine = STEP / scale < FRAMES_PER_PEAK * 1.2;
+    return outline((at) => { const f = source + (x + at) / scale; return (fine ? between(shape, f) : loudest(shape, f - half, f + half)) * loud; }, width, height);
   }, [shape, source, scale, x, width, height, gain]);
-  return <Svg width={width} height={height} style={{ position: 'absolute', left: x, top: 0 }} pointerEvents="none"><Path d={d} stroke={color} strokeWidth={1.9} strokeLinecap="round" /></Svg>;
+  return <Svg width={width} height={height} style={{ position: 'absolute', left: x, top: 0 }} pointerEvents="none"><Path d={d} fill={color} /></Svg>;
 });
 
 function useShape(p: Project, assetId: string): Shape | null {

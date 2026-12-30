@@ -137,6 +137,17 @@ export function placeNotes(p: Project, trackId: string, asset: string, from: num
     return { ...t, tune: { ...tune, edits: [...kept, ...notes.map((n) => ({ asset: root, ...toRoot(a, n) }))] } };
   });
 }
+/** Notes that were put by hand go along when clips become one new sound. */
+export function mergeEdits(p: Project, before: Project, m: { trackId: string; start: number; song: Project }, merged: string): Project {
+  const parts = m.song.tracks[0].clips.filter((c): c is AudioClip => c.type === 'audio');
+  return mapTrack(p, m.trackId, (t) => (!t.tune?.edits.length ? t : { ...t, tune: { ...t.tune, edits: [...t.tune.edits, ...parts.flatMap((c) => {
+    const a = before.assets.find((x) => x.id === c.asset);
+    // Sounds with another speed or pitch have their notes elsewhere, so those are not carried over.
+    if (!a || a.origin) return [];
+    const by = c.startFrame - c.sourceStartFrame, end = c.sourceStartFrame + c.lengthFrames;
+    return t.tune!.edits.filter((e) => e.asset === a.id && e.from < end && e.to > c.sourceStartFrame).map((e) => ({ ...e, asset: merged, from: Math.max(e.from, c.sourceStartFrame) + by, to: Math.min(e.to, end) + by }));
+  })] } }));
+}
 export const clearNotes = (p: Project, trackId: string): Project => mapTrack(p, trackId, (t) => (t.tune ? { ...t, tune: { ...t.tune, edits: [] } } : t));
 
 // ---- For the engine ----

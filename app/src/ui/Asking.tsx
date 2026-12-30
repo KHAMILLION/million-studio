@@ -16,7 +16,8 @@ export function Asking() {
   return (
     <Dialog title={q.title} low onClose={() => q.answer(false)}>
       <Txt style={{ color: C.soft, lineHeight: 21 }}>{q.text}</Txt>
-      <View style={u.pair}>{q.no ? <Button label={q.no} onPress={() => q.answer(false)} style={u.grow} /> : null}<Button label={q.yes} kind={q.danger ? 'glass' : 'main'} color={q.danger ? C.bad : undefined} onPress={() => q.answer(true)} style={u.grow} /></View>
+      {q.ways ? <View style={{ gap: 8 }}>{q.ways.map((w, i) => <Button key={w.label} label={w.label} kind={i ? 'glass' : 'main'} color={w.danger ? C.bad : undefined} onPress={() => q.answer(true, i)} />)}</View>
+        : <View style={u.pair}>{q.no ? <Button label={q.no} onPress={() => q.answer(false)} style={u.grow} /> : null}<Button label={q.yes} kind={q.danger ? 'glass' : 'main'} color={q.danger ? C.bad : undefined} onPress={() => q.answer(true)} style={u.grow} /></View>}
     </Dialog>
   );
 }

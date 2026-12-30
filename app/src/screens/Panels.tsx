@@ -35,18 +35,19 @@ function LiveTake({ lane }: { lane: number }) {
   useEffect(() => studio().onTick((c) => {
     const list = studio().livePeaks, mid = (lane - 20) / 2;
     if (!list.length) { setD({ path: '', wide: 0 }); return; }
-    let path = '', last = 1e9;
+    let up = '', down = '', last = 1e9;
     for (let i = list.length - 1; i >= 0; i--) {
       const x = width / 2 - (c.position - list[i].frame) * scale;
-      if (x < 0) break;
-      if (last - x < 3.5) continue;
+      if (last - x < 1.5) continue;
       last = x;
-      const h = Math.max(1, Math.min(1, Math.sqrt(list[i].peak)) * (mid - 14));
-      path += `M${x.toFixed(1)} ${(mid - h).toFixed(1)}V${(mid + h).toFixed(1)}`;
+      const h = Math.max(0.6, Math.pow(Math.min(1, list[i].peak), 0.72) * (mid - 14));
+      up += `${up ? 'L' : 'M'}${x.toFixed(1)} ${(mid - h).toFixed(1)}`; down = `L${x.toFixed(1)} ${(mid + h).toFixed(1)}${down}`;
+      if (x < 0) break;
     }
+    const path = up ? `${up}${down}Z` : '';
     setD({ path, wide: Math.min(width / 2, (c.position - list[0].frame) * scale) });
   }), [scale, width, lane]);
-  return <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 10, width: width / 2, height: lane - 20 }}><View style={[s.live, { width: d.wide }]} /><Svg width={width / 2} height={lane - 20} style={{ position: 'absolute', left: 0, top: 0 }}><Path d={d.path} stroke={C.ink} strokeWidth={2.6} strokeLinecap="round" /></Svg></View>;
+  return <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 10, width: width / 2, height: lane - 20 }}><View style={[s.live, { width: d.wide }]} /><Svg width={width / 2} height={lane - 20} style={{ position: 'absolute', left: 0, top: 0 }}><Path d={d.path} fill={C.ink} stroke={C.ink} strokeWidth={1.2} strokeLinejoin="round" /></Svg></View>;
 }
 function MicLevel() {
   const [n, setN] = useState(0);

@@ -6,7 +6,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { useSyncExternalStore } from 'react';
 import { AppState, PermissionsAndroid } from 'react-native';
 
-import { ask, tell } from './ask';
+import { ask, choose, tell } from './ask';
 import * as E from './edit';
 import * as F from './effects';
 import { engine, LEVELS, suggestedLevel, type DeviceInfo, type Level } from './engine';
@@ -16,7 +16,7 @@ import * as L from './lanes';
 import * as R from './routes';
 import * as P from './sections';
 import * as T from './tune';
-import { createProject, dbToGain, engineEffects, engineRoute, toEngineSong, type Finish, type Project, type Asset, type SongKey, type TakeGroup, type Track, type Tune } from './format';
+import { createProject, dbToGain, engineEffects, engineRoute, toEngineSong, type Finish, type Project, type Asset, type SongKey, type Track, type Tune } from './format';
 import { masterChain, mixSign, setFinish } from './master';
 import { player } from './player';
 import { glideCurve, HARD, landing, magnet, restingLine, type Glide } from './scroll';
@@ -48,7 +48,8 @@ export interface View {
   busy: string;
   message: string;
   good: boolean; // the message is good news, shown in our green
-  copied: { id: string; group: TakeGroup } | null; // the clip that waits to be pasted
+  copied: E.Copied | null; // the clips that wait to be pasted
+  many: string[]; // several clips are chosen at once
   spot: boolean; // an empty place on the chosen track was tapped
   metered: string; // track the level meter shows, '' is the whole song
   action: Action | null; // a button beside the message, most often Undo
@@ -79,13 +80,18 @@ export interface View {
 /** What moves while sound runs. Kept apart, so only the timeline follows it. */
 export interface Clock { position: number; output: number; input: number; mode: Mode; at: number; glide: Glide | null; hand: boolean; mark: number; touched: number } // `mark`: where the button beside Record goes back to
 
+const FAR = 48000 * 3600 * 5; // the song can be moved this far, five hours
+const OLDER = 'The newest, before you worked on an older one';
 const LIVE = 80; // ms between two looks at the engine
 const LONG_ENOUGH = 200; // MB that must be free before recording
+
+/** One step for Undo: the song as it was, and what was done to it then. */
+interface Step { p: Project; what: string }
 
 export class Studio {
   readonly phone: DeviceInfo = engine.deviceInfo();
   view: View = {
-    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', message: '', good: false, copied: null, spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', inner: '', rack: '', unit: '', mixer: false, strip: false, lines: {}, writing: false, fix: null, round: 0, trackId: '', regionId: '', snap: true, zoom: 48,
+    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', message: '', good: false, copied: null, many: [], spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', inner: '', rack: '', unit: '', mixer: false, strip: false, lines: {}, writing: false, fix: null, round: 0, trackId: '', regionId: '', snap: true, zoom: 48,
     click: false, canUndo: false, canRedo: false, lastTake: '', settings: {},
   };
   clock: Clock = { position: 0, output: 0, input: 0, mode: 'stopped', at: 0, glide: null, hand: false, mark: 0, touched: 0 };
@@ -94,17 +100,22 @@ export class Studio {
 
   private watchers = new Set<() => void>();
   private ticks = new Set<(c: Clock) => void>();
-  private past: Project[] = [];
-  private future: Project[] = [];
+  private past: Step[] = [];
+  private future: Step[] = [];
   private timer: ReturnType<typeof setInterval> | null = null;
   private take: { id: string; file: string; trackId: string; from: number; round: number; part: { start: number; end: number } | null } | null = null;
   private open = false;
   private changes: string[] = []; // what was done since the last kept version
   private newest: Project | null = null; // the real song, while an earlier version is open and unchanged
+  private base: Project; // the song as the user saved it last
+  private born = false; // made just now, and never saved
+  private kept = false; // is `base` written down beside the song?
+  private older = false; // `base` was put aside for an earlier version
   private toolBase: Project | null = null;
   private messageTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
+    this.base = this.view.project;
     // Android can close an app that is not on the screen without a word. So
     // the moment it leaves the screen, everything is written down.
     AppState.addEventListener('change', (s) => { if (s === 'background') void this.leaveScreen(); });
@@ -124,6 +135,8 @@ export class Studio {
     if (('tab' in change || 'panel' in change || ('trackId' in change && change.trackId !== this.view.trackId)) && !('inner' in change)) change = { ...change, inner: '' };
     const from = placeOf(this.view);
     if (this.view.strip && !('strip' in change)) { const n = { ...this.view, ...change }; if (n.mixer || (n.tab === 'tracks' && !['voice', 'effects', 'pitch'].includes(n.panel))) change = { ...change, strip: false }; }
+    // Several clips are chosen only for as long as nothing else is.
+    if (this.view.many.length && !('many' in change) && (change.regionId || 'tab' in change || change.panel || change.mixer || change.tool || change.mode === 'recording')) change = { ...change, many: [] };
     if (change.rack !== undefined && change.rack !== 'add') this.fresh = false;
     this.view = { ...this.view, ...('regionId' in change || 'panel' in change || 'mixer' in change ? { spot: false } : {}), ...change };
     if (!this.returning) { const way = step(this.trail, from, placeOf(this.view)); this.trail = way.trail; if (way.fresh) forget(placeName(this.view)); }
@@ -172,18 +185,20 @@ export class Studio {
   changeSettings = async (change: Partial<S.PhoneSettings>): Promise<void> => { const settings = { ...this.view.settings, ...change }; this.set({ settings }); if ('clickVolume' in change) this.applyClick(); await S.saveSettings(settings); };
   level = (): Level => this.view.settings.level ?? suggestedLevel(this.phone);
 
-  private enter(project: Project, at: Partial<View> = {}, position = 0): void {
+  private enter(project: Project, at: Partial<View> = {}, position = 0, before: S.Before | null = null): void {
+    this.base = before?.project ?? project; this.born = !!before?.born; this.kept = !!before; this.older = false;
     this.past = []; this.future = []; this.livePeaks = []; this.changes = []; this.newest = null; this.toolBase = null; this.settle(); this.scrubbing = false; this.saved = project;
     const track = project.tracks.find((t) => t.id === at.trackId) ?? project.tracks.find((t) => t.role === 'voice') ?? project.tracks[0];
     this.trail = []; this.left = false;
-    this.set({ tab: 'tracks', panel: '', mixer: false, regionId: '', lastTake: '', strip: false, lines: {}, writing: false, fix: null, round: 0, canUndo: false, canRedo: false, tool: null, version: '', message: '', action: null, copied: null, spot: false, metered: '', ...at, project, trackId: track?.id ?? '' });
+    this.set({ tab: 'tracks', panel: '', mixer: false, regionId: '', lastTake: '', strip: false, lines: {}, writing: false, fix: null, round: 0, canUndo: false, canRedo: false, tool: null, version: '', message: '', action: null, copied: null, many: [], spot: false, metered: '', ...at, project, trackId: track?.id ?? '' });
     this.trail = [];
     this.applyMeter();
     this.tick({ position, mark: position, output: 0, input: 0, mode: 'stopped' });
   }
   openSong = (id: string) => this.run('Opening', async () => {
     const { project, warnings } = await S.openProject(id);
-    this.enter(project);
+    await S.sweepDiscarded(project);
+    this.enter(project, {}, 0, await S.readBefore(id));
     if (warnings[0]) this.say(warnings[0]);
   });
   /** Opens an earlier version to listen, export or work on. The song itself changes only with the first edit, and is kept then. */
@@ -192,6 +207,8 @@ export class Studio {
     const old = await S.readVersion(id, name), known = new Set(old.assets.map((a) => a.id));
     this.enter({ ...old, id, title: now.title, cover: now.cover, assets: [...old.assets, ...now.assets.filter((a) => !known.has(a.id))] }, { version: name });
     this.newest = now;
+    const before = await S.readBefore(id);
+    this.base = before?.project ?? now; this.kept = !!before;
     this.say(`${about?.title ? `"${about.title}"` : 'Earlier version'}. A change makes it the current one.`);
   });
   /** The first change to an earlier version: from now on it is the song. */
@@ -199,7 +216,7 @@ export class Studio {
     if (!this.newest) return;
     const kept = this.newest;
     this.newest = null;
-    this.keeping = S.keepVersion(kept, 'The newest, before you worked on an older one').catch(() => {});
+    if (this.open) this.older = true; else this.keeping = S.keepVersion(kept, OLDER).catch(() => {});
     if (this.view.version) this.set({ version: '' });
   }
   private keeping: Promise<void> = Promise.resolve();
@@ -207,6 +224,7 @@ export class Studio {
     const project = createProject(title);
     await S.saveProject(project); // it has a name, so it belongs in the list from now on
     this.enter(project);
+    this.born = true;
   };
   /** A name nobody has used yet, to start from. */
   freeName = async (): Promise<string> => {
@@ -220,7 +238,7 @@ export class Studio {
     try {
       if (s.version && (await S.listVersions(s.projectId)).some((v) => v.name === s.version) && await this.openVersion(s.projectId, s.version)) return true;
       const { project, warnings } = await S.openProject(s.projectId), tabs: Tab[] = ['tracks', 'lyrics', 'advanced', 'settings'], panels: Panel[] = ['', 'voice', 'effects', 'pitch', 'takes'];
-      this.enter(project, { tab: tabs.find((t) => t === s.tab) ?? 'tracks', panel: panels.find((p) => p === s.panel && p !== 'takes') ?? '', trackId: s.trackId, zoom: Number.isFinite(s.zoom) ? Math.max(6, Math.min(400, s.zoom)) : 48 }, Math.max(0, s.position || 0));
+      this.enter(project, { tab: tabs.find((t) => t === s.tab) ?? 'tracks', panel: panels.find((p) => p === s.panel && p !== 'takes') ?? '', trackId: s.trackId, zoom: Number.isFinite(s.zoom) ? Math.max(6, Math.min(400, s.zoom)) : 48 }, Math.max(0, s.position || 0), await S.readBefore(s.projectId));
       if (warnings[0]) this.say(warnings[0]);
       return true;
     } catch { return false; }
@@ -240,16 +258,52 @@ export class Studio {
       this.trail = way;
     } catch { /* it is gone: the studio still has all of it, and saves it with the next change */ }
   }
-  /** Leaves the studio. Everything is already saved; this also keeps a version. */
+  /** Is the song another one than the user saved last? Where the loop stands does not count, nor what was taken back again. */
+  unsaved = (): boolean => { const sign = (p: Project) => JSON.stringify({ ...p, modifiedAt: '', assets: 0, settings: { ...p.settings, loop: 0 } }); return !this.newest && this.view.project !== this.base && sign(this.view.project) !== sign(this.base); };
+  /** The way out of the studio. Asks when something is not saved. '' means the user stays, and 'thrown' that there is no song any more. `bring` opens the studio again when a discard is taken back. */
+  leaving = async (bring: () => void): Promise<'' | 'left' | 'thrown'> => {
+    await this.stop();
+    this.settle(); this.closeTool();
+    if (!this.unsaved()) { await this.leave(); return 'left'; }
+    const way = await choose('Save changes?', 'You are leaving the studio.', [{ label: 'Save' }, { label: 'Discard', danger: true }, { label: 'Back to studio' }]);
+    if (way === 0) { await this.leave(); this.say('Changes saved', null, true); return 'left'; }
+    if (way === 1) { const thrown = this.born; await this.discard(bring); return thrown ? 'thrown' : 'left'; }
+    return '';
+  };
+  /** Puts the song back as it was saved last. The message has a way back for a moment. */
+  private async discard(bring: () => void): Promise<void> {
+    const now = this.view.project, base = this.base, born = this.born, place = placeOf(this.view), { trackId, zoom } = this.view, position = this.clock.position, known = new Set(base.assets.map((a) => a.id));
+    if (this.saving) await this.saving;
+    this.open = false;
+    S.clearSession();
+    if (born) { await S.dropBefore(now.id); await S.trashProject(now.id); }
+    else { await S.saveProject(base, true); await S.dropBefore(now.id); await S.noteDiscarded(now.id, now.assets.filter((a) => !known.has(a.id)).map((a) => a.file)); }
+    this.enter(base);
+    this.left = !born;
+    this.say('No changes saved', { label: 'Undo', run: async () => {
+      if (this.open) return;
+      S.restoreProject(now.id); S.forgetDiscarded(now.id);
+      await S.keepBefore({ project: base, born }); await S.saveProject(now);
+      this.enter(now, { ...place, trackId, zoom }, position, { project: base, born });
+      bring();
+    } });
+  }
+  /** Closes the studio and keeps the song as it is, with a version of it. */
   leave = async (): Promise<void> => {
     await this.stop();
     this.settle(); this.closeTool();
-    if (this.changes.length) { await this.save(); await S.keepVersion(this.view.project, summary(this.changes)); this.changes = []; }
+    if (this.unsaved()) {
+      await this.save();
+      if (this.older) await S.keepVersion(this.base, OLDER);
+      await S.keepVersion(this.view.project, summary(this.changes));
+    } else if (!this.newest) await this.save();
+    this.changes = []; this.older = false; this.born = false;
     this.open = false; this.left = true;
+    if (!this.newest) this.base = this.view.project;
+    if (this.kept) { this.kept = false; await S.dropBefore(this.view.project.id); }
     S.clearSession();
     // Sounds made for changes that were taken back are not needed any more.
-    if (!this.newest) { try { const p = await S.tidySounds(this.view.project); if (p !== this.view.project) this.set({ project: p }); } catch { /* they only take space */ } }
-    this.say('Autosaved', null, true);
+    if (!this.newest) { try { const p = await S.tidySounds(this.view.project); if (p !== this.view.project) { this.base = p; this.set({ project: p }); } } catch { /* they only take space */ } }
   };
   /** Keeps the song as it is now, under a name. Named versions are never thrown away. */
   saveVersion = async (name: string, id = this.view.project.id): Promise<void> => {
@@ -266,16 +320,19 @@ export class Studio {
     await S.saveProject({ ...p, assets: [...p.assets, ...now.assets.filter((a) => !known.has(a.id))] });
   });
 
-  // ---- Saving. Every change is saved at once; the newest version wins. ----
+  // ---- Writing. Every change is written down at once, so nothing is lost when
+  // the app dies. Saving is up to the user: until then, the state from before
+  // lies beside the song. ----
   private saving: Promise<void> | null = null;
   private waiting = false;
   private saved: Project | null = null; // what is in the file already
+  private guard = async (): Promise<void> => { if (!this.open || this.kept) return; this.kept = true; await S.keepBefore({ project: this.base, born: this.born }); };
   save = (): Promise<void> => {
     if (this.newest) return Promise.resolve(); // an earlier version that was only looked at
     if (this.saved === this.view.project && !this.saving) return Promise.resolve();
     if (this.saving) { this.waiting = true; return this.saving; }
     this.saving = (async () => {
-      try { await this.keeping; do { this.waiting = false; const now = this.view.project; await S.saveProject(now); this.saved = now; } while (this.waiting); }
+      try { await this.keeping; await this.guard(); do { this.waiting = false; const now = this.view.project; await S.saveProject(now); this.saved = now; } while (this.waiting); }
       catch (e) { this.say(`Your song could not be saved: ${e instanceof Error ? e.message : e}`); }
       finally { this.saving = null; }
     })();
@@ -310,15 +367,16 @@ export class Studio {
     if (!next || next === before) return;
     next = R.settleRoutes(next);
     if (this.view.mode === 'recording' && o.sound !== false) { this.say('Stop recording first.'); return; }
-    if (o.undo !== false) { this.past = [...this.past.slice(-59), before]; this.future = []; }
+    if (o.undo !== false) this.step(before, what);
     if (what && !this.changes.includes(what)) this.changes.push(what);
     this.put(next, o.sound !== false);
   };
+  private step(p: Project, what: string): void { this.past = [...this.past.slice(-59), { p, what }]; this.future = []; }
   private put(project: Project, sound: boolean): void {
-    const { trackId, regionId } = this.view;
+    const { trackId, regionId, many } = this.view, still = many.filter((id) => E.findRegion(project, id));
     this.promote();
     this.set({
-      project, canUndo: this.past.length > 0, canRedo: this.future.length > 0, regionId: regionId && E.findRegion(project, regionId) ? regionId : '',
+      project, canUndo: this.past.length > 0, canRedo: this.future.length > 0, regionId: regionId && E.findRegion(project, regionId) ? regionId : '', many: still.length > 1 ? still : [],
       trackId: project.tracks.some((t) => t.id === trackId) ? trackId : project.tracks[0]?.id ?? '',
     });
     if (this.view.fix && !project.tracks.some((t) => t.id === this.view.fix!.trackId)) this.set({ fix: null });
@@ -327,8 +385,8 @@ export class Studio {
     void this.save();
     if (sound && this.view.mode === 'playing') void this.reload();
   }
-  undo = (): void => { const p = this.view.mode === 'recording' ? undefined : this.past.pop(); if (!p) return; this.future.push(this.view.project); this.changes.push(''); this.hush(); this.put(this.keepSounds(p), true); };
-  redo = (): void => { const p = this.view.mode === 'recording' ? undefined : this.future.pop(); if (!p) return; this.past.push(this.view.project); this.changes.push(''); this.hush(); this.put(this.keepSounds(p), true); };
+  undo = (): void => { const s = this.view.mode === 'recording' ? undefined : this.past.pop(); if (!s) return; this.future.push({ p: this.view.project, what: s.what }); this.put(this.keepSounds(s.p), true); this.say(`Undid ${deed(s.what)}`); };
+  redo = (): void => { const s = this.view.mode === 'recording' ? undefined : this.future.pop(); if (!s) return; this.past.push({ p: this.view.project, what: s.what }); this.put(this.keepSounds(s.p), true); this.say(`Redid ${deed(s.what)}`); };
   /** Undo never forgets a recording: its file stays listed, even when unused. */
   private keepSounds(p: Project): Project {
     const known = new Set(p.assets.map((a) => a.id));
@@ -405,7 +463,7 @@ export class Studio {
     const t = this.view.project.tracks.find((x) => x.id === m.id);
     if (!t) return;
     const next = L.setPoints(this.view.project, m.id, m.g.id, L.writeMoves(m.old, m.list, m.g));
-    this.past = [...this.past.slice(-59), m.base]; this.future = [];
+    this.step(m.base, `Automated ${m.what.toLowerCase()}`);
     this.edit(next, `Automated ${m.what.toLowerCase()}`, { sound: false, undo: false });
     this.hearLines(next, m.id, m.g.id);
     engine.holdKnob(this.index(m.id), '');
@@ -655,13 +713,13 @@ export class Studio {
   private applyMeter(): void { const at = this.view.metered ? this.index(this.view.metered) : -1; if (at !== this.measured) { this.measured = at; engine.setMeter(at); } }
   /** The same clip once more right behind it. The new one is chosen, so another tap goes on from there. */
   duplicateClip = (): void => {
-    const r = this.region(), d = r && E.duplicateRegion(this.view.project, r.id);
-    if (!r || !d) return;
+    const ids = this.chosen(), d = ids.length ? E.duplicateRegions(this.view.project, ids) : null;
+    if (!d) return;
     engine.feel('press');
-    this.edit(d.project, 'Duplicated a clip');
-    this.set({ regionId: d.id });
+    this.edit(d.project, ids.length > 1 ? 'Duplicated clips' : 'Duplicated a clip');
+    this.choose(d.ids);
     // It stays in sight.
-    const start = d.end - (r.end - r.start);
+    const start = Math.min(...d.ids.map((id) => E.findRegion(d.project, id)!.region.start));
     if (this.view.mode === 'stopped' && ((start - this.clock.position) * this.view.zoom) / 48000 > 130) this.seek(start);
   };
   /** Effects belong to a track. So a clip that wants its own gets a track right below, with the same mix. */
@@ -674,14 +732,43 @@ export class Studio {
     this.set({ trackId: c.track, regionId: '', panel: 'effects', mixer: false });
     if (own) this.say('This clip has its own track now', { label: 'Undo', run: () => { this.undo(); this.set({ panel: '' }); } });
   };
-  copyClip = (): void => { const r = this.region(); if (r) { engine.feel('press'); this.set({ copied: { id: r.id, group: r.group } }); } };
-  /** Puts the copied clip at the line, on the chosen track. The line moves behind it, so pasting again repeats it. */
+  /** The clip or the clips that are chosen. */
+  chosen = (): string[] => (this.view.many.length ? this.view.many : this.view.regionId ? [this.view.regionId] : []);
+  choose = (ids: string[]): void => this.set(ids.length > 1 ? { many: ids, regionId: '' } : { many: [], regionId: ids[0] ?? '' });
+  copyClip = (): void => { const copied = E.copyRegions(this.view.project, this.chosen()); if (copied) { engine.feel('press'); this.set({ copied }); } };
+  deleteClips = (): void => { const ids = this.chosen(); if (ids.length) this.edit(E.deleteRegions(this.view.project, ids), ids.length > 1 ? 'Deleted clips' : 'Deleted a clip'); };
+  /** Several clips of a track become one. Their volume and fades go into it; the effects of the track stay on the track. */
+  merge = async (ids = this.chosen()): Promise<void> => {
+    const p = this.view.project, m = E.mergePlan(p, ids);
+    if (!m) { this.say('Choose clips on the same track to merge them'); return; }
+    if (this.view.mode !== 'stopped') await this.stop();
+    if (m.joined) { this.edit(m.joined, 'Merged clips'); this.choose([m.ids[0]]); return; }
+    await this.run('Merging', async () => {
+      if (engine.deviceInfo().freeStorageMb < LONG_ENOUGH) throw new Error(`Less than ${LONG_ENOUGH} MB of storage is free. Please make room first.`);
+      const raw = S.newAudioFile(p), file = S.newAudioFile(p);
+      try {
+        engine.exportBegin();
+        await engine.exportWav(toEngineSong(m.song, S.assetUri(p)).song, raw.uri, 32);
+        await engine.finishWav(raw.uri, file.uri, { rate: 48000, channels: m.mono ? 1 : 2, bits: 24, from: 0, to: m.end - m.start, normalise: false });
+      } finally { S.deleteFile(raw.uri); }
+      const wav = await engine.inspectWav(file.uri), voice = p.tracks.find((t) => t.id === m.trackId)?.role === 'voice';
+      if (this.view.project !== p) { S.deleteFile(file.uri); return; }
+      const r = E.finishMerge(p, m, { id: file.id, file: file.file, kind: voice ? 'recording' : 'import', name: 'Merged', channels: wav.channels, frames: wav.frames, sampleRate: 48000 });
+      this.edit(T.mergeEdits(r.project, p, m, file.id), 'Merged clips');
+      this.choose([r.id]);
+      void S.findNotes(r.project).catch(() => {});
+    });
+  };
+  /** The clip that comes after this one on its track. */
+  nextClip = (id: string): string => { const f = E.findRegion(this.view.project, id); return (f && E.regions(this.view.project, f.track).filter((r) => r.start >= f.region.end - 2).sort((a, b) => a.start - b.start)[0]?.id) ?? ''; };
+  /** Puts the copied clips exactly at the line, on the chosen track. What lies there makes room. The line moves behind them, so pasting again repeats them. */
   paste = (): void => {
-    const c = this.view.copied, r = c && E.pasteRegion(this.view.project, c.group, this.view.trackId, this.clock.position);
+    const c = this.view.copied, r = c && E.pasteRegions(this.view.project, c, this.view.trackId, Math.round(this.clock.position));
     if (!c || !r) return;
     engine.feel('press');
-    this.edit(r.project, 'Pasted a clip');
-    this.set({ regionId: r.id, spot: false, copied: { id: r.id, group: c.group } });
+    this.edit(r.project, r.ids.length > 1 ? 'Pasted clips' : 'Pasted a clip');
+    this.choose(r.ids);
+    this.set({ spot: false, copied: { ...c, ids: r.ids } });
     if (this.view.mode === 'stopped') this.seek(r.end);
   };
 
@@ -953,6 +1040,7 @@ export class Studio {
     if (chosen && !input) this.say(chosen === 'phone' ? 'The phone microphone was not found. Another one is used.' : 'That microphone is not plugged in. Another one is used.');
     await this.load(track.id);
     // From here on the take is safe: if the app dies, this note brings it back.
+    await this.guard();
     await S.beginTake(p, { id: target.id, file: target.file, startFrame: from, trackId: track.id, delayMs: now.headphones === 'none' ? this.view.settings.speakerDelayMs : undefined, ...(round ? { round } : {}), ...(fix ? { part: { start: fix.start, end: fix.end } } : {}) });
     await this.writeSession();
     if (round) engine.setLoop(l.start, l.end);
@@ -1012,7 +1100,7 @@ export class Studio {
     this.take = null;
     this.quiet();
     this.scrubbing = false;
-    if (!take) { this.tick({ position: Math.max(0, at) }); this.noteSession(); if (reason) this.say(reason); return; }
+    if (!take) { this.tick({ position: Math.max(0, at), ...(this.partEnd ? {} : { mark: Math.max(0, at) }) }); this.noteSession(); if (reason) this.say(reason); return; }
     const p = this.view.project;
     if (result.frames <= 0) { S.endTake(p); this.tick({ position: take.from }); this.say(reason || 'Nothing was recorded.'); return; }
     // The measured delay is the most reliable, but it was taken through the
@@ -1067,9 +1155,9 @@ export class Studio {
   /** The finger lifts with a speed in points per ms, and the song flows on. */
   fling = (speed: number): void => {
     this.grabbed = false;
-    const v = this.view, p = v.project, at = this.clock.position, scale = v.zoom / 48000;
+    const v = this.view, at = this.clock.position, scale = v.zoom / 48000;
     if (v.mode === 'recording') return;
-    const glide = landing({ at, speed: -speed / scale, scale, snap: v.snap, end: E.songLength(p) + E.framesPerBar(p) * 4, ...this.lines() });
+    const glide = landing({ at, speed: -speed / scale, scale, snap: v.snap, end: FAR, ...this.lines() });
     if (glide.ms < 8) { this.seek(glide.to); return; }
     const begun = Date.now();
     this.tick({ glide, hand: false });
@@ -1112,7 +1200,7 @@ export class Studio {
   /** However often a slider moves, it is one step for Undo. */
   private keepTool(next: Project): void {
     const what = { gain: 'Changed the gain', transpose: 'Transposed a clip', stretch: 'Changed the speed of a clip', shift: 'Shifted a clip', fade: 'Changed the fades', denoise: 'Took noise away' }[this.view.tool!.kind];
-    if (!this.toolUsed) { this.past = [...this.past.slice(-59), this.toolBase!]; this.future = []; this.toolUsed = true; }
+    if (!this.toolUsed) { this.step(this.toolBase!, what); this.toolUsed = true; }
     const before = this.view.project, base = this.toolBase!;
     this.edit(next, what, { undo: false });
     // What the slider made on the way here is not needed any more.
@@ -1153,7 +1241,7 @@ export class Studio {
   cancelTool = (): void => {
     const base = this.toolBase, used = this.toolUsed;
     this.closeTool();
-    if (used) { this.undo(); this.future = []; this.set({ canRedo: false }); } else if (base && base !== this.view.project) this.set({ project: base });
+    if (used) { this.undo(); this.hush(); this.future = []; this.set({ canRedo: false }); } else if (base && base !== this.view.project) this.set({ project: base });
   };
   private once = (id: string, change: Partial<E.Treatment>, what: string, busy: string, said: string) => this.run(busy, async () => {
     const p = this.view.project, next = await this.make(p, id, { ...E.treatmentOf(p, id), ...change });
@@ -1194,12 +1282,20 @@ export class Studio {
     if (this.view.mode === 'recording') return;
     this.tick({ position, ...(quietly ? {} : { mark: position }) });
     this.noteSession();
+    // Behind the end there is nothing to play, so it rests where the finger left it.
+    if (this.view.mode === 'playing' && !quietly && position >= E.songLength(this.view.project)) { this.scrubbing = false; void this.ready.then(() => this.stop()).then(() => this.tick({ position, mark: position })); return; }
     if (this.view.mode === 'playing') { this.scrubbing = false; void this.ready.then(() => engine.play(position)).catch(() => void this.stop()); }
   };
   toStart = (): void => this.seek(0, true);
   private tapped = 0;
-  /** One tap goes back to where the user last was, at once. Two quick taps go to the beginning. */
-  toMark = (): void => { const now = Date.now(), twice = now - this.tapped < 380; this.tapped = twice ? 0 : now; engine.feel(); this.seek(twice ? 0 : this.clock.mark, true); };
+  /** One tap goes back to where the user last was, at once. Two quick taps go to the beginning, and from there it goes nowhere until the song is moved or played. */
+  toMark = (): void => {
+    const now = Date.now(), twice = now - this.tapped < 380;
+    this.tapped = now;
+    if (this.view.mode === 'stopped' && this.clock.position <= 0) return;
+    engine.feel();
+    this.seek(twice ? 0 : this.clock.mark, true);
+  };
 
   measureDelay = () => this.run('Listening', async () => {
     await this.stop();
@@ -1215,6 +1311,18 @@ export class Studio {
   });
 }
 
+const VERBS: Record<string, string> = {
+  Added: 'add', Automated: 'automate', Cleared: 'clear', Deleted: 'delete', Duplicated: 'duplicate', Gave: 'give', Marked: 'mark', Mastered: 'master', Matched: 'match', Merged: 'merge', Moved: 'move', Normalized: 'normalize', Pasted: 'paste', Picked: 'pick', Removed: 'remove',
+  Renamed: 'rename', Reset: 'reset', Reversed: 'reverse', Sang: 'sing', Shifted: 'shift', Tidied: 'tidy', Took: 'take', Transposed: 'transpose', Trimmed: 'trim', Tuned: 'tune', Wrote: 'write', Put: 'put', Turned: 'turn',
+};
+/** "Pasted a clip" becomes "paste clip", for "Undid paste clip". */
+export function deed(what: string): string {
+  const [first = '', ...rest] = what.replace(' of a clip', '').split(' '), thing = rest.filter((w) => !['a', 'an', 'the'].includes(w)).join(' ');
+  if (!what) return 'change';
+  if (first === 'Recorded') return 'recording';
+  if (first === 'Changed') return `${thing} change`;
+  return [VERBS[first] ?? first.toLowerCase(), thing].filter(Boolean).join(' ');
+}
 /** "Recorded a take, changed the mix": what a version is remembered by. */
 export function summary(changes: string[]): string {
   const list = [...new Set(changes.filter(Boolean))].slice(-3).reverse();

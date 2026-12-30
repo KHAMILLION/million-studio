@@ -61,11 +61,11 @@ test('a group moves, splits, copies and is deleted as one thing, with its takes'
   const twice = E.copyRegion(p, id)!; assert.equal(E.regions(twice.project, vocal(twice.project)).length, 2);
   assert.equal(E.deleteRegion(p, id).tracks[1].clips.length, 0);
 });
-test('edges can be pulled out again, but never past the recording', () => {
+test('the front edge never goes past the recording, the end may go on in silence', () => {
   let p = E.addTake(song(), sound('two', 10), s(20), 100); const id = E.regions(p, vocal(p))[1].id;
   p = E.trimRegion(p, id, s(22), s(25)); const at = source(p, 23);
   p = E.trimRegion(p, id, 0, s(99)); const r = E.regions(p, vocal(p))[1];
-  assert.deepEqual([r.start, r.end], [s(20) - 4800, s(30) - 4800]); assert.equal(source(p, 23), at);
+  assert.deepEqual([r.start, r.end], [s(20) - 4800, s(99)]); assert.equal(source(p, 23), at); parseProject(serialiseProject(p));
 });
 test('moving to another track takes everything along', () => {
   const extra = E.voiceTrack(song()); assert.equal(extra.name, 'Vocal 2');
@@ -102,7 +102,7 @@ test('ten thousand random edits never make a project that cannot be saved, and t
       assert.equal(JSON.stringify(p), before);
       const back = parseProject(serialiseProject(q)).project; assert.deepEqual({ ...back, modifiedAt: '' }, { ...q, modifiedAt: '' });
       const files = new Map(q.assets.map((a) => [a.id, a.frames]));
-      for (const t of q.tracks) for (const c of t.clips) if (c.type === 'audio') assert.ok(c.lengthFrames > 0 && c.sourceStartFrame + c.lengthFrames <= files.get(c.asset)! && c.fadeInFrames + c.fadeOutFrames <= c.lengthFrames, JSON.stringify(c));
+      for (const t of q.tracks) for (const c of t.clips) if (c.type === 'audio') assert.ok(c.lengthFrames > 0 && c.sourceStartFrame < files.get(c.asset)! && c.fadeInFrames + c.fadeOutFrames <= c.lengthFrames, JSON.stringify(c));
       p = q;
     }
   }
@@ -163,10 +163,10 @@ test('hundreds of changes, cuts and trims in a row never lose the place in the r
       if (what < 0.25) { p = E.splitRegion(p, r.id, r.start + rnd() * (r.end - r.start))?.project ?? p; continue; }
       if (what < 0.4) { p = E.trimRegion(p, r.id, r.start + rnd() * 9000 - 4500, r.end + rnd() * 9000 - 4500); continue; }
       const now = E.treatmentOf(p, r.id), speed = Math.max(0.5, Math.min(2, now.speed * by)), k = speed / now.speed, spots = [0.2, 0.5, 0.8].map((q) => r.start + (r.end - r.start) * q), was = spots.map((q) => moment(p, t, q));
-      const others = list.filter((x) => x.id !== r.id).map((x) => [x.start, x.end]);
+      const far = (x: E.Region) => x.id !== r.id && (x.end <= r.start || x.start > r.start + (r.end - r.start) * 3), others = list.filter(far).map((x) => [x.start, x.end]), kept = new Set(list.filter(far).map((x) => x.id));
       const alone = list.every((x) => x.id === r.id || x.start > r.start + (r.end - r.start) * 3 || x.end <= r.start);
       p = treat(p, r.id, { speed, semitones: Math.round(rnd() * 24 - 12), reverse: flip ? !now.reverse : now.reverse, denoise: rnd() < 0.2 ? 0.5 : 0 }).project;
-      assert.deepEqual(E.regions(p, p.tracks.find((x) => x.id === t)!).filter((x) => x.id !== r.id).map((x) => [x.start, x.end]), others);
+      assert.deepEqual(E.regions(p, p.tracks.find((x) => x.id === t)!).filter((x) => kept.has(x.id)).map((x) => [x.start, x.end]), others);
       if (alone) spots.forEach((q, n) => { const m = moment(p, t, r.start + ((flip ? r.start + r.end - q : q) - r.start) / k), w = was[n]; if (m && w) { assert.equal(m.asset, w.asset); assert.ok(Math.abs(m.at - w.at) < 700, `${m.at - w.at}`); } });
     }
   }
@@ -175,9 +175,9 @@ test('a late voice at the start of the song can be moved earlier', () => {
   let p = song(); const id = onlyRegion(p).id, t = vocal(p).id; p = E.nudgeRegion(p, id, -2400);
   assert.equal(onlyRegion(p).start, 0); assert.equal(moment(p, t, 0)!.at, 2400); p = E.nudgeRegion(p, id, 4800); assert.equal(onlyRegion(p).start, 4800); assert.equal(moment(p, t, 4800)!.at, 2400);
 });
-test('a copied clip can be pasted again and again, on any track, and never lands inside another one', () => {
-  let p = song(); const id = vocal(p).id, copied = onlyRegion(p).group, a = E.pasteRegion(p, copied, id, s(3))!;
-  // The line stood inside the clip, so the copy goes right behind it.
+test('a copied clip lands exactly where it is put, and a duplicate right behind the clip', () => {
+  let p = song(); const id = vocal(p).id, copied = onlyRegion(p).group, a = E.pasteRegion(p, copied, id, s(3), true)!;
+  const on = E.pasteRegion(p, copied, id, s(3))!; assert.deepEqual(E.regions(on.project, vocal(on.project)).map((r) => [r.start, r.end]), [[0, s(3)], [s(3), s(13)]]);
   assert.equal(a.end, s(20)); assert.deepEqual(E.regions(a.project, vocal(a.project)).map((r) => [r.start, r.end]), [[0, s(10)], [s(10), s(20)]]);
   const b = E.pasteRegion(a.project, copied, id, a.end)!; assert.deepEqual(E.regions(b.project, vocal(b.project)).map((r) => r.start), [0, s(10), s(20)]);
   p = E.addTrack(b.project, E.voiceTrack(b.project)); const other = p.tracks[p.tracks.length - 1], c = E.pasteRegion(p, copied, other.id, s(33.3))!;
@@ -213,4 +213,43 @@ test('a clip can be doubled, and moved to a track of its own with the same sound
   assert.deepEqual(own.project.tracks.map((t) => [t.name, t.clips.length, t.gainDb, t.color]), [['Loop', 3, -6, '#4DA3FF'], ['Loop part', 1, -6, '#4DA3FF']]);
   assert.equal(own.project.tracks[1].id, own.track); assert.equal(E.clipToTrack(own.project, E.regions(own.project, own.project.tracks[1])[0].id)!.project, own.project);
   parseProject(serialiseProject(own.project));
+});
+
+// ---- Clips never lie on each other ----
+
+const spans = (p: Project, id: string) => E.regions(p, p.tracks.find((x) => x.id === id)!).map((r) => [r.start, r.end]).sort((a, b) => a[0] - b[0]);
+test('a pasted clip cuts what is under it, and the rest goes on behind it', () => {
+  let p = song(); const id = onlyRegion(p).id, t = vocal(p).id, r = E.pasteRegions(p, E.copyRegions(E.trimRegion(p, id, s(6), s(8)), [id])!, t, s(4))!, top = r.ids[0];
+  p = r.project; assert.equal(r.end, s(6)); assert.deepEqual(spans(p, t), [[0, s(4)], [s(4), s(6)], [s(6), s(10)]]);
+  // Behind it, the old clip goes on where the song is, and not where it was cut.
+  assert.equal(moment(p, t, s(7))!.at, s(7));
+  // Moved away, the place stays cut. An edge that is pulled brings the rest back.
+  p = E.moveRegion(p, top, s(12)); assert.deepEqual(spans(p, t), [[0, s(4)], [s(6), s(10)], [s(12), s(14)]]);
+  p = E.trimRegion(p, id, 0, s(6)); assert.deepEqual(spans(p, t), [[0, s(6)], [s(6), s(10)], [s(12), s(14)]]); assert.equal(moment(p, t, s(5))!.at, s(5));
+  // An edge that is pulled over the next clip cuts that one, and a clip that is covered completely is gone.
+  p = E.trimRegion(p, id, 0, s(7)); assert.deepEqual(spans(p, t)[1], [s(7), s(10)]); p = E.trimRegion(p, id, 0, s(13)); assert.deepEqual(spans(p, t), [[0, s(13)], [s(13), s(14)]]);
+  assert.equal(E.soundEnd(p), s(60)); parseProject(serialiseProject(p));
+});
+test('a clip with takes is cut in the same way, and both halves keep all their takes', () => {
+  let p = E.addTake(song(), sound('two', 6), s(2), 0); const id = onlyRegion(p).id, t = vocal(p).id, was = [1, 3, 7, 9].map((q) => moment(p, t, s(q)));
+  const small = E.copyRegions(E.trimRegion(p, id, s(4), s(5)), [id])!; p = E.pasteRegions(p, small, t, s(4))!.project;
+  assert.deepEqual(spans(p, t), [[0, s(4)], [s(4), s(5)], [s(5), s(10)]]); assert.ok(E.regions(p, vocal(p)).every((r) => r.takes === 2)); assert.deepEqual([1, 3, 7, 9].map((q) => moment(p, t, s(q))), was);
+});
+test('a song that ends in silence of its own knows where its last sound is', () => {
+  const p = song(), id = onlyRegion(p).id, long = E.trimRegion(p, id, 0, s(80)); assert.equal(E.songLength(long), s(80)); assert.equal(E.soundEnd(long), s(60)); assert.equal(E.soundEnd(E.deleteRegion(long, E.regions(long, long.tracks[0])[0].id)), s(10));
+  let two = E.addTake(p, sound('two', 6), s(2), 0); two = E.trimRegion(two, onlyRegion(two).id, 0, s(70)); assert.equal(E.songLength(two), s(70)); assert.equal(E.soundEnd(two), s(60));
+});
+test('several clips are moved, copied, deleted and merged together', () => {
+  let p = song(); const id = onlyRegion(p).id, cut = E.splitRegion(p, id, s(4))!; p = cut.project;
+  const ids = E.regions(p, vocal(p)).map((r) => r.id); assert.equal(ids.length, 2);
+  // Two halves of one recording that still follow each other become one again without a new file.
+  const plan = E.mergePlan(p, ids)!; assert.ok(plan.joined); assert.deepEqual(E.regions(plan.joined!, vocal(plan.joined!)).map((r) => [r.start, r.end]), [[0, s(10)]]);
+  const far = E.moveRegion(p, ids[1], s(8)), m = E.mergePlan(far, ids)!; assert.equal(m.joined, undefined); assert.deepEqual([m.start, m.end], [0, s(14)]);
+  assert.equal(m.song.tracks.length, 1); assert.equal(E.songLength(m.song), s(14));
+  const done = E.finishMerge(far, m, { ...sound('m', 14), id: 'merged' }); assert.deepEqual(E.regions(done.project, vocal(done.project)).map((r) => [r.start, r.end]), [[0, s(14)]]); parseProject(serialiseProject(done.project));
+  const moved = E.moveRegions(p, ids, -s(3)); assert.deepEqual(E.regions(moved, vocal(moved)).map((r) => r.start), [0, s(4)], 'they stop at the start together');
+  const down = E.moveRegions(E.addTrack(p, E.voiceTrack(p)), ids, s(1), 5); assert.deepEqual(E.regions(down, down.tracks[2]).map((r) => r.start), [s(1), s(5)]);
+  const twice = E.duplicateRegions(p, ids)!; assert.deepEqual(E.regions(twice.project, vocal(twice.project)).map((r) => r.start), [0, s(4), s(10), s(14)]);
+  assert.equal(E.deleteRegions(p, ids).tracks[1].clips.length, 0); assert.equal(E.mergePlan(p, [ids[0]]), null);
+  const beat = E.regions(p, p.tracks[0])[0]; assert.equal(E.mergePlan(p, [ids[0], beat.id]), null, 'only clips of one track');
 });

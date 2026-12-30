@@ -65,6 +65,34 @@ export function endTake(p: Project): void {
   for (const f of [takeNote(p.id), new File(folder(p.id), 'recording.json.bak')]) if (f.exists) f.delete();
 }
 
+// While a song is worked on, its file always has the newest state, so nothing
+// is lost when the app or the phone dies. The state it had when it was last
+// saved by the user lies beside it, and comes back when they discard.
+export interface Before { project: Project; /** The song was made just now and never saved. */ born?: boolean }
+const beforeFile = (id: string) => new File(folder(id), 'before.json');
+export const isUnsaved = (id: string): boolean => beforeFile(id).exists;
+export const keepBefore = (b: Before): Promise<void> => { ensure(folder(b.project.id)); return engine.writeTextSafely(beforeFile(b.project.id).uri, JSON.stringify({ born: b.born, project: JSON.parse(serialiseProject(b.project, null)) })); };
+export async function readBefore(id: string): Promise<Before | null> {
+  for (const f of [beforeFile(id), new File(folder(id), 'before.json.bak')]) if (f.exists) try { const b = JSON.parse(await f.text()); return { born: b.born, project: parseProject(JSON.stringify(b.project)).project }; } catch { /* try the one before */ }
+  return null;
+}
+export const dropBefore = (id: string): Promise<void> => afterWrites(() => { for (const f of [beforeFile(id), new File(folder(id), 'before.json.bak')]) if (f.exists) f.delete(); });
+
+// Recordings of changes that were discarded stay a while, so that Undo can
+// bring them back. They go when the song is opened the next time.
+const goneNote = (id: string) => new File(folder(id), 'discarded.json');
+export const noteDiscarded = (id: string, files: string[]): Promise<void> => engine.writeTextSafely(goneNote(id).uri, JSON.stringify(files));
+export async function sweepDiscarded(p: Project): Promise<void> {
+  const note = goneNote(p.id);
+  if (!note.exists) return;
+  try {
+    const used = new Set([p, ...(await Promise.all((await listVersions(p.id)).map((v) => readVersion(p.id, v.name)))), (await readBefore(p.id))?.project].flatMap((x) => x?.assets.map((a) => a.file) ?? []));
+    for (const file of JSON.parse(await note.text()) as string[]) if (/^audio\/[\w-]+\.wav$/.test(file) && !used.has(file)) { const id = file.slice(6, -4); for (const f of [new File(folder(p.id), 'audio', `${id}.wav`), new File(folder(p.id), 'cache', `${id}.shape`)]) if (f.exists) f.delete(); }
+  } catch { return; }
+  forgetDiscarded(p.id);
+}
+export const forgetDiscarded = (id: string): void => { for (const f of [goneNote(id), new File(folder(id), 'discarded.json.bak')]) if (f.exists) f.delete(); };
+
 /** Opens a project and rescues a take that was cut short by a crash. */
 export async function openProject(id: string): Promise<{ project: Project; warnings: string[] }> {
   const r = await readProject(id), note = takeNote(id);
@@ -279,7 +307,7 @@ export const cloudPhone = (open: (id: string) => boolean, allowed: Phone['allowe
     for (const d of ensure(root()).list()) {
       if (!(d instanceof Directory)) continue;
       const id = nameOf(d);
-      try { const text = await read(id), { project } = parseProject(text), { 'project.json': _p, 'deleted.json': _d, ...files } = await engine.filesIn(d.uri); out.push({ id, title: project.title, sign: signOf(text), deleted: deletedNote(id).exists, files }); } catch { /* a damaged song does not go up over a good one */ }
+      try { const text = await read(id), { project } = parseProject(text), { 'project.json': _p, 'deleted.json': _d, 'before.json': _b, 'discarded.json': _g, ...files } = await engine.filesIn(d.uri); out.push({ id, title: project.title, sign: signOf(text), deleted: deletedNote(id).exists, files }); } catch { /* a damaged song does not go up over a good one */ }
     }
     return out;
   },
@@ -356,6 +384,7 @@ export interface PhoneSettings {
   chains?: Preset[]; // effect chains of one's own
   loved?: string[]; // starred units and presets
   recent?: string[]; // units, the last one first
+  clock?: string; // how the studio's clock counts
   cloud?: { account: string; mobile?: boolean; at?: string; base: Record<string, string>; gone: string[] }; // the user's own Google Drive, once signed in
 }
 const settingsFile = () => new File(Paths.document, 'settings.json');

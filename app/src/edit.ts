@@ -79,7 +79,7 @@ export function addRounds(p: Project, asset: Asset, part: { start: number; lengt
 function placeTake(q: Project, track: Track, take: Take, startFrame: number, end: number): Project {
   const asset = q.assets.find((a) => a.id === take.asset)!, skip = startFrame - take.atFrame;
   const old = regions(q, track).filter((r) => Math.min(end, r.end) - Math.max(startFrame, r.start) >= Math.min(SAME_PART, r.end - r.start));
-  if (!old.length) return mapTrack(q, track.id, (t) => write(q, t, { ...single(newId('c'), asset, startFrame, skip, end - startFrame), takes: [take], parts: [{ startFrame, take: take.id }] }));
+  if (!old.length) { const fresh = { ...single(newId('c'), asset, startFrame, skip, end - startFrame), takes: [take], parts: [{ startFrame, take: take.id }] }; return cutUnder(mapTrack(q, track.id, (t) => write(q, t, fresh)), [fresh.id]); }
   // Join everything the new take covers into one group, then let it take over.
   const from = Math.min(startFrame, old[0].start), to = Math.max(end, ...old.map((r) => r.end));
   const takes: Take[] = [], parts: Part[] = [];
@@ -152,8 +152,9 @@ function write(p: Project, t: Track, group: TakeGroup): Track {
   const g = tidy(group), end = g.startFrame + g.lengthFrames, frames = new Map(p.assets.map((a) => [a.id, a.frames]));
   if (g.lengthFrames <= 0 || !g.takes.length) return t;
   if (g.takes.length === 1 && g.parts.length === 1 && g.parts[0].take) {
-    const k = g.takes[0], start = Math.max(g.startFrame, k.atFrame), stop = Math.min(end, k.atFrame + frames.get(k.asset)!);
-    if (stop <= start) return t;
+    // A clip may go on in silence behind its sound, but there has to be some sound in it.
+    const k = g.takes[0], start = Math.max(g.startFrame, k.atFrame), stop = end;
+    if (Math.min(stop, k.atFrame + frames.get(k.asset)!) <= start) return t;
     return { ...t, clips: [...t.clips, { id: g.id, type: 'audio', asset: k.asset, startFrame: start, sourceStartFrame: start - k.atFrame, lengthFrames: stop - start, gainDb: g.gainDb, fadeInFrames: g.fadeInFrames, fadeOutFrames: g.fadeOutFrames }] };
   }
   const clips: AudioClip[] = [];
@@ -162,7 +163,7 @@ function write(p: Project, t: Track, group: TakeGroup): Track {
     if (!k) return;
     const last = i === g.parts.length - 1, first = i === 0, has = [k.atFrame, k.atFrame + frames.get(k.asset)!];
     const from = first ? q.startFrame : q.startFrame - CROSSFADE, to = last ? end : g.parts[i + 1].startFrame + CROSSFADE;
-    const start = Math.max(from, has[0], g.startFrame), stop = Math.min(to, has[1], end);
+    const start = Math.max(from, has[0], g.startFrame), stop = last && start < has[1] ? end : Math.min(to, has[1], end);
     if (stop <= start) return;
     const half = Math.floor((stop - start) / 2);
     clips.push({
@@ -181,22 +182,55 @@ function edit(p: Project, id: string, f: (g: TakeGroup) => TakeGroup[]): Project
   return mapTrack(p, found.track.id, (t) => f(found.region.group).reduce((x, g) => write(p, x, g), erase(t, id)));
 }
 
-export const moveRegion = (p: Project, id: string, startFrame: number): Project => edit(p, id, (g) => [slide(g, Math.max(0, Math.round(startFrame)) - g.startFrame)]);
+const EDGE = 240; // 5 ms, so a cut never clicks
+/** What of a clip lies between two places, with a soft edge where it was cut. Nothing when that is too short to be heard. */
+function piece(g: TakeGroup, from: number, to: number, id = g.id): TakeGroup[] {
+  const end = g.startFrame + g.lengthFrames, start = Math.max(g.startFrame, Math.round(from)), stop = Math.min(end, Math.round(to)), long = stop - start;
+  if (long < EDGE * 4) return [];
+  if (start === g.startFrame && stop === end) return [g];
+  const fadeOutFrames = stop < end ? EDGE : Math.min(g.fadeOutFrames, long - EDGE), fadeInFrames = start > g.startFrame ? EDGE : Math.min(g.fadeInFrames, long - fadeOutFrames), now = g.parts.filter((q) => q.startFrame <= start).length - 1;
+  return [{ ...g, id, startFrame: start, lengthFrames: long, fadeInFrames, fadeOutFrames, parts: g.parts.flatMap((q, i) => (i < now || q.startFrame >= stop ? [] : [{ ...q, startFrame: i === now ? start : q.startFrame }])) }];
+}
+/**
+ * Clips never lie on each other. Where these ones were put, whatever is under
+ * them is cut: its front goes on before them and its rest behind them. The
+ * sound itself stays whole, so an edge can be pulled out again later.
+ */
+export function cutUnder(p: Project, ids: string[]): Project {
+  let q = p;
+  for (const id of ids) {
+    const f = findRegion(q, id);
+    if (!f) continue;
+    const { start, end } = f.region;
+    for (const r of regions(q, f.track)) if (!ids.includes(r.id) && r.start < end - 2 && r.end > start + 2) q = edit(q, r.id, (g) => { const left = piece(g, g.startFrame, start), right = piece(g, end, r.end, left.length ? newId('c') : g.id); return [...left, ...right]; });
+  }
+  return q;
+}
+const shiftRegion = (p: Project, id: string, startFrame: number): Project => edit(p, id, (g) => [slide(g, Math.max(0, Math.round(startFrame)) - g.startFrame)]);
+export const moveRegion = (p: Project, id: string, startFrame: number): Project => cutUnder(shiftRegion(p, id, startFrame), [id]);
 /** Moves a region to another track as well as in time. */
-export function moveRegionTo(p: Project, id: string, trackId: string, startFrame: number): Project {
+export const moveRegionTo = (p: Project, id: string, trackId: string, startFrame: number): Project => cutUnder(shiftRegionTo(p, id, trackId, startFrame), [id]);
+function shiftRegionTo(p: Project, id: string, trackId: string, startFrame: number): Project {
   const found = findRegion(p, id);
-  if (!found || found.track.id === trackId || !p.tracks.some((t) => t.id === trackId && t.type === 'audio')) return moveRegion(p, id, startFrame);
+  if (!found || found.track.id === trackId || !p.tracks.some((t) => t.id === trackId && t.type === 'audio')) return shiftRegion(p, id, startFrame);
   const g = slide(found.region.group, Math.max(0, Math.round(startFrame)) - found.region.start);
   return mapTrack(mapTrack(p, found.track.id, (t) => erase(t, id)), trackId, (t) => write(p, t, g));
 }
-/** Drags the edges in or out, but never past the recorded sound. */
+/** Several clips together. They keep their distance to each other, in time and in tracks. */
+export function moveRegions(p: Project, ids: string[], by: number, rows = 0): Project {
+  const list = p.tracks.filter((t) => t.type === 'audio'), found = ids.map((id) => findRegion(p, id)).filter((f) => !!f), at = found.map((f) => list.indexOf(f.track));
+  if (!found.length) return p;
+  const left = Math.max(by, -Math.min(...found.map((f) => f.region.start))), down = Math.max(-Math.min(...at), Math.min(list.length - 1 - Math.max(...at), rows));
+  return cutUnder(found.reduce((q, f, i) => shiftRegionTo(q, f.region.id, list[at[i] + down].id, f.region.start + left), p), ids);
+}
+/** Drags the edges in or out: at the front never past the recorded sound, at the end as far as one likes. What lies behind the sound is silence. */
 export function trimRegion(p: Project, id: string, start: number, end: number): Project {
   const frames = new Map(p.assets.map((a) => [a.id, a.frames]));
-  return edit(p, id, (g) => {
-    const low = Math.max(0, Math.min(...g.takes.map((k) => k.atFrame))), high = Math.max(...g.takes.map((k) => k.atFrame + frames.get(k.asset)!));
-    const from = Math.round(Math.max(low, Math.min(start, end - 480))), to = Math.round(Math.min(high, Math.max(end, from + 480)));
+  return cutUnder(edit(p, id, (g) => {
+    const low = Math.max(0, Math.min(...g.takes.map((k) => k.atFrame))), last = Math.max(...g.takes.map((k) => k.atFrame + frames.get(k.asset)!));
+    const from = Math.round(Math.max(low, Math.min(start, end - 480, last - 480))), to = Math.round(Math.max(end, from + 480));
     return [{ ...g, startFrame: from, lengthFrames: to - from, parts: g.parts.map((q, i) => (i === 0 ? { ...q, startFrame: Math.min(q.startFrame, from) } : q)) }];
-  });
+  }), [id]);
 }
 export function splitRegion(p: Project, id: string, at: number): { project: Project; right: string } | null {
   const r = findRegion(p, id)?.region, cut = Math.round(at);
@@ -214,17 +248,71 @@ export function splitRegion(p: Project, id: string, at: number): { project: Proj
   return { project, right };
 }
 export const deleteRegion = (p: Project, id: string): Project => edit(p, id, () => []);
-/** Puts a copied clip on a track. Where another clip already lies, it goes right behind that one. */
-export function pasteRegion(p: Project, copied: TakeGroup, trackId: string, at: number): { project: Project; id: string; end: number } | null {
+/** Puts a copied clip on a track, exactly there and on top of what lies there. `behind`: right behind whatever is in the way. */
+export function pasteRegion(p: Project, copied: TakeGroup, trackId: string, at: number, behind = false): { project: Project; id: string; end: number } | null {
   const track = p.tracks.find((t) => t.id === trackId && t.type === 'audio');
   if (!track || !copied.takes.every((k) => p.assets.some((a) => a.id === k.asset))) return null;
   let start = Math.max(0, Math.round(at));
-  for (const r of regions(p, track)) if (start >= r.start && start < r.end - 480) start = r.end;
+  if (behind) for (const r of regions(p, track)) if (start >= r.start && start < r.end - 480) start = r.end;
   const g = { ...freshIds(copied), startFrame: copied.startFrame }, placed = slide(g, start - g.startFrame);
-  return { project: mapTrack(p, trackId, (t) => write(p, t, placed)), id: placed.id, end: start + placed.lengthFrames };
+  return { project: cutUnder(mapTrack(p, trackId, (t) => write(p, t, placed)), [placed.id]), id: placed.id, end: start + placed.lengthFrames };
+}
+/** One or more clips that wait to be pasted: how far each is from the first one, in time and in tracks. */
+export interface Copied { ids: string[]; long: number; items: { row: number; at: number; group: TakeGroup }[] }
+export function copyRegions(p: Project, ids: string[]): Copied | null {
+  const found = ids.map((id) => findRegion(p, id)).filter((f) => !!f), list = p.tracks;
+  if (!found.length) return null;
+  const start = Math.min(...found.map((f) => f.region.start)), row = Math.min(...found.map((f) => list.indexOf(f.track)));
+  return { ids, long: Math.max(...found.map((f) => f.region.end)) - start, items: found.map((f) => ({ row: list.indexOf(f.track) - row, at: f.region.start - start, group: f.region.group })) };
+}
+/** Puts them where the line is, from the chosen track downwards. What would fall under the last track stays on it. */
+export function pasteRegions(p: Project, c: Copied, trackId: string, at: number): { project: Project; ids: string[]; end: number } | null {
+  const list = p.tracks.filter((t) => t.type === 'audio'), row = list.findIndex((t) => t.id === trackId), ids: string[] = [];
+  if (row < 0) return null;
+  let q = p;
+  for (const x of c.items) { const r = pasteRegion(q, x.group, list[Math.min(list.length - 1, row + x.row)].id, at + x.at); if (r) { q = r.project; ids.push(r.id); } }
+  return ids.length ? { project: q, ids, end: Math.round(at) + c.long } : null;
+}
+/** The same clips once more, right behind the last of them. */
+export function duplicateRegions(p: Project, ids: string[]): { project: Project; ids: string[]; end: number } | null {
+  const c = copyRegions(p, ids), found = ids.map((id) => findRegion(p, id)).filter((f) => !!f), first = [...found].sort((a, b) => p.tracks.indexOf(a.track) - p.tracks.indexOf(b.track))[0];
+  if (!c || !first) return null;
+  const row = p.tracks.indexOf(first.track);
+  let at = Math.min(...found.map((f) => f.region.start)) + c.long;
+  // Where something lies already, they go behind it.
+  for (let more = true; more;) {
+    more = false;
+    for (const x of c.items) for (const r of regions(p, p.tracks[row + x.row])) if (r.start < at + x.at + x.group.lengthFrames - 2 && r.end > at + x.at + 2) { at = r.end - x.at; more = true; }
+  }
+  return pasteRegions(p, c, first.track.id, at);
+}
+export const deleteRegions = (p: Project, ids: string[]): Project => ids.reduce(deleteRegion, p);
+
+/**
+ * Clips of one track that become one. `song` holds only them, dry and from the
+ * beginning, ready to be written into one file. Pieces of one recording that
+ * still follow each other need no new file: then `joined` is the finished song.
+ */
+export interface Merge { trackId: string; start: number; end: number; ids: string[]; song: Project; mono: boolean; joined?: Project }
+export function mergePlan(p: Project, ids: string[]): Merge | null {
+  const found = ids.map((id) => findRegion(p, id)).filter((f) => !!f), track = found[0]?.track;
+  if (found.length < 2 || !track || found.some((f) => f.track !== track)) return null;
+  const list = found.map((f) => f.region).sort((a, b) => a.start - b.start), start = list[0].start, end = Math.max(...list.map((r) => r.end)), keep = new Set(list.map((r) => r.id));
+  const only: Track = { ...track, gainDb: 0, pan: 0, mute: false, solo: false, effects: [], automation: [], clips: track.clips.filter((c) => c.type === 'audio' && keep.has(c.group ?? c.id)), takeGroups: track.takeGroups.filter((g) => keep.has(g.id)) };
+  delete only.tune; delete only.out; delete only.sends;
+  const song = { ...p, master: { gainDb: 0, effects: [], automation: [] }, tracks: [list.reduce((q, r) => mapTrack(q, only.id, (t) => write(q, erase(t, r.id), slide(r.group, -start))), { ...p, tracks: [only] } as Project).tracks[0]] };
+  const used = new Set(list.flatMap((r) => r.clips.map((c) => c.asset))), first = list[0].group, one = first.takes[0];
+  const follows = list.every((r, i) => r.takes === 1 && r.group.takes[0].asset === one.asset && r.group.takes[0].atFrame === one.atFrame && r.group.gainDb === first.gainDb && (i === 0 ? !r.group.fadeOutFrames : !r.group.fadeInFrames && (i === list.length - 1 || !r.group.fadeOutFrames) && Math.abs(r.start - list[i - 1].end) < 2));
+  const joined = follows ? edit(deleteRegions(p, list.slice(1).map((r) => r.id)), first.id, (g) => [{ ...g, lengthFrames: end - start, fadeOutFrames: list[list.length - 1].group.fadeOutFrames }]) : undefined;
+  return { trackId: track.id, start, end, ids: list.map((r) => r.id), song, mono: p.assets.filter((a) => used.has(a.id)).every((a) => a.channels === 1), ...(joined ? { joined } : {}) };
+}
+/** Puts the one file in place of the clips it was made from. */
+export function finishMerge(p: Project, m: Merge, asset: Asset): { project: Project; id: string } {
+  const q = { ...deleteRegions(p, m.ids), assets: [...p.assets, asset] }, group = single(newId('c'), asset, m.start, 0, Math.min(asset.frames, m.end - m.start));
+  return { project: cutUnder(mapTrack(q, m.trackId, (t) => write(q, t, group)), [group.id]), id: group.id };
 }
 /** The same clip once more, right behind it. When something already lies there, right behind that. */
-export const duplicateRegion = (p: Project, id: string): { project: Project; id: string; end: number } | null => { const f = findRegion(p, id); return f && pasteRegion(p, f.region.group, f.track.id, f.region.end); };
+export const duplicateRegion = (p: Project, id: string): { project: Project; id: string; end: number } | null => { const f = findRegion(p, id); return f && pasteRegion(p, f.region.group, f.track.id, f.region.end, true); };
 /** Puts a clip on a track of its own, right below, with the same sound. A track that has nothing else on it stays as it is. */
 export function clipToTrack(p: Project, id: string): { project: Project; track: string } | null {
   const f = findRegion(p, id);
@@ -295,7 +383,7 @@ export function treatRegion(p: Project, id: string, want: Treatment, fileFor: (i
   const g = r.group, long = Math.max(480, Math.round((E - S) / faster)), fades = [g.fadeInFrames, g.fadeOutFrames].map((f) => Math.round(f / faster));
   if (flip) fades.reverse();
   const parts = flip ? g.parts.map((q, i) => ({ startFrame: Math.round(move(g.parts[i + 1]?.startFrame ?? E)), take: q.take })).reverse() : g.parts.map((q) => ({ ...q, startFrame: Math.round(move(q.startFrame)) }));
-  return { project: edit({ ...p, assets }, id, (x) => [{ ...x, lengthFrames: long, fadeInFrames: fades[0], fadeOutFrames: fades[1], takes, parts }]), renders };
+  return { project: cutUnder(edit({ ...p, assets }, id, (x) => [{ ...x, lengthFrames: long, fadeInFrames: fades[0], fadeOutFrames: fades[1], takes, parts }]), [id]), renders };
 }
 /** Made sounds that no clip uses. They can be made again at any time. */
 export function unusedSounds(p: Project, others: Project[] = []): Asset[] {
@@ -370,6 +458,11 @@ export const vocalIndex = (p: Project) => p.tracks.findIndex((t) => t.role === '
 
 export function songLength(p: Project): number {
   return Math.max(0, ...p.tracks.flatMap((t) => t.clips.map((c) => (c.type === 'audio' ? c.startFrame + c.lengthFrames : 0))));
+}
+/** Where the last sound ends. What clips go on for behind it is silence that was put there on purpose. */
+export function soundEnd(p: Project): number {
+  const frames = new Map(p.assets.map((a) => [a.id, a.frames]));
+  return Math.max(0, ...p.tracks.flatMap((t) => t.clips.map((c) => (c.type === 'audio' ? Math.min(c.startFrame + c.lengthFrames, c.startFrame - c.sourceStartFrame + (frames.get(c.asset) ?? 0)) : 0))));
 }
 
 /** The song with only some of its tracks heard, for stems and acapellas. */

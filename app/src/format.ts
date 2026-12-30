@@ -12,7 +12,7 @@ import { masterChain } from './master.ts';
 import { editsText, sungUri, tuneText } from './tune.ts';
 
 export const FORMAT = 'million-studio-project';
-export const FORMAT_VERSION = '0.11.0';
+export const FORMAT_VERSION = '0.12.0';
 export const SAMPLE_RATE = 48000;
 export const TICKS_PER_BEAT = 960;
 
@@ -268,6 +268,8 @@ const MIGRATIONS: { from: string; to: string; run: (p: Json) => void }[] = [
   { from: '0.9.0', to: '0.10.0', run() {} },
   // 0.11 adds groups, shared effects, listening to another track, and the parts of a song. All of them may be left out.
   { from: '0.10.0', to: '0.11.0', run() {} },
+  // 0.12 lets a clip go on in silence behind its sound.
+  { from: '0.11.0', to: '0.12.0', run() {} },
 ];
 
 export function tickToFrame(tick: number, tempo: { tick: number; bpm: number }[], ticksPerBeat = TICKS_PER_BEAT, rate = SAMPLE_RATE): number {

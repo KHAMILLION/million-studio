@@ -81,7 +81,7 @@ class Cloud {
     const timer = setInterval(() => { if (this.view.state === 'working') this.set({ share: Math.min(1, (part.done + engine.cloudShare()) / Math.max(1, part.all)) }); }, 400);
     try {
       this.set({ state: 'working', text: '', share: 0 });
-      const r = await sync(d, S.cloudPhone((id) => id === inStudio(), () => { if (st.view.mode === 'recording') throw new Error('Stopped'); return this.allowed(); }), memory, (m) => this.keep(m), (p) => { if (p) { part = p; this.set({ text: `${p.way === 'up' ? 'Saving' : 'Bringing back'} ${p.title}` }); } });
+      const r = await sync(d, S.cloudPhone((id) => id === inStudio() || S.isUnsaved(id), () => { if (st.view.mode === 'recording') throw new Error('Stopped'); return this.allowed(); }), memory, (m) => this.keep(m), (p) => { if (p) { part = p; this.set({ text: `${p.way === 'up' ? 'Saving' : 'Bringing back'} ${p.title}` }); } });
       await this.presets(d);
       const at = new Date().toISOString();
       await this.keep({ at });

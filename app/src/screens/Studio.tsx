@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { cloud } from '../drive';
 import { engine } from '../engine';
+import { fxOn } from '../effects';
 import { newId, type LyricSection } from '../format';
 import { nameSections, SECTIONS, syllables } from '../guide';
 import { useNav } from '../nav';
@@ -38,9 +39,11 @@ export function StudioScreen() {
   const leave = async () => {
     if (leaving.current) return;
     leaving.current = true;
-    await st.leave();
+    const id = st.view.project.id, gone = await st.leaving(() => nav.go({ name: 'studio' }));
+    leaving.current = false;
+    if (!gone) return;
     cloud().soon();
-    nav.out(st.view.project.id);
+    nav.out(id);
   };
   useEffect(() => { st.arrive(); }, [st]);
   // The studio has the whole screen. Android's own bars come back with a swipe from the edge, and when the studio closes.
@@ -52,12 +55,14 @@ export function StudioScreen() {
       const to = st.behind();
       if (now.mode === 'recording') void st.stop(); else if (now.tool) st.closeTool(); else if (now.strip) st.set({ strip: false });
       else if (to && now.mixer && !now.panel && placeName(to) === placeName(ROOT)) closeMixer(wide.current);
-      else if (to) st.back(); else if (now.regionId) st.set({ regionId: '' }); else void goBack.current();
+      else if (to) st.back(); else if (now.regionId || now.many.length) st.set({ regionId: '', many: [] }); else void goBack.current();
       return true;
     });
     return () => sub.remove();
   }, [st]);
-  const recording = v.mode === 'recording', names = PANELS.map((x) => x[0] as string), panel = names.includes(v.panel) ? v.panel : '', isTuned = v.project.tracks.some((t) => t.id === v.trackId && tuned(t));
+  const recording = v.mode === 'recording', names = PANELS.map((x) => x[0] as string), panel = names.includes(v.panel) ? v.panel : '', track = v.project.tracks.find((t) => t.id === v.trackId);
+  // A dot says that there is something behind the sign already: a recording, effects that are on, a tuned voice.
+  const active: Record<string, boolean> = { voice: track?.role === 'voice' && track.clips.length > 0, effects: !!track && fxOn(track), pitch: !!track && tuned(track) };
   // The effects of a track, one by one, have the whole screen. The controls stay where the thumb is.
   if (v.tab === 'tracks' && v.panel === 'effects' && v.rack) return <View style={[u.grow, { paddingTop: edge.top ? 0 : 6, paddingBottom: edge.bottom || keys ? 0 : 6 }]}><View style={[u.grow, { overflow: 'hidden' }]}><Rack /></View>{!keys && v.writing && <Writing />}{!keys && v.strip && <TrackStrip standing={false} />}{!keys && <Transport />}</View>;
   const standing = stands(v), beside = standing && v.panel !== 'voice';
@@ -75,14 +80,14 @@ export function StudioScreen() {
           : <><Tracks />{v.mixer && <SlideMixer><Mixer /></SlideMixer>}</>}
         {standing && <TrackStrip standing />}
       </View>
-      {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && <View style={s.voice}><Pills style={s.pills} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: s.pill, face: (on) => <>{icon && <Icon name={icon} size={17} color={on ? C.black : C.white} />}<Txt style={[s.pillText, on && { color: C.black }]}>{label}</Txt>{id === 'pitch' && isTuned && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: on ? C.black : C.brand }} />}</> }))} /></View>}
+      {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && <View style={s.voice}><Pills style={s.pills} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: s.pill, face: (on) => <><Icon name={icon} size={21} color={on ? C.black : C.white} />{active[id] && <View style={[s.pillDot, on && { backgroundColor: C.black }]} />}</> }))} /></View>}
       {!keys && v.strip && !standing && <TrackStrip standing={false} />}
       {!keys && <Transport />}</>}
     </View>
   );
 }
-const TABS: [Tab, string, IconName][] = [['tracks', 'Tracks', 'tracks'], ['lyrics', 'Lyrics', 'pen'], ['advanced', 'Advanced', 'rack'], ['settings', 'Settings', 'gear']];
-const PANELS: [Panel, string, IconName | null][] = [['voice', 'Voice', 'mic'], ['effects', 'Effects', null], ['pitch', 'Pitch', null]];
+const TABS: [Tab, string, IconName][] = [['tracks', 'Tracks', 'arrange'], ['lyrics', 'Lyrics', 'book'], ['advanced', 'Advanced', 'rack'], ['settings', 'Settings', 'gear']];
+const PANELS: [Panel, string, IconName][] = [['voice', 'Voice', 'mic'], ['effects', 'Effects', 'knob'], ['pitch', 'Pitch', 'tuned']];
 
 /** While knobs write their lines, this says so and stops it. */
 const Writing = () => <Tap label="Stop recording moves" onPress={() => studio().toggleWriting()} style={s.writing}><View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: C.bad }} /><Txt style={{ fontSize: 13, fontWeight: '600', flex: 1 }}>Recording my moves</Txt><Icon name="x" size={14} color={C.soft} /></Tap>;
@@ -162,7 +167,7 @@ function LyricBox({ item, write, typing: open, onPlace, onLine, onFocus, onLabel
 const s = StyleSheet.create({
   head: { height: 56, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, tabs: { flexDirection: 'row', padding: 2, borderRadius: 21, backgroundColor: C.glass }, tab: { width: 52, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   writing: { height: 34, marginHorizontal: 12, marginBottom: 4, borderRadius: 17, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 9, backgroundColor: '#2A1212' }, fix: { height: 48, paddingLeft: 4, paddingRight: 12, flexDirection: 'row', alignItems: 'center' },
-  voice: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 6, flexDirection: 'row' }, pills: { flexDirection: 'row', padding: 2, borderRadius: 22, backgroundColor: C.glass }, pill: { height: 38, borderRadius: 19, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 6 }, pillText: { fontSize: 14, fontWeight: '600' },
+  voice: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 6, flexDirection: 'row' }, pills: { flexDirection: 'row', padding: 2, borderRadius: 22, backgroundColor: C.glass }, pill: { width: 58, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' }, pillDot: { position: 'absolute', right: 10, top: 7, width: 7, height: 7, borderRadius: 4, backgroundColor: C.brand },
   transport: { height: 56, paddingHorizontal: 8, paddingBottom: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, rec: { width: 46, height: 46, borderRadius: 23, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' },
   adding: { height: 52, borderTopWidth: 1, borderColor: C.line }, sections: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14 }, section: { height: 34, borderRadius: 17, paddingLeft: 10, paddingRight: 13, flexDirection: 'row', alignItems: 'center', gap: 5 },
   lyricTop: { flexDirection: 'row', alignItems: 'center', gap: 8, marginRight: -12 }, kindTag: { borderRadius: 13, height: 26, paddingLeft: 11, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 4 },
