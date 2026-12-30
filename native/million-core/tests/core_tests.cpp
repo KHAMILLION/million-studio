@@ -756,6 +756,29 @@ TEST(tuneStyles, "Tuning: every style sounds clearly different from plain tuning
   }
   CHECK(count == 7);
 }
+TEST(silentEnd, "Arrangement: a clip that goes on behind its sound is silent there, and the song is as long as the clip") {
+  sung("short", sing({57}, 0.0));
+  for (const bool tune : {false, true}) {
+    const size_t own = loadWav(tmp("short.wav")).size(); auto song = oneClip(tmp("short.wav"), 192000); if (tune) { song.tracks[0].tune = "speed=0;" + scale(0, kMajorScale); song.tracks[0].clips[0].pitch = tmp("short.pitch"); }
+    CHECK(Engine::exportWav(song, tmp("se.wav"), 32).ok); const auto y = loadWav(tmp("se.wav")); CHECK(y.size() / 2 == 192000); double most = 0, late = 0;
+    for (size_t i = 0; i < y.size() / 2; ++i) { const double v = std::fabs(double(y[2 * i])); if (i < own) most = std::max(most, v); else if (i > own + 2400) late = std::max(late, v); }
+    CHECK(most > 0.05); CHECK(late < 1e-6);
+  }
+}
+TEST(tuneKnob, "Tuning: every style fades to the untouched voice at the bottom of the knob, and grows with it") {
+  std::string at = __FILE__; at = at.substr(0, at.rfind("native")) + "app/tests/knob.txt"; std::ifstream file(at); CHECK(file.good());
+  const auto x = sing(phrase(57, {0, 3, 5, -99, 7, 3, 0}), 0.3); sung("knob", x); const std::string key = scale(9, kMinorScale);
+  std::vector<float> dry(x.size() * 2); for (size_t i = 0; i < x.size(); ++i) dry[2 * i] = dry[2 * i + 1] = x[i];
+  auto look = [](const std::vector<float>& y) { std::vector<double> out; for (size_t f = 4800; f + 4096 < y.size() / 2; f += 4800) for (int b = 0; b < 36; ++b) { const double hz = 80 * std::pow(2, b / 5.0); double re = 0, im = 0; for (size_t i = 0; i < 4096; ++i) { const double w = 0.5 - 0.5 * std::cos(2 * M_PI * double(i) / 4096), v = w * (y[2 * (f + i)] + y[2 * (f + i) + 1]); re += v * std::cos(2 * M_PI * hz * double(i) / 48000); im += v * std::sin(2 * M_PI * hz * double(i) / 48000); } out.push_back(10 * std::log10(re * re + im * im + 1)); } return out; };
+  const auto from = look(dry); std::string name; double last = 0; int count = 0;
+  for (std::string line; std::getline(file, line); ++count) {
+    std::istringstream in(line); std::string style, words; double level; in >> style >> level >> words;
+    const auto y = tuned("knob", words + key); const auto now = look(y); double d = 0; for (size_t i = 0; i < std::min(now.size(), from.size()); ++i) d += std::pow(now[i] - from[i], 2); d = std::sqrt(d / double(now.size()));
+    if (style != name) { name = style; last = 0; std::cout << (count ? "\n" : "") << "    " << style; } std::cout << "  " << level << ": " << d;
+    if (level == 0) CHECK(d < 0.3); if (level > 0 && level < 0.11) CHECK(d < 5); CHECK(d > last - 1.2); last = d;
+  }
+  std::cout << "\n"; CHECK(count == 35);
+}
 TEST(tuneLive, "Tuning: a knob or a new key is heard within a moment while playing, without a gap or a shift in time") {
   sung("live", sing(phrase(60, {0, 2, 4, 5, 7, 9, 7, 5, 4, 2, 0, 2, 4, 5, 7, 9}))); const std::string a = "speed=0;" + scale(0, kMajorScale), b = "speed=0;" + scale(0, kMinorScale);
   const auto one = tuned("live", a), two = tuned("live", b);
@@ -1021,11 +1044,11 @@ TEST(listenTo, "Listening to another track: the bass makes room for the kick, wh
 TEST(tuneMoves, "Tuning: a line on the autotune knob switches between free and hard, and an even line is the same as a still knob") {
   const auto x = sing(phrase(60, {0, 2, 4, 5, 7, 9, 7, 5, 4, 2})); sung("mv", x); const std::string key = scale(0, kMajorScale), full = "speed=0;" + key; const int64_t half = 28800 * 5;
   auto apart = [](const std::vector<float>& a, const std::vector<float>& b, size_t from, size_t to) { double w = 0; for (size_t i = from * 2; i < to * 2; ++i) w = std::max(w, std::fabs(double(a[i]) - b[i])); return w; };
-  const auto hard = tuned("mv", full), still = tuned("mv", full, "|0,0,1,0,0,0,0,1;"), slow = tuned("mv", "speed=80;amount=0.6;humanize=0.4;vibrato=30;tone=2;hold=12;voice=4,0.5,0.3,12,5,1;" + key), slowLine = tuned("mv", full + "voice=4,0.5,0.3,12,5,1;", "|0,80,0.6,0.4,30,2,12,1;900000,80,0.6,0.4,30,2,12,1;");
+  const auto hard = tuned("mv", full), still = tuned("mv", full, "|0,0,1,0,0,0,0,1,1;"), slow = tuned("mv", "speed=80;amount=0.6;humanize=0.4;vibrato=30;tone=2;hold=12;voice=4,0.5,0.3,12,5,1;" + key), slowLine = tuned("mv", full + "voice=4,0.5,0.3,12,5,1;", "|0,80,0.6,0.4,30,2,12,1,1;900000,80,0.6,0.4,30,2,12,1,1;");
   CHECK(apart(hard, still, 0, x.size()) < 1e-6); NEAR(db(rms(slow, 0) / rms(slowLine, 0)), 0, 0.3); { const auto a = notesOf(slow, 10), b = notesOf(slowLine, 10); for (size_t i = 0; i < 10; ++i) NEAR(a[i], b[i], 0.1); }
-  const std::string h = std::to_string(half); const auto moved = tuned("mv", full, "|0,0,0,0,0,0,0,1;" + h + ",0,0,0,0,0,0,1;" + h + ",0,1,0,0,0,0,1;"); const auto n = notesOf(moved, 10); const int want[] = {60, 62, 64, 65, 67, 69, 67, 65, 64, 62};
+  const std::string h = std::to_string(half); const auto moved = tuned("mv", full, "|0,0,0,0,0,0,0,1,1;" + h + ",0,0,0,0,0,0,1,1;" + h + ",0,1,0,0,0,0,1,1;"); const auto n = notesOf(moved, 10); const int want[] = {60, 62, 64, 65, 67, 69, 67, 65, 64, 62};
   for (size_t i = 0; i < 10; ++i) if (i != 4) NEAR(n[i], want[i] - (i < 5 ? 0.35 : 0), 0.06);
-  CHECK(!planFor(tmp("mv.pitch"), full, "|1,2;")); CHECK(planFor(tmp("mv.pitch"), full, "0,5000,60;|0,0,1,0,0,0,0,1;"));
+  CHECK(!planFor(tmp("mv.pitch"), full, "|1,2;")); CHECK(planFor(tmp("mv.pitch"), full, "0,5000,60;|0,0,1,0,0,0,0,1,1;"));
 }
 TEST(speed, "Speed: how much faster than real time 8 tracks with 17 effects render") {
   auto song = eightTracks(60, true); auto a = std::chrono::steady_clock::now(); CHECK(Engine::exportWav(song, tmp("s.wav"), 16).ok);

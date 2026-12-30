@@ -6,7 +6,7 @@ import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, ScrollView, Share, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
-import { framesPerBar, loopOf, onlyTracks, songLength } from '../edit';
+import { cutRemainder, framesPerBar, loopOf, onlyTracks, songLength, soundEnd } from '../edit';
 import { engine, type Loudness } from '../engine';
 import { formOf, inWords, KBPS, lossless, mbPerMinute, START, stepsOf, timeLeft, withType, type Choices } from '../exportform';
 import { toEngineSong, type Project } from '../format';
@@ -49,7 +49,7 @@ function partsOf(p: Project): { key: string; title: string; note: string; files:
 export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
   const v = useStudio(), st = studio(), p = v.project, parts = partsOf(p), [form, setForm] = useKept<Choices>('export//form', START), [open, setOpen] = useState(false), [on, setOn] = useState<Record<string, boolean>>(Object.fromEntries(asked.map((x) => [x, true]))), [made, setMade] = useState<Made[]>([]), [step, setStep] = useState(''), [share, setShare] = useState(0), [check, setCheck] = useState<Loudness | null>(null), [placed, setPlaced] = useState(''), [left, setLeft] = useState('');
   const list = useRef<ScrollViewInstance>(null);
-  const files = parts.filter((x) => on[x.key]).flatMap((x) => x.files), loop = loopOf(p), whole = songLength(p), part = { from: Math.min(loop.start, whole), to: Math.min(loop.end, whole) }, format = form.type, minutes = whole / 48000 / 60, sized = form.part ? (part.to - part.from) / 48000 / 60 : minutes, size = Math.max(1, Math.round(sized * mbPerMinute(form) * files.length));
+  const files = parts.filter((x) => on[x.key]).flatMap((x) => x.files), loop = loopOf(p), whole = songLength(p), rest = whole - soundEnd(p) > 4800, part = { from: Math.min(loop.start, whole), to: Math.min(loop.end, whole) }, format = form.type, minutes = whole / 48000 / 60, sized = form.part ? (part.to - part.from) / 48000 / 60 : minutes, size = Math.max(1, Math.round(sized * mbPerMinute(form) * files.length));
   const bar = (f: number) => Math.round(f / framesPerBar(p)), choose = (c: Partial<Choices>) => { setForm({ ...form, ...c }); setMade([]); };
   // One export is a row of steps (mixing, then encoding, for each file). The bar shows all of them together.
   const work = useRef({ step: 0, steps: 1, stopped: false, begun: 0 });
@@ -71,7 +71,7 @@ export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
     try {
       setStep('Full song');
       // Mastering fits the mix as it is now.
-      const list = partsOf(await st.matchMaster()).filter((x) => on[x.key]).flatMap((x) => x.files);
+      const list = partsOf(form.cut && !form.part ? cutRemainder(await st.matchMaster()) : await st.matchMaster()).filter((x) => on[x.key]).flatMap((x) => x.files);
       for (let i = 0; i < list.length; i++) {
         const { part, song } = list[i];
         setStep([files.length > 1 ? `File ${i + 1} of ${files.length}` : '', part || 'Full song'].filter(Boolean).join(': '));
@@ -110,6 +110,7 @@ export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
             <Choice value={String(form.rate)} items={[['44100', '44.1 kHz'], ['48000', '48 kHz']]} onPick={(x) => choose({ rate: Number(x) as 44100 | 48000 })} />
             <Choice value={form.mono ? 'mono' : 'stereo'} items={[['stereo', 'Stereo'], ['mono', 'Mono']]} onPick={(x) => choose({ mono: x === 'mono' })} />
             <Choice value={form.part ? 'part' : 'all'} items={[['all', 'Whole song'], ['part', `Bar ${bar(loop.start) + 1} to ${Math.max(bar(loop.start) + 1, bar(loop.end))}`]]} onPick={(x) => { if (x === 'part' && part.to - part.from < 4800) { st.say('Nothing is heard in the loop. Move it first'); return; } choose({ part: x === 'part' }); }} />
+            {rest && !form.part && <Choice value={form.cut ? 'cut' : 'leave'} items={[['leave', 'Leave remainder'], ['cut', 'Cut remainder']]} onPick={(x) => choose({ cut: x === 'cut' })} />}
             <View style={{ flexDirection: 'row', alignItems: 'center' }}><View style={u.grow}><Txt style={u.rowTitle}>Normalise</Txt><Txt style={u.note}>Highest peak at -1 dB</Txt></View><Toggle label="Normalise" value={form.normalise} onChange={(normalise) => choose({ normalise })} /></View>
           </View>}</Card>
         <View style={[s.in, s.gap, { flexDirection: 'row' }]}><View style={u.grow}><Heading>Release check</Heading></View><Txt style={{ fontWeight: '700', color: verdict === 'Ready' ? C.brand : '#FFC24A' }}>{verdict}</Txt></View>

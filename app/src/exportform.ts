@@ -7,7 +7,7 @@ import type { ExportType } from './storage';
 
 // What a song is exported as. Kept apart from the screen so it can be tested.
 
-export interface Choices { type: ExportType; bits: 16 | 24 | 32; rate: 44100 | 48000; mono: boolean; kbps: number; part: boolean; normalise: boolean }
+export interface Choices { type: ExportType; bits: 16 | 24 | 32; rate: 44100 | 48000; mono: boolean; kbps: number; part: boolean; normalise: boolean; /** The silence that clips were pulled out to is left away. */ cut?: boolean }
 export const START: Choices = { type: 'wav', bits: 24, rate: 48000, mono: false, kbps: 320, part: false, normalise: false };
 export const lossless = (t: ExportType): boolean => t === 'wav' || t === 'aiff';
 export const KBPS: Record<'mp3' | 'm4a', number[]> = { mp3: [128, 192, 256, 320], m4a: [96, 128, 192, 256] };
@@ -17,7 +17,7 @@ export function withType(c: Choices, type: ExportType): Choices {
   return { ...c, type, kbps, bits: type === 'aiff' && c.bits === 32 ? 24 : c.bits };
 }
 /** "24-bit, 48 kHz, stereo" */
-export const inWords = (c: Choices): string => [lossless(c.type) ? (c.bits === 32 ? '32-bit float' : `${c.bits}-bit`) : `${c.kbps} kbps`, c.rate === 48000 ? '48 kHz' : '44.1 kHz', c.mono ? 'mono' : 'stereo', c.part ? 'part' : '', c.normalise ? 'normalised' : ''].filter(Boolean).join(', ');
+export const inWords = (c: Choices): string => [lossless(c.type) ? (c.bits === 32 ? '32-bit float' : `${c.bits}-bit`) : `${c.kbps} kbps`, c.rate === 48000 ? '48 kHz' : '44.1 kHz', c.mono ? 'mono' : 'stereo', c.part ? 'part' : '', c.cut ? 'remainder cut' : '', c.normalise ? 'normalised' : ''].filter(Boolean).join(', ');
 export const mbPerMinute = (c: Choices): number => (lossless(c.type) ? (c.rate * (c.bits / 8) * (c.mono ? 1 : 2) * 60) / 1e6 : (c.kbps * 60) / 8000);
 /** The last step after the mix, or nothing when the mix is already right. The encoders of MP3 and M4A get 24 bits, or float when it still has to be turned up. */
 export function formOf(c: Choices, part: { from: number; to: number }): Form | null {

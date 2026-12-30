@@ -82,6 +82,8 @@ export const NEW_TUNE: Tune = { on: true, style: 'classic', level: FIRST_LEVEL, 
 export const speedOf = (level: number): number => (level >= 0.995 ? 0 : 300 * Math.pow(1 - level, 2.6));
 /** Low down, notes also go only part of the way. At the very bottom nothing is touched. */
 export const reachOf = (level: number): number => Math.min(1, level / 0.35);
+/** How much of a style is in the voice. Low down it comes in little by little, whatever the style; from the middle on all of it is there. */
+export const styleShare = (level: number): number => Math.pow(Math.min(1, Math.max(0, level) / 0.6), 1.15);
 export const levelWord = (level: number): string => (level < 0.01 ? 'Untouched' : level < 0.3 ? 'Light' : level < 0.6 ? 'Natural' : level < 0.8 ? 'Tuned' : level < 0.97 ? 'Heavy' : 'Heaviest');
 /** Whether anything under Advanced tuning was changed. */
 export const isAdvanced = (t: Tune | undefined): boolean => !!t && (t.amount !== 1 || t.humanize !== 0 || t.vibrato !== 0 || t.tone !== 0 || t.voices.length > 0 || t.voicesDb !== 0);
@@ -156,21 +158,24 @@ const num = (n: number) => String(Math.round(n * 1000) / 1000);
 const layerNo = (only: string | undefined): number => (only?.startsWith('layer') ? Number(only.slice(5)) : -1);
 /** How the voices of a tuned track are put together, as plain numbers. */
 function voicesOf(x: Tune): { lead: number; tone: number; layers: Layer[] } {
-  const style = styleOf(x), mix = Math.pow(10, x.voicesDb / 20), edge = style.id === 'hard' ? 0.3 + 0.7 * x.level : 1, n = layerNo(x.only);
-  if (x.only === 'lead') return { lead: 1, tone: style.tone, layers: [] };
+  const style = styleOf(x), mix = Math.pow(10, x.voicesDb / 20), share = styleShare(x.level), edge = share * (style.id === 'hard' ? 0.3 + 0.7 * x.level : 1), n = layerNo(x.only);
+  if (x.only === 'lead') return { lead: 1, tone: style.tone * share, layers: [] };
   if (style.layers[n]) { const [interval, , , late, cents, tone] = style.layers[n]; return { lead: 0, tone: style.tone, layers: [[interval, 1, 0, late, cents, tone]] }; }
   if (x.only && HARMONIES[x.only]) return { lead: 0, tone: 0, layers: [[HARMONIES[x.only].interval, 1, 0, x.only === 'double' ? 18 : 10, x.only === 'double' ? 9 : -4, 0]] };
   const more = x.voices.filter((v) => HARMONIES[v]).map((v, i): Layer => [HARMONIES[v].interval, 0.45, v === 'down8' ? 0 : (i % 2 ? 1 : -1) * (v === 'double' ? 0.7 : 0.55), v === 'double' ? 18 : 8 + 5 * i, v === 'double' ? 9 : i % 2 ? 4 : -4, 0]);
-  return { lead: style.lead, tone: style.tone, layers: [...style.layers, ...more].slice(0, 6).map(([interval, gain, ...rest]) => [interval, gain * mix * edge, ...rest]) };
+  // The voices of the style come in with the knob. Those that were added by hand are there as loud as they were made.
+  return { lead: 1 - (1 - style.lead) * share, tone: style.tone * share, layers: [...style.layers, ...more].slice(0, 6).map(([interval, gain, ...rest], i) => [interval, gain * mix * (i < style.layers.length ? edge : 1), ...rest]) };
 }
 /** The knobs of a voice as the engine counts them. */
 export function numbersOf(x: Tune): { speed: number; amount: number; humanize: number; vibrato: number; tone: number; hold: number; hum: boolean; lead: number; layers: Layer[] } {
-  const style = styleOf(x), m = style.machine, { lead, tone, layers } = voicesOf(x);
-  return { speed: m ? 0 : Math.max(style.slow ?? 0, speedOf(x.level)), amount: x.amount * (m ? 1 : reachOf(x.level)), humanize: x.humanize, vibrato: x.vibrato, tone: Math.max(-12, Math.min(12, tone + x.tone)), hold: m ? m.hold[0] + (m.hold[1] - m.hold[0]) * x.level : 0, hum: !!m?.hum, lead, layers };
+  const style = styleOf(x), m = style.machine, share = styleShare(x.level), { lead, tone, layers } = voicesOf(x);
+  return { speed: m ? 300 * Math.pow(1 - share, 1.6) : Math.max(style.slow ?? 0, speedOf(x.level)), amount: x.amount * reachOf(x.level), humanize: x.humanize, vibrato: x.vibrato, tone: Math.max(-12, Math.min(12, tone + x.tone)), hold: m ? (m.hold[0] + (m.hold[1] - m.hold[0]) * x.level) * share : 0, hum: !!m?.hum && share > 0.5, lead, layers };
 }
+/** A knob that moves through the song lays its voices with all of the style, and the moves turn them down. */
+export const resting = (t: Track): Tune => (t.automation.some((l) => l.target === 'tune/level' && l.points.length) ? { ...t.tune!, level: 1 } : t.tune!);
 export function tuneText(p: Project, t: Track): string {
   if (!t.tune?.on) return '';
-  const { speed, amount, humanize, vibrato, tone, hold, hum, lead, layers } = numbersOf(t.tune), notes = notesOf(p.key).reduce((b, n) => b | (1 << n), 0);
+  const { speed, amount, humanize, vibrato, tone, hold, hum, lead, layers } = numbersOf(resting(t)), notes = notesOf(p.key).reduce((b, n) => b | (1 << n), 0);
   return `speed=${num(speed)};amount=${num(amount)};humanize=${num(humanize)};vibrato=${num(vibrato)};tone=${num(tone)};notes=${notes};cents=${num(p.key?.cents ?? 0)};`
     + (hold ? `hold=${num(hold)};${hum ? 'hum=1;' : ''}` : '') + (lead !== 1 ? `lead=${num(lead)};` : '') + layers.map((l) => `voice=${l.map(num).join(',')};`).join('');
 }

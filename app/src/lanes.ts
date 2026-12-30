@@ -9,7 +9,7 @@
 import { placeOf, unitOf, valueAt as knobValue } from './effects.ts';
 import type { AudioClip, AutomationLane, AutomationPoint, Project, Track, Tune } from './format.ts';
 import { newId } from './format.ts';
-import { numbersOf } from './tune.ts';
+import { numbersOf, resting } from './tune.ts';
 
 // ---- Volume, as all sliders show it: most of the way for the loudness people really use ----
 export const toSlider = (db: number): number => (db <= -60 ? 0 : db < -20 ? ((db + 60) / 40) * 0.3 : 0.3 + ((db + 20) / 32) * 0.7);
@@ -162,10 +162,10 @@ export function tuneMoves(t: Track, c: Pick<AudioClip, 'startFrame' | 'sourceSta
   const row = (f: number, look: number) => {
     const x: Tune = { ...t.tune! };
     for (const l of lines) { const key = l.target.slice(5) as 'level'; x[key] = valueOn(l.points, look); }
-    const n = numbersOf(x), rest = numbersOf(t.tune!);
+    const n = numbersOf(x), rest = numbersOf(resting(t));
     // The other voices are laid with the volumes of the resting knob, so only the change counts.
     const others = rest.layers[0]?.[1] ? (n.layers[0]?.[1] ?? 0) / rest.layers[0][1] : 1;
-    return `${Math.round(f - c.startFrame + c.sourceStartFrame)},${[n.speed, n.amount, n.humanize, n.vibrato, n.tone, n.hold, others].map(num).join(',')};`;
+    return `${Math.round(f - c.startFrame + c.sourceStartFrame)},${[n.speed, n.amount, n.humanize, n.vibrato, n.tone, n.hold, others, rest.lead ? n.lead / rest.lead : 1].map(num).join(',')};`;
   };
   return '|' + [...marks].sort((a, b) => a - b).flatMap((f) => (jumps.has(f) ? [row(f, f - 0.5), row(f, f)] : [row(f, f)])).join('');
 }

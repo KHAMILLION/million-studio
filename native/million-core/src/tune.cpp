@@ -103,11 +103,11 @@ bool parseMoves(const std::string& text, std::vector<TuneMove>& out) {
   out.clear();
   const char* c = text.c_str();
   while (*c) {
-    double v[8];
+    double v[9];
     for (double& x : v) { char* stop = nullptr; x = std::strtod(c, &stop); if (stop == c || !std::isfinite(x)) return false; c = *stop ? stop + 1 : stop; }
     if (!out.empty() && int64_t(v[0]) < out.back().frame) return false;
     const auto in = [&](int i, float a, float b) { return std::clamp(float(v[i]), a, b); };
-    out.push_back({int64_t(v[0]), in(1, 0, 1000), in(2, 0, 1), in(3, 0, 1), in(4, 0, 200), in(5, -12, 12), in(6, 0, 60), in(7, 0, 4)});
+    out.push_back({int64_t(v[0]), in(1, 0, 1000), in(2, 0, 1), in(3, 0, 1), in(4, 0, 200), in(5, -12, 12), in(6, 0, 60), in(7, 0, 4), in(8, 0, 4)});
   }
   return true;
 }
@@ -129,7 +129,7 @@ TunePlan::TunePlan(std::shared_ptr<const PitchTrack> pitch, const TuneSettings& 
       const TuneMove &a = moves[k], &b = moves[std::min(k + 1, moves.size() - 1)];
       const float x = b.frame > a.frame ? std::clamp(float(double(f - a.frame) / double(b.frame - a.frame)), 0.0f, 1.0f) : 0;
       const auto mid = [&](float TuneMove::*v) { return a.*v + (b.*v - a.*v) * x; };
-      moves_[h] = {f, mid(&TuneMove::speedMs), mid(&TuneMove::amount), mid(&TuneMove::humanize), mid(&TuneMove::vibrato), mid(&TuneMove::tone), mid(&TuneMove::hold), mid(&TuneMove::others)};
+      moves_[h] = {f, mid(&TuneMove::speedMs), mid(&TuneMove::amount), mid(&TuneMove::humanize), mid(&TuneMove::vibrato), mid(&TuneMove::tone), mid(&TuneMove::hold), mid(&TuneMove::others), mid(&TuneMove::own)};
       deepest = std::max(deepest, moves_[h].hold);
     }
   }
@@ -285,8 +285,9 @@ void TunePlan::lay(const std::vector<float>& midi, const std::vector<char>& stil
     size_t from = k;  // the swing that is heard
     const TuneMove* here = moves_.empty() ? nullptr : &moves_[std::min(h, moves_.size() - 1)];
     const double tone = here ? evenTone * std::pow(2.0, double(here->tone) / 12) : evenTone, held = here ? double(here->hold) * 48 : holdFrames_;
-    if (here && other) loud *= here->others;
-    if (hum_ && note > 0 && quiet < 60 && !still[h]) {
+    if (here) loud *= other ? here->others : here->own;
+    // A machine that is turned down lets the breath go by again.
+    if (hum_ && (!here || held > 480) && note > 0 && quiet < 60 && !still[h]) {
       // Everything on the note, also breath.
       spacing = 48000 / toHz(note);
     } else if (sung && midi[h] > 0 && in_[h] > 0 && !still[h]) {

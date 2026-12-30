@@ -465,6 +465,16 @@ export function soundEnd(p: Project): number {
   return Math.max(0, ...p.tracks.flatMap((t) => t.clips.map((c) => (c.type === 'audio' ? Math.min(c.startFrame + c.lengthFrames, c.startFrame - c.sourceStartFrame + (frames.get(c.asset) ?? 0)) : 0))));
 }
 
+/** The song without the silence its clips go on for behind their sound. Echoes still ring out. */
+export function cutRemainder(p: Project): Project {
+  const frames = new Map(p.assets.map((a) => [a.id, a.frames]));
+  return { ...p, tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.flatMap((c) => {
+    if (c.type !== 'audio') return [c];
+    const sound = (frames.get(c.asset) ?? 0) - c.sourceStartFrame, silent = c.lengthFrames - sound;
+    // A fade that reaches into the sound keeps its clip as it is.
+    return silent <= 0 || c.fadeOutFrames > silent ? [c] : [{ ...c, lengthFrames: sound, fadeOutFrames: 0, fadeInFrames: Math.min(c.fadeInFrames, sound) }];
+  }) })) };
+}
 /** The song with only some of its tracks heard, for stems and acapellas. */
 export function onlyTracks(p: Project, keep: (t: Track) => boolean): Project {
   return { ...p, tracks: p.tracks.map((t) => ({ ...t, mute: t.mute || (t.type !== 'group' && t.type !== 'shared' && !keep(t)), solo: false })) };

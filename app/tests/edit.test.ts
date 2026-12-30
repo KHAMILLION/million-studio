@@ -253,3 +253,8 @@ test('several clips are moved, copied, deleted and merged together', () => {
   assert.equal(E.deleteRegions(p, ids).tracks[1].clips.length, 0); assert.equal(E.mergePlan(p, [ids[0]]), null);
   const beat = E.regions(p, p.tracks[0])[0]; assert.equal(E.mergePlan(p, [ids[0], beat.id]), null, 'only clips of one track');
 });
+test('an export can leave the silence behind the last sound, or cut it', () => {
+  const p = E.deleteRegion(song(), E.regions(song(), song().tracks[0])[0]?.id ?? ''), id = E.regions(p, vocal(p))[0].id, only = { ...p, tracks: p.tracks.filter((t) => t.role === 'voice') }, long = E.trimRegion(only, id, 0, s(30));
+  assert.equal(E.songLength(long), s(30)); assert.equal(E.songLength(E.cutRemainder(long)), s(10)); assert.equal(E.cutRemainder(long).tracks[0].clips.length, 1);
+  assert.equal(E.songLength(E.cutRemainder(E.setRegion(long, id, { fadeInFrames: 0, fadeOutFrames: s(25) }))), s(30), 'a fade into the sound stays as it is');
+});

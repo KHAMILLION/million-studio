@@ -63,8 +63,8 @@ bool parseTune(const std::string& text, TuneSettings& out);
 /** Reads `from,to,note;` triples. A note below 0 keeps the sound as it was sung. */
 bool parseEdits(const std::string& text, std::vector<NoteEdit>& out);
 // The settings at one place of the recording, for knobs that move through the song.
-struct TuneMove { int64_t frame = 0; float speedMs = 20, amount = 1, humanize = 0, vibrato = 0, tone = 0, hold = 0, others = 1; };  // others: the volume of the other voices
-/** Reads `frame,speed,amount,humanize,vibrato,tone,hold,others;` rows, in order. */
+struct TuneMove { int64_t frame = 0; float speedMs = 20, amount = 1, humanize = 0, vibrato = 0, tone = 0, hold = 0, others = 1, own = 1; };  // others: the volume of the other voices, own: of the voice itself
+/** Reads `frame,speed,amount,humanize,vibrato,tone,hold,others,own;` rows, in order. */
 bool parseMoves(const std::string& text, std::vector<TuneMove>& out);
 
 struct TunedNote {

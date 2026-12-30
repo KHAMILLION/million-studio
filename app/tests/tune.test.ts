@@ -67,6 +67,15 @@ test('styles: what the engine is told is what its own test listens to', () => {
   assert.equal(readFileSync(file, 'utf8'), lines, 'run WRITE_STYLES=1 npm test, then the engine tests');
   assert.equal(T.styleOf({ ...voice(p).tune!, style: 'from a newer version' }).id, 'classic');
 });
+test('every style comes in with the knob, and at the bottom nothing is left of it', () => {
+  let p = song(); const id = voice(p).id, out: string[] = [], file = fileURLToPath(new URL('./knob.txt', import.meta.url).href);
+  for (const s of T.STYLES) for (const level of [0, 0.1, 0.3, 0.6, 1]) { p = T.changeTune(p, id, { style: s.id, level }); out.push(`${s.id} ${level} ${engine(p).tune.replace('notes=4095;', '')}`); }
+  if (process.env.WRITE_STYLES) writeFileSync(file, out.join('\n') + '\n');
+  assert.equal(readFileSync(file, 'utf8'), out.join('\n') + '\n', 'run WRITE_STYLES=1 npm test, then the engine tests');
+  for (const s of T.STYLES) { const n = T.numbersOf({ ...T.NEW_TUNE, style: s.id, level: 0 }); assert.deepEqual([n.amount, n.tone, n.hold, n.hum, n.lead, n.layers.every((l) => l[1] === 0)], [0, 0, 0, false, 1, true], s.id); }
+  // A voice that was added by hand stays, whatever the knob says.
+  assert.equal(T.numbersOf({ ...T.NEW_TUNE, level: 0, voices: ['down8'] }).layers[0][1], 0.45);
+});
 test('harmonies have a limit, and every voice can become a track that sounds as before', () => {
   let p = song(); const id = voice(p).id, all = Object.keys(T.HARMONIES).slice(0, T.MOST_VOICES); p = T.changeTune(p, id, { voices: all }); assert.equal(T.toggleVoice(voice(p).tune!, 'down8').length, T.MOST_VOICES); assert.equal(T.toggleVoice(voice(p).tune!, all[0]).length, 3); assert.equal(engine(p).tune.match(/voice=/g)!.length, 4);
   assert.ok(engine(T.changeTune(p, id, { style: 'choir' })).tune.match(/voice=/g)!.length <= 6); assert.equal(T.splitVoices(song(), id).count, 0);
