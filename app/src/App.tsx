@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Linking, PermissionsAndroid, StatusBar, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
+import { cloud } from './drive';
 import { NavContext, type Screen } from './nav';
 import { player, usePlayer } from './player';
 import { Bottom, FullPlayer, HOME } from './screens/Bottom';
@@ -43,6 +44,7 @@ export default function App() {
       const url = await Linking.getInitialURL().catch(() => null), [scheme, order] = (url ?? '').split('://');
       const st = studio();
       await st.loadSettings();
+      if (order !== 'selftest') cloud().begin();
       // Long enough to be seen, short enough not to be in the way.
       const logoSeen = () => new Promise((r) => setTimeout(r, Math.max(0, 900 - (Date.now() - shownAt))));
       if (scheme === 'millionstudio-poc' && order === 'selftest') { nav.start({ name: 'create' }); return void automaticTest(); }

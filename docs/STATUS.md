@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 30 December 2026, version 0.10.0.
+Last updated: 30 December 2026, version 0.11.0.
 
 A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
 
@@ -60,6 +60,14 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Exchanging a whole chain of effects while the song plays | No gap and no click, in the engine tests |
 | What the needle, bars and lamps on a unit show | Compared with the real change of the sound in the engine tests |
 | Blend, chains of one's own, moving and removing effects | Editing tests, and the computer preview |
+| Automation of volume, left and right, shares, every effect setting and switch | Engine tests: the line is followed to a tenth of a decibel, steps do not click, playing is the same as the export, also in a loop. Changed while playing without a gap |
+| Automation of the autotune knobs | Engine test: the same voice is free before a point and on the note after it. An even line sounds the same to the sample as a still knob |
+| Groups and shared effects | Engine tests: volumes add up exactly, solo is heard all the way, another way while playing does not click. A shared reverb, echo or chorus gives exactly what it would add on the track itself |
+| A compressor or gate that listens to another track | Engine test: the bass goes down with the kick, whichever track comes first |
+| Finding the lines of a voice by its pauses, singing one again | Editing tests, preview, self test |
+| Song parts on the ruler | Editing tests, preview |
+| Songs in Google Drive: what goes where | Tests with a pretend Drive and two pretend phones: installing again, changes on both, a lost connection, erasing. **Never tried with the real Google Drive** |
+| Sending and bringing files | Tested against a stand-in that cuts the line, is busy, refuses keys and damages files |
 | Limiter and mastering | Peaks never pass -1 dB. Every colour lands within 1.2 dB of its loudness up to streaming level; louder settings give 1 to 2 dB less than asked, on one made song. The four colours differ by more than 1.2 dB somewhere in the sound. Rests while a take is recorded. Adds 1.3 ms to the whole song when it is on |
 | Tuner | Made voices within 5 cents, nothing for noise. Needs a real phone to prove |
 | Volume, pan, mute, solo | Engine tests |
@@ -69,7 +77,7 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Loudness and peak measurement | Matches the reference values of ITU-R BS.1770 |
 | MP3 and WAV import | Five real kinds of MP3 match the original sound |
 | Takes in groups, picking takes by part, split, trim, copy, move, fades | Editing tests, and 10,000 random edits that always leave a song that can be saved |
-| Project format 0.10, with an upgrade from 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2 and 0.1 | Format tests |
+| Project format 0.11, with an upgrade from 0.10, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2 and 0.1 | Format tests |
 | Export progress across all files and steps, and cancelling | Engine tests, and the computer preview |
 | Last session, deleted songs, earlier versions | Storage tests |
 | The screens and gestures | A computer preview with a pretend engine: hold and drag, snap, trim, mixer order, undo, and being killed during a recording and while writing |
@@ -82,7 +90,9 @@ See the newest release for the result of its own run. A release is only made whe
 
 | Feature | What is missing |
 | --- | --- |
-| Everything new in 0.5.0 to 0.10.0 on a real phone | Not measured |
+| Everything new in 0.5.0 to 0.11.0 on a real phone | Not measured |
+| Signing in with Google | Written the way Android offers it, without any library of Google. It needs a phone with a Google account, so it has never run. The owner's phone will be the first |
+| Songs in Google Drive while the app is closed | Not there. It goes on when the app is opened again, from where it stopped |
 | Clip changes, covers and tempo finding from 0.3.0 and 0.4.0 on a real phone | Not measured. The engine test covers them |
 | The song player | Pauses when the app goes to the background. Playing on needs a notification with controls, which is planned |
 | Cover in M4A files | Not there. MP3 has it |
@@ -94,7 +104,8 @@ See the newest release for the result of its own run. A release is only made whe
 | Performance levels | The numbers are guesses until phones are measured |
 | Undo history | Lost when the app closes. The song and its earlier versions are not |
 | Signing key | Test builds use the public test key. A private key is needed before the beta |
-| MIDI and automation | Saved and preserved, but not heard |
+| MIDI | Saved and preserved, but not heard |
+| Automation of the whole song's volume and of mastering | Not there |
 
 ## 5. Planned, not started
 
@@ -102,16 +113,16 @@ Everything here can be opened in the app. It is a picture of the screen, marked 
 
 | What | Where it stands in the app |
 | --- | --- |
-| Automation, Routing, Vocal Align, Time Warp, Time FX, Modulators, Chord Track, Mix Snapshots, Mastering Suite, Slicer, Arranger | Advanced |
+| Vocal Align, Time Warp, Time FX, Modulators, Chord Track, Mix Snapshots, Mastering Suite, Slicer, Arranger | Advanced |
 | Drum machine, instruments, sound library | Create, New track, Add effect |
 | Piano roll, chord and pattern makers | Add effect, MIDI |
 | Hear yourself while singing, input level | Settings, Recording |
 | MIDI keyboard | Settings, Audio Engine |
 | Level history | Mixer, Whole song |
 
-These are only named, without a screen: signing in with Google and songs online, freeze, solo safe, macros, sharing a preset, moving several notes at once, lyrics that follow the song in the player.
+These are only named, without a screen: freeze, solo safe, macros, sharing a preset, moving several notes at once, lyrics that follow the song in the player.
 
-Next in order, once the owner says go: songs online in the user's own Google Drive, automation for volume, left and right and effects, routing, recording over one line only, and song parts on the ruler. After that Vocal Align and Time FX.
+Next in order, once the owner says go: Vocal Align and Time FX.
 
 Pitch correction for a singer who hears it while singing. It needs a shorter delay than most phones have.
 

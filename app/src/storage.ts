@@ -6,6 +6,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 
 import type { Preset } from './effects';
 import { addFix, addRounds, addTake, songLength, unusedSounds } from './edit';
+import { signOf, type Local, type Phone } from './cloud';
 import { afterWrites, engine, type InputKind, type Level } from './engine';
 import { newId, parseProject, serialiseProject, type Asset, type Project } from './format';
 import { soundTracks } from './routes';
@@ -40,8 +41,12 @@ export async function changeCover(p: Project, cover?: string): Promise<Project> 
 
 export const assetUri = (p: Project) => (a: Asset) => new File(folder(p.id), ...a.file.split('/')).uri;
 
+let written = 0;
+/** Counts everything that was written, so the copy in Drive knows when there is something new. */
+export const writes = (): number => written;
 /** `quiet`: the music did not change, so the song does not move up in the list. */
 export async function saveProject(p: Project, quiet = false): Promise<void> {
+  written++;
   ensure(folder(p.id));
   await engine.writeTextSafely(new File(folder(p.id), 'project.json').uri, serialiseProject(p, quiet ? null : undefined));
 }
@@ -112,8 +117,9 @@ export async function listProjects(deleted = false): Promise<SongInfo[]> {
 
 const deletedNote = (id: string) => new File(folder(id), 'deleted.json');
 /** Puts a song in the Deleted list. Nothing is erased yet. */
-export const trashProject = (id: string): Promise<void> => engine.writeTextSafely(deletedNote(id).uri, JSON.stringify({ at: new Date().toISOString() }));
+export const trashProject = (id: string): Promise<void> => { written++; return engine.writeTextSafely(deletedNote(id).uri, JSON.stringify({ at: new Date().toISOString() })); };
 export function restoreProject(id: string): void {
+  written++;
   for (const f of [deletedNote(id), new File(folder(id), 'deleted.json.bak')]) if (f.exists) f.delete();
 }
 /** Erases a song and its recordings for good. */
@@ -261,6 +267,46 @@ export async function tidyFiles(id?: string): Promise<void> {
 
 // ---- Songs in one file, to keep somewhere else ----
 
+// ---- The same songs in the user's own Google Drive, see cloud.ts ----
+
+const incomingFile = (id: string) => new File(ensure(new Directory(Paths.cache, 'cloud')), `${id}.json`);
+const nameOf = (d: Directory): string => d.uri.replace(/\/$/, '').split('/').pop()!;
+const read = async (id: string): Promise<string> => new File(folder(id), 'project.json').text();
+/** `busy`: a song that is open, whose newest state is not in its file. */
+export const cloudPhone = (open: (id: string) => boolean, allowed: Phone['allowed']): Phone => ({
+  songs: async () => {
+    const out: Local[] = [];
+    for (const d of ensure(root()).list()) {
+      if (!(d instanceof Directory)) continue;
+      const id = nameOf(d);
+      try { const text = await read(id), { project } = parseProject(text), { 'project.json': _p, 'deleted.json': _d, ...files } = await engine.filesIn(d.uri); out.push({ id, title: project.title, sign: signOf(text), deleted: deletedNote(id).exists, files }); } catch { /* a damaged song does not go up over a good one */ }
+    }
+    return out;
+  },
+  snapshot: async (id) => { const text = await afterWrites(() => read(id)), copy = cloudNote(`${id}.out.json`); parseProject(text); await engine.writeTextSafely(copy.uri, text); return { uri: copy.uri, sign: signOf(text) }; },
+  fileUri: (id, path) => { if (!/^[\w-]+$/.test(id)) throw new Error('This song is damaged'); return new File(folder(id), ...path.split('/')).uri; },
+  incoming: (id) => { if (!/^[\w-]+$/.test(id)) throw new Error('This song is damaged'); return incomingFile(id).uri; },
+  look: async (id) => { const { project: p } = parseProject(await incomingFile(id).text()); if (p.id !== id) throw new Error('This song is damaged'); return { title: p.title, needs: [...p.assets.map((a) => a.file), ...(p.cover ? [p.cover] : [])] }; },
+  accept: async (id, beside) => {
+    const text = await incomingFile(id).text(), { project } = parseProject(text);
+    ensure(folder(id));
+    if (!beside) {
+      const old = await readProject(id).catch(() => null);
+      if (old) await keepVersion(old.project, 'Before the change from another phone');
+      await engine.writeTextSafely(new File(folder(id), 'project.json').uri, text);
+      return id;
+    }
+    const copy: Project = { ...project, id: newId('p'), title: `${project.title} (other phone)` };
+    ensure(folder(copy.id));
+    for (const path of [...project.assets.map((a) => a.file), ...(project.cover ? [project.cover] : [])]) { const from = new File(folder(id), ...path.split('/')), names = path.split('/'); if (!from.exists) continue; ensure(new Directory(folder(copy.id), ...names.slice(0, -1))); await from.copy(new File(folder(copy.id), ...names)); }
+    await saveProject(copy, true);
+    return copy.id;
+  },
+  open, allowed,
+});
+/** A small file of our own on its way to or from Drive. */
+export const cloudNote = (name: string): File => new File(ensure(new Directory(Paths.cache, 'cloud')), name);
+
 export const backupFile = (title: string): { uri: string; name: string } => { const name = `${clean(title) || 'Songs'} ${new Date().toISOString().slice(0, 10)}.million`; return { uri: new File(ensure(new Directory(Paths.cache, 'backup')), name).uri, name }; };
 /** Every song with its recordings, covers and versions, and the presets of one's own. */
 export async function packSongs(ids: string[], uri: string, presets: Preset[]): Promise<void> {
@@ -310,6 +356,7 @@ export interface PhoneSettings {
   chains?: Preset[]; // effect chains of one's own
   loved?: string[]; // starred units and presets
   recent?: string[]; // units, the last one first
+  cloud?: { account: string; mobile?: boolean; at?: string; base: Record<string, string>; gone: string[] }; // the user's own Google Drive, once signed in
 }
 const settingsFile = () => new File(Paths.document, 'settings.json');
 export async function loadSettings(): Promise<PhoneSettings> {

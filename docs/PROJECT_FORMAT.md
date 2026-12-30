@@ -1,4 +1,4 @@
-# Million Studio project format, version 0.10.0
+# Million Studio project format, version 0.11.0
 
 This document may be used by anyone, for any program, under CC BY 4.0. The reference implementation is `app/src/format.ts`.
 
@@ -34,9 +34,9 @@ A project is a folder. For sharing it will be packed as a zip file ending in `.m
 
 ### Track
 
-`{ id, type, role, name, gainDb, pan, mute, solo, instrument?, tune?, effects, effectsOff?, preset?, blend?, automation, clips, takeGroups }`
+`{ id, type, role, name, gainDb, pan, mute, solo, instrument?, tune?, effects, effectsOff?, preset?, blend?, automation, out?, sends?, clips, takeGroups }`
 
-`type` is `audio` or `midi`. `role` is `voice`, `beat` or `other`, and decides what belongs in an instrumental or an acapella. `pan` runs from -1 (left) to 1 (right).
+`type` is `audio`, `midi`, `group` or `shared`. The last two have no clips: other tracks play into a group (`out` is the id of the group), or give a part of themselves to a shared effect (`sends` is a list of `{ to, gainDb }`, taken after volume and side). A group plays into the whole song and may have `sends`. A shared effect gives only what it adds, without the sound that goes in. Groups and shared effects stand behind the other tracks. `role` is `voice`, `beat` or `other`, and decides what belongs in an instrumental or an acapella. `pan` runs from -1 (left) to 1 (right).
 
 ### Mastering (`master.finish`)
 
@@ -52,7 +52,7 @@ May be left out, which means 1. From 1, all of the effects as they stand, to 0, 
 
 ### Effects (`effects`)
 
-Any effects in any order, up to 12 on a track. `{ id, type, version, enabled, params }`.
+Any effects in any order, up to 12 on a track. `{ id, type, version, enabled, params, key? }`. `key` is the id of a track that a compressor or a gate listens to instead of its own sound. It hears that track before its effects and volume, and nothing while it is muted..
 
 | Type | Settings |
 | --- | --- |
@@ -109,7 +109,11 @@ A note is `{ tick, lengthTicks, pitch, velocity }`, with ticks counted from the 
 
 ### Automation
 
-`{ target, points }`, where a point is `{ frame, value, curve }` and `curve` is `linear` or `hold`. `target` is `gainDb`, `pan`, or `effects/<effect id>/<setting>`.
+`{ target, points }`, where a point is `{ frame, value, curve }` and `curve` is `linear` or `hold`. `target` is `gainDb`, `pan`, `sends/<track id>`, `effects/<effect id>/<setting>`, `effects/<effect id>/on` (0 or 1), or `tune/<knob>`. Before the first point and after the last one the value stays as it is there. With a line, the resting value of the knob does not count. Between two points the line is straight in the way of the knob: in decibels for the volume, and by ratio for frequencies and times.
+
+### Song part (`parts`)
+
+May be left out. A list of `{ id, name, startFrame }` in order. Each part goes on until the next one, and the last until the song ends.
 
 ## Rules for programs
 
@@ -139,3 +143,4 @@ Sound is placed in frames and notes in ticks. A vocal must stay exactly where it
 | 0.8.0 | `finish` in `master`: mastering. `preset` on a track: where its effects come from and how much of them |
 | 0.9.0 | Any effects in any order, six new ones, and one `blend` over all of them in place of `amount` in `preset`. A track with all four old effects switched off becomes a track without effects |
 | 0.10.0 | `color` ("#5AA9FF") and `input` ("phone", "earphones", "usb") on a track, and lyrics whose `kind` and `name` are empty. All may be left out |
+| 0.11.0 | Tracks of type `group` and `shared`, `out` and `sends` on a track, `key` on an effect, automation of switches, shares and pitch correction, and song `parts`. All may be left out |

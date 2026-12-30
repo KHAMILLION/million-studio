@@ -4,7 +4,8 @@ An open-source, offline music studio for Android phones. An iPhone version is pl
 
 **This is a test build, not the finished app.** You can import a beat, record takes over it, arrange, mix, add effects, correct the pitch, write lyrics and export. Very little has been confirmed on a real phone so far. See [docs/STATUS.md](docs/STATUS.md) for what is implemented, what is tested, and what is only planned.
 
-- No account needed, no subscription, no adverts. The app does not even ask Android for internet access.
+- Works without internet and without an account. No subscription, no adverts.
+- Whoever wants to can sign in with Google. The songs are then also kept in that person's own Google Drive, in a folder "Million Studio". The app can only see files it made itself, and talks to nothing else on the internet. We have no server and see nothing.
 - Built with free, open-source parts. Based on the audited versions, we know of no licence fee for building or releasing it. Versions and terms can change, so the audit is repeated before every release. See [licences/REPORT.md](licences/REPORT.md).
 - Needs Android 8.1 or newer.
 

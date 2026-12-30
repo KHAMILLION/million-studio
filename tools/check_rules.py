@@ -25,6 +25,7 @@ for f in glob.glob("app/src/**/*.ts*", recursive=True) + ["app/index.ts"]:
 # The audio thread must not wait. These would make it wait.
 core = read("native/million-core/src/session.cpp")
 for part in re.findall(r"void (?:Session::(?:process|block|mix|run|take|followed|clicks)|Recorder::push)\([^)]*\)[^{]*noexcept \{.*?\n\}", core, re.S) or problems.append("audio thread functions not found") or []:
+    part = re.sub(r"//.*", "", part)
     for word in ("mutex", "lock_guard", "new ", "malloc", "push_back", "resize", "fopen", "fwrite", "fread", "cout", "sleep"):
         if word in part: problems.append(f"session.cpp: '{word}' in code that runs on the audio thread")
 

@@ -16,6 +16,7 @@ MUST_PASS = {"Import an MP3 beat", "Import an M4A beat", "Take the sound out of 
              "Make a cover and put it inside an MP3",
              "Follow a finger while playing, and measure the level", "Export a part in 44.1 kHz, mono and normalised",
              "Takes in rounds, and how loud each track is", "Put a song into one file and bring it back",
+             "Lines, groups, a shared echo, and making room for another track", "Sing one line again",
              "Tune a voice: find the notes, follow the key, sing in harmony"}
 
 
@@ -151,7 +152,12 @@ def screenshots():
     # A finger that slides along the menu opens the place where it lets go.
     a, b = bounds("Lyrics"), bounds("Advanced"); adb("shell", "input", "swipe", str((a[0] + a[2]) // 2), str((a[1] + a[3]) // 2), str((b[0] + b[2]) // 2), str((a[1] + a[3]) // 2), "500"); time.sleep(2); shot("7-advanced")
     note("Sliding along the menu opens Advanced", bounds("Vocal Align") != (0, 300, 1080, 1500))
-    for x in ("Automation", "Routing", "Vocal Align", "Time FX", "Mix Snapshots"): step("7-" + x.lower().replace(" ", "-"), x); tap("Back")
+    step("7-automation", "Automation"); tap("Add a line"); tap("Vocal", last=True); step("7-automation-knobs", "Volume", last=True); lane = bounds("Line of Volume, Vocal. 0 points")
+    for x, y in ((420, 30), (520, 100), (640, 40)): adb("shell", "input", "tap", str(x), str(lane[1] + y)); time.sleep(1.5)
+    shot("7-automation-points"); note("Taps put points on a line", bounds("Line of Volume, Vocal. 3 points") != (0, 300, 1080, 1500)); tap("Back")
+    step("7-routing", "Routing"); tap("Add a group or a shared effect"); step("7-routing-add", "Group", last=True); tap("Add a group or a shared effect"); step("7-routing-shared", "Shared reverb"); tap("Back")
+    for x in ("Vocal Align", "Time FX", "Mix Snapshots"): step("7-" + x.lower().replace(" ", "-"), x); tap("Back")
+    tap("Tracks"); step("7-parts", "Song parts"); step("7-parts-verse", "Verse", last=True); a = bounds("Timeline with 1 tracks"); adb("shell", "input", "tap", str((a[0] + a[2]) // 2 + 60), str(a[1] + 60)); time.sleep(1); tap("More for this clip"); step("7-line-again", "Sing one line again", 3); tap("Record", 7); shot("7-line-recording"); time.sleep(5); shot("7-line-done"); tap("Done"); step("7-mixer-groups", "Mixer"); tap("Mixer")
     step("7-settings", "Settings"); across(1010, 460, 60); shot("7-settings-recording"); note("Swiping a page opens the next one", bounds("Delay fix") != (0, 300, 1080, 1500)); step("7-settings-engine", "Audio Engine", 4); tap("Song"); down(1100, 200); down(1100, 200); shot("7-settings-loop"); step("8-export", "Export")
     tap("Quality: 24-bit, 48 kHz, stereo"); down(1000, 400); shot("8-quality"); down(400, 1000)
     if tap("MP3, Plays everywhere") and tap("Export", 0.4, last=True): shot("8-exporting")
@@ -184,7 +190,7 @@ def screenshots():
         note(f"And back from the lyrics, touched at {lyrics + 60}, to {where()}", where() == line)
     step("10-song-menu", "Options for this song")
     for _ in range(2): adb("shell", "input", "keyevent", "BACK"); time.sleep(1.5)
-    step("11-create", "Create"); step("11-account", "Account"); step("11-backup", "Back up all songs", 5); adb("shell", "input", "keyevent", "BACK"); time.sleep(1); step("11-home", "Home"); tap("Continue", 3); step("11-new-track", "Add track", last=True); step("11-drums", "Drum machine")
+    step("11-create", "Create"); step("11-account", "Account"); step("11-google", "Sign in with Google", 6); adb("shell", "input", "keyevent", "BACK"); time.sleep(2); shot("11-google-back"); step("11-backup", "Back up all songs", 5); adb("shell", "input", "keyevent", "BACK"); time.sleep(1); step("11-home", "Home"); tap("Continue", 3); step("11-new-track", "Add track", last=True); step("11-drums", "Drum machine")
 
 
 def pitch():

@@ -4,11 +4,13 @@
 
 import { Asset as BundledFile } from 'expo-asset';
 
-import { addImport, addRounds, addTake, regions, treatRegion, UNTREATED, songLength, vocalIndex } from './edit';
+import { addFix, addImport, addRounds, addTake, regions, silentPart, treatRegion, UNTREATED, songLength, vocalIndex } from './edit';
 import { addEffect, applyPreset, PRESETS, UNITS } from './effects';
 import { engine, LEVELS, suggestedLevel, type Level, type Status } from './engine';
 import { createProject, engineEffects, toEngineSong, type Project } from './format';
+import { setPoints } from './lanes';
 import { player } from './player';
+import { addGroup, addShared } from './routes';
 import { masterChain, setFinish } from './master';
 import { changeTune, NOTES, notesOf, readNotes, setKey, sungUri, tuneText } from './tune';
 import { assetUri, findNotes, beginTake, coverUri, deleteFile, deleteProject, setCover, exportFile, newAudioFile, openProject, saveProject, backupFile, openBackup, packSongs, sizeOf } from './storage';
@@ -170,6 +172,45 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     await load({ ...project, tracks: Array.from({ length: 8 }, (_, i) => ({ ...vocal, id: `t${i}` })) });
     const s = await playFor(Math.min(options.seconds, 60));
     return { pass: s.missedFrames === 0 && s.load95 < 0.7, detail: `${8 * vocal.effects.length} effects running: ${describe(s)} (limit 70%)` };
+  });
+
+  await check('Lines, groups, a shared echo, and making room for another track', async () => {
+    const beat = project.tracks[0].id, line = [{ frame: 0, value: 0, curve: 'hold' as const }, { frame: 48000, value: -60, curve: 'hold' as const }, { frame: 96000, value: 0, curve: 'hold' as const }];
+    let p = setPoints(project, beat, 'gainDb', line);
+    // The voice stays out of it, so only the line is heard.
+    p = { ...p, tracks: p.tracks.map((t, i) => (i ? { ...t, mute: true } : t)) };
+    const g = addGroup(p, beat)!; p = g.project;
+    p = { ...p, tracks: p.tracks.map((t) => (t.id === g.id ? { ...t, gainDb: -6 } : t)) };
+    const out = exportFile(p), song = toEngineSong(p, assetUri(p)).song;
+    await engine.exportWav(song, out.uri, 24);
+    const peaks = await Promise.all([[4800, 40000], [52000, 40000], [100000, 40000]].map(([from, long]) => engine.peakBetween(out.uri, from, long)));
+    deleteFile(out.uri);
+    // The same while it plays: other lines, other ways and another ear, all without a stop.
+    p = addShared(p, 'echo', beat)!.project; p = addEffect(p, beat, UNITS.find((x) => x.id === 'comp')!)!.project;
+    await load(p); await engine.play(0); await wait(700);
+    const ok = [engine.setLanes(0, [{ target: 'gain', points: '0,-3,0;' }]), engine.setRoute(0, -1, []), engine.setKey(0, p.tracks[0].effects.length - 1, 1), engine.holdKnob(0, 'gain'), engine.setTrackGain(0, 0.5), engine.holdKnob(0, '')];
+    await wait(900);
+    const s = engine.status(); await engine.stop();
+    return { pass: peaks[0] > 0.02 && peaks[1] < 0.0005 && peaks[2] > 0.02 && ok.every(Boolean) && s.missedFrames === 0 && s.state === 'playing', detail: `Loud, silent, loud: ${peaks.map((x) => x.toFixed(4)).join(', ')}. Changed live: ${ok.filter(Boolean).length} of ${ok.length}, ${s.missedFrames} missed frames` };
+  });
+
+  await check('Sing one line again', async () => {
+    const at = vocalIndex(project), t = project.tracks[at], c = t.clips.find((x) => x.type === 'audio')!, from = c.type === 'audio' ? c.startFrame + 48000 : 0, part = { start: from, end: from + 48000 }, target = newAudioFile(project);
+    await load(silentPart(project, t.id, part.start, part.end));
+    await engine.record(target.uri, 0);
+    await wait(3400);
+    const take = await engine.stop(), again = addFix(project, { id: target.id, file: target.file, kind: 'recording', name: 'Line', channels: 1, frames: take.frames, sampleRate: 48000 }, take.startFrame, part, Math.max(0, take.delayMs), t.id);
+    const mine = again.tracks[at].clips.filter((x) => x.type === 'audio' && x.asset === target.id);
+    await load(again); await engine.play(0); await wait(500); const s = engine.status(); await engine.stop();
+    const one = mine[0]?.type === 'audio' ? mine[0] : null;
+    return { pass: mine.length === 1 && !!one && Math.abs(one.startFrame - part.start) <= 240 && Math.abs(one.startFrame + one.lengthFrames - part.end) <= 240 && s.state === 'playing', detail: one ? `New from ${(one.startFrame / 48000).toFixed(3)} to ${((one.startFrame + one.lengthFrames) / 48000).toFixed(3)} seconds, the rest is as it was` : 'The line was not found' };
+  });
+
+  await check('Google Drive: ready to be asked', async () => {
+    const files = await engine.filesIn(assetUri(project)(project.assets[0]).split('/audio/')[0]), net = engine.network();
+    // Nobody is signed in here, so the answer has to be a clear no and never a hanging app.
+    const said = await Promise.race([engine.cloudCall('nobody@example.com', 'GET', '/drive/v3/files').then(() => 'It answered', (e) => String(e instanceof Error ? e.message : e)), wait(15000).then(() => 'No answer in 15 seconds')]);
+    return { pass: Object.keys(files).length >= project.assets.length && said !== 'No answer in 15 seconds' && said !== 'It answered', detail: `${Object.keys(files).length} files of this song, network: ${net}. Without an account: ${said.slice(0, 160)}` };
   });
 
   await check('Every Milli effect, and another preset without a gap', async () => {
@@ -357,7 +398,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   deleteProject(project.id);
   return {
-    app: '0.10.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: '0.11.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }

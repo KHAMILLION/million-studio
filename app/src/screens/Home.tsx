@@ -21,6 +21,7 @@ import { anchorAt, AskName, Button, Dots, Heading, Later, Menu, Round, Tap, Txt,
 import { KeptScroll, useKept } from '../ui/keep';
 import { Sideways } from '../ui/swipe';
 import { C } from '../ui/theme';
+import { cloud } from '../drive';
 import { useBackup } from './Account';
 import { useBelow } from './Bottom';
 import { dayText, lengthText, momentText } from '../ui/time';
@@ -30,7 +31,7 @@ import { dayText, lengthText, momentText } from '../ui/time';
 function useSongs(deleted = false) {
   const [songs, setSongs] = useState<S.SongInfo[] | null>(null);
   const load = useCallback(async () => setSongs(await S.listProjects(deleted)), [deleted]);
-  useEffect(() => { setSongs(null); void load(); }, [load]);
+  useEffect(() => { setSongs(null); void load(); return cloud().onSongs(() => void load()); }, [load]);
   return { songs, load };
 }
 
@@ -131,7 +132,7 @@ export function Songs() {
       {naming.dialog}
       <Menu pop title={menu?.title} onClose={() => setMenu(null)} items={menu && (deleted ? [
         { label: 'Bring back', icon: 'undo', onPress: () => { S.restoreProject(menu.id); void load(); } },
-        { label: 'Delete for good', icon: 'trash', danger: true, onPress: async () => { if (await ask({ title: 'Delete for good?', text: `"${menu.title}" and all its recordings will be erased. This cannot be undone.`, yes: 'Delete', no: 'Cancel', danger: true })) { S.deleteProject(menu.id); await load(); } } },
+        { label: 'Delete for good', icon: 'trash', danger: true, onPress: async () => { if (await ask({ title: 'Delete for good?', text: `"${menu.title}" and all its recordings will be erased. This cannot be undone.`, yes: 'Delete', no: 'Cancel', danger: true })) { S.deleteProject(menu.id); cloud().erased(menu.id); await load(); } } },
       ] : [
         { label: 'Play', icon: 'play', disabled: !menu.frames, onPress: () => player().toggle(menu.id, '') },
         { label: 'Open in studio', icon: 'mixer', onPress: () => open.studio(menu.id) },

@@ -77,8 +77,14 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 70 | From Effects, Pitch and Voice the mixer button opens one strip on the left, elsewhere flat above the buttons. Its arrow opens the whole mixer | `TrackStrip` in `Mixer.tsx`, the gesture checks |
 | 71 | Every screen shows one main thing, the rest is behind a tap. When it gets crowded, something moves, nothing is squeezed | Review |
 | 72 | Nothing in the app is built or changed before the owner writes "go" | Way of working |
+| 73 | Automation for volume, left and right, every effect setting and the autotune knobs. The line opens under its track, begins where the song begins, and is drawn in the same way as it is heard. A tap adds a point, a finger moves it, two taps remove it | `app/src/lanes.ts`, `screens/Lines.tsx`, engine tests, `tests/lanes.test.ts` |
+| 74 | Moves of any knob can be written while the song plays | `studio.ts` (`write`), the gesture checks |
+| 75 | Groups, shared effects, and a compressor or gate that listens to another track | `app/src/routes.ts`, `screens/Routing.tsx`, engine tests |
+| 76 | One line can be sung again without touching the rest | `addFix` in `edit.ts`, self test |
+| 77 | The parts of a song stand on the ruler | `app/src/sections.ts`, `screens/SongParts.tsx` |
+| 78 | Songs in the user's own Google Drive, in a folder that can be seen. On Wi-Fi only, unless the user allows mobile data. Never overwrites a change it has not seen | `app/src/cloud.ts`, `DriveHttp.java`, `tests/cloud.test.ts`, `tools/drive_test.py` |
 
-Also standing: the first release works offline and has no accounts; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
+Also standing: everything works without internet and without an account; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 
 Pitch correction on vocals is part of the first release. It must be real sound processing, tested by measuring the pitch before and after.
 

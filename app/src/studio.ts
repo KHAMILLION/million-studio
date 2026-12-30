@@ -228,6 +228,8 @@ export class Studio {
   /** The studio is on the screen. From now on its state survives anything. */
   arrive = (): void => { this.open = true; this.noteSession(); if (this.left) { this.left = false; void this.reopen(); } };
   private left = false;
+  /** Is a song open in the studio right now? */
+  isOpen = (): boolean => this.open;
   /** Back from the page of the song, where it may have been renamed or changed. */
   private async reopen(): Promise<void> {
     const { project: p, version } = this.view, place = placeOf(this.view), way = this.trail;

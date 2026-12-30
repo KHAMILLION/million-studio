@@ -7,19 +7,21 @@ import * as Sharing from 'expo-sharing';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { ask } from '../ask';
+import { cloud, useCloud, type CloudView } from '../drive';
 import { engine } from '../engine';
 import { player } from '../player';
 import * as S from '../storage';
 import { studio } from '../studio';
 import { Icon } from '../ui/icons';
 import { KeptScroll } from '../ui/keep';
-import { Button, Card, Heading, Later, Line, Row, Sheet, Tap, Txt, u } from '../ui/parts';
+import { Button, Card, Heading, Line, Row, Sheet, Toggle, Txt, u } from '../ui/parts';
 import { C } from '../ui/theme';
 import { useBelow } from './Bottom';
 import { mb, tidyStorage } from './Settings';
 
-// The songs, and how to keep them safe. Today that is one file to put
-// somewhere else. Signing in and keeping them online come later.
+// The songs, and how to keep them safe: in the user's own Google Drive, by
+// itself, or in one file to put somewhere else.
 
 /** Makes one file of some songs, and then asks where it should go. */
 export function useBackup() {
@@ -43,10 +45,31 @@ export function useBackup() {
 }
 const ids = (name: string) => name.replace(/\.million$/, '');
 
+/** What the songs in Drive are doing, in a few words. */
+export function cloudWords(v: CloudView, now = new Date()): string {
+  const day = v.at ? new Date(v.at) : null, time = day ? `${String(day.getHours()).padStart(2, '0')}:${String(day.getMinutes()).padStart(2, '0')}` : '', when = !day ? '' : day.toDateString() === now.toDateString() ? `, ${time}` : `, ${day.getDate()}/${day.getMonth() + 1}`;
+  return v.state === 'working' ? v.text || 'Looking at your songs' : v.state === 'wifi' ? 'Waiting for Wi-Fi' : v.state === 'offline' ? 'Waiting for the internet' : v.text || (v.at ? `Everything is saved${when}` : 'Your songs go to your Drive soon');
+}
+/** Who is signed in, and whether the songs are safe. */
+function Person() {
+  const v = useCloud(), on = !!v.account, [busy, setBusy] = useState(false);
+  const go = async () => { setBusy(true); try { await cloud().signIn(); } finally { setBusy(false); } };
+  return <>
+    <Card style={{ padding: 18, gap: 14 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}><View style={[s.face, on && { backgroundColor: C.brand }]}>{on ? <Txt style={{ fontSize: 24, fontWeight: '800', color: C.ink }}>{v.account[0].toUpperCase()}</Txt> : <Icon name="user" size={26} color={C.soft} />}</View><View style={u.grow}><Txt lines={1} style={{ fontSize: on ? 15 : 17, fontWeight: '700' }}>{on ? v.account : 'Not signed in'}</Txt><Txt style={[u.note, v.state === 'problem' && { color: C.warn }]}>{on ? cloudWords(v) : v.text || 'Your songs live on this phone'}</Txt></View>{on && v.state === 'idle' && !!v.at && <Icon name="check" color={C.brand} />}</View>
+      {on ? (v.state === 'working' ? <View style={s.rail}><View style={{ width: `${Math.max(3, v.share * 100)}%`, height: 4, borderRadius: 2, backgroundColor: C.brand }} /></View> : null)
+        : <Button label="Sign in with Google" icon="cloud" kind="white" disabled={busy} onPress={go} />}
+    </Card>
+    {on && <Card><Row title="Use mobile data" note="Off: only on Wi-Fi" right={<Toggle label="Use mobile data" value={v.mobile} onChange={(x) => void cloud().setMobile(x)} />} /><Line />
+      {v.state === 'problem' && /sign in/i.test(v.text) ? <Row title="Sign in again" onPress={go} /> : <Row title="Save now" onPress={() => { engine.feel(); cloud().soon(0); }} />}<Line />
+      <Row title="Sign out" onPress={async () => { if (await ask({ title: 'Sign out?', text: 'Your songs stay on this phone and in your Google Drive.', yes: 'Sign out', no: 'Cancel' })) await cloud().signOut(); }} /></Card>}
+  </>;
+}
+
 export function Account() {
   const below = useBelow(), backup = useBackup(), [songs, setSongs] = useState<S.SongInfo[]>([]), [size, setSize] = useState<number | null>(null);
   const load = async () => { setSongs(await S.listProjects()); setSize(S.sizeOf()); };
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); return cloud().onSongs(() => void load()); }, []);
   const open = async () => {
     const picked = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: false });
     if (picked.canceled) return;
@@ -62,10 +85,7 @@ export function Account() {
     <View style={u.grow}>
       <KeptScroll id={'screen/account//'} contentContainerStyle={{ paddingTop: 16, paddingBottom: below, paddingHorizontal: 14, gap: 10 }}>
         <Txt style={s.title}>Account</Txt>
-        <Card style={{ padding: 18, gap: 14 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}><View style={s.face}><Icon name="user" size={26} color={C.soft} /></View><View style={u.grow}><Txt style={{ fontSize: 17, fontWeight: '700' }}>Not signed in</Txt><Txt style={u.note}>Your songs live on this phone</Txt></View></View>
-          <Tap label="Sign in with Google" onPress={() => studio().say('Signing in comes later')} style={s.google}><Icon name="cloud" size={20} color={C.soft} /><Txt style={{ fontWeight: '700', color: C.soft }}>Sign in with Google</Txt><Later /></Tap>
-        </Card>
+        <Person />
         <View style={{ marginTop: 16, paddingHorizontal: 6 }}><Heading>Keep your songs safe</Heading></View>
         <Card><Row title="Back up all songs" note={songs.length ? `${songs.length} ${songs.length === 1 ? 'song' : 'songs'} in one file` : 'No songs yet'} onPress={() => backup.make(songs.map((x) => x.id), 'Million Studio songs')} /><Line /><Row title="Open a backup" note="Nothing here is replaced" onPress={open} /></Card>
         <Card style={{ marginTop: 10 }}><Row title="Storage" value={size === null ? undefined : mb(size)} onPress={() => tidyStorage(size ?? 0, undefined, load)} /></Card>
@@ -76,5 +96,5 @@ export function Account() {
 }
 const s = StyleSheet.create({
   title: { fontSize: 30, fontWeight: '800', letterSpacing: -0.6, paddingHorizontal: 6, marginBottom: 8 }, face: { width: 54, height: 54, borderRadius: 27, backgroundColor: '#222522', alignItems: 'center', justifyContent: 'center' },
-  google: { height: 50, borderRadius: 25, backgroundColor: '#232723', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  rail: { height: 4, borderRadius: 2, backgroundColor: '#2C302C', overflow: 'hidden' },
 });

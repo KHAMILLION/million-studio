@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BackHandler, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { cloud } from '../drive';
 import { engine } from '../engine';
 import { newId, type LyricSection } from '../format';
 import { nameSections, SECTIONS, syllables } from '../guide';
@@ -38,6 +39,7 @@ export function StudioScreen() {
     if (leaving.current) return;
     leaving.current = true;
     await st.leave();
+    cloud().soon();
     nav.out(st.view.project.id);
   };
   useEffect(() => { st.arrive(); }, [st]);
