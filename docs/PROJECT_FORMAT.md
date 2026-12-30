@@ -1,8 +1,8 @@
-# Million Studio project format, version 0.11.0
+# Million Studio project format, version 0.12.0
 
 This document may be used by anyone, for any program, under CC BY 4.0. The reference implementation is `app/src/format.ts`.
 
-A project is a folder. For sharing it will be packed as a zip file ending in `.million` (planned).
+A project is a folder. For sharing it is packed as a zip file ending in `.million`: the project file and every sound it needs. In Google Drive a song stays a folder, because sounds are only sent once, and its project file there is called "Name of the song.million".
 
 | Item | Contents |
 | --- | --- |
@@ -10,6 +10,7 @@ A project is a folder. For sharing it will be packed as a zip file ending in `.m
 | `project.json.bak` | The save before it |
 | `audio/` | Imported beats and recordings, as WAV at 48 kHz |
 | `exports/` | Finished songs. Not part of the project itself |
+| `before.json` | The song as it was when the studio was opened, while there are changes nobody has saved or thrown away yet |
 | `versions/` | Earlier versions of `project.json`, each as `{ at, note, project }` |
 | `cache/` | Anything that can be rebuilt. Always safe to delete |
 
@@ -144,3 +145,4 @@ Sound is placed in frames and notes in ticks. A vocal must stay exactly where it
 | 0.9.0 | Any effects in any order, six new ones, and one `blend` over all of them in place of `amount` in `preset`. A track with all four old effects switched off becomes a track without effects |
 | 0.10.0 | `color` ("#5AA9FF") and `input` ("phone", "earphones", "usb") on a track, and lyrics whose `kind` and `name` are empty. All may be left out |
 | 0.11.0 | Tracks of type `group` and `shared`, `out` and `sends` on a track, `key` on an effect, automation of switches, shares and pitch correction, and song `parts`. All may be left out |
+| 0.12.0 | A clip may be longer than its sound. It is silent there |

@@ -83,7 +83,7 @@ export function Ruler() {
       onPanResponderGrant: (e) => {
         const n = now.current;
         gliding = studio().grab(); finger.reset();
-        was = marked(); mode = ''; const { pageX, pageY } = e.nativeEvent; from = studio().clock.position; at = from + (e.nativeEvent.locationX + RULER_LEFT - n.middle) / n.scale;
+        was = marked(); mode = ''; const { pageX, pageY } = e.nativeEvent; from = studio().clock.position; at = from + (pageX - n.middle) / n.scale;
         const edge = Math.min(EDGE / n.scale, (was.end - was.start) / 3);
         if (was.on && studio().view.mode !== 'recording') { if (Math.abs(at - was.start) < edge) mode = 'left'; else if (Math.abs(at - was.end) < edge) mode = 'right'; else if (at > was.start && at < was.end) mode = 'move'; }
         if (!mode) mode = 'scrub';
@@ -217,7 +217,7 @@ export function Tracks() {
       onPanResponderGrant: (e) => {
         const now = act.current;
         gliding = studio().grab(); finger.reset(); last = 0; ready = false;
-        mode = ''; x0 = e.nativeEvent.locationX; y0 = e.nativeEvent.locationY; from = studio().clock.position; row = now.tops.findIndex((y, i) => y0 >= y && y0 < (now.tops[i + 1] ?? Infinity) && y0 < y + ROW); if (row < 0) row = now.list.length;
+        mode = ''; x0 = e.nativeEvent.pageX; y0 = e.nativeEvent.locationY; from = studio().clock.position; row = now.tops.findIndex((y, i) => y0 >= y && y0 < (now.tops[i + 1] ?? Infinity) && y0 < y + ROW); if (row < 0) row = now.list.length;
         const at = from + (x0 - now.middle) / now.scale, near = EDGE / now.scale, { pageX, pageY } = e.nativeEvent;
         region = [...(now.rows[row] ?? [])].reverse().find((r) => at >= r.start && at <= r.end) ?? null;
         // While a clip tool is open, a finger only moves the song.

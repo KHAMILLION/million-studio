@@ -43,7 +43,7 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 36 | A finger scrolls the player wherever it lands. Its page also shows the lyrics and the details of the version | The virtual phone |
 | 37 | A new song name does not move the song up in the list | Storage test |
 | 38 | Copy (C) turns into paste (P). An empty place on a track offers paste. Duplicate stands beside them | The gesture checks |
-| 39 | No beginner notes for obvious things, short messages, and a green Autosaved when leaving the studio | The gesture checks |
+| 39 | No beginner notes for obvious things, short messages, and a green note when leaving the studio (from 0.12.0: Changes saved, or No changes saved) | The gesture checks |
 | 40 | Pitch correction with styles, retune speed, strength, humanize, vibrato, voice tone and harmonies | `native/million-core/src/tune.cpp`, engine tests, the self test on the phone |
 | 41 | One key for the whole song in the studio settings. Changing it moves every tuned track to the new key, also while playing | `app/src/tune.ts`, `Engine::setTune`, the gesture checks |
 | 42 | Every sung note can be seen and moved by hand, split, left as sung or reset | `screens/Pitch.tsx`, engine tests |
@@ -83,6 +83,22 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 76 | One line can be sung again without touching the rest | `addFix` in `edit.ts`, self test |
 | 77 | The parts of a song stand on the ruler | `app/src/sections.ts`, `screens/SongParts.tsx` |
 | 78 | Songs in the user's own Google Drive, in a folder that can be seen. On Wi-Fi only, unless the user allows mobile data. Never overwrites a change it has not seen | `app/src/cloud.ts`, `DriveHttp.java`, `tests/cloud.test.ts`, `tools/drive_test.py` |
+| 79 | The timeline goes on beyond the last clip, also in an empty song | `FAR` in `studio.ts`, the gesture checks |
+| 80 | Clips never lie on each other. What is put down cuts what is under it, and dragging the edge brings the sound back | `cutUnder` in `edit.ts` and its tests |
+| 81 | Paste begins exactly at the line. Duplicate stands right behind the clip | Editing tests |
+| 82 | Holding an empty place and pulling chooses several clips, to move, copy, merge or delete together | `Timeline.tsx`, the gesture checks |
+| 83 | A clip may go on in silence. On export the silent end is left or cut | `cutRemainder`, `exportform.ts` |
+| 84 | Nothing is saved without asking: Save, Discard or Back to studio. Discard can be undone | `leaving` in `studio.ts`, the gesture checks |
+| 85 | Leaving a changed preset asks too | `leavingRack`, the gesture checks |
+| 86 | Undo and redo say what they took back | `Step` in `studio.ts` |
+| 87 | The song player goes on outside the app, with a card in the notifications and on the lock screen | `PlayerService.kt`, the virtual phone |
+| 88 | Stopping sets the spot for the button beside Record. Two taps go to the beginning, and there it does nothing | `toMark` |
+| 89 | At Untouched every autotune style is the voice as recorded, and grows from there | `styleShare` in `tune.ts`, engine test |
+| 90 | Lyrics can move by themselves, as fast as the syllables of the line and the tempo ask for | `beatsOf` in `guide.ts` and its tests |
+| 91 | A song can leave the app as one `.million` file, and is called that in Google Drive | `storage.ts`, `cloud.ts` |
+| 92 | The first start asks for the artist name, what they do and their age group. It stays on the phone | `screens/Welcome.tsx` |
+| 93 | Tapping the clock changes what it counts: time, bars, milliseconds or film frames | `ui/time.ts` |
+| 94 | Things come in from the top with a short fade | `ui/come.tsx` |
 
 Also standing: everything works without internet and without an account; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 

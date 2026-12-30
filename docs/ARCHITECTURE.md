@@ -9,7 +9,7 @@ A second rule follows from it: **JavaScript is never part of the sound.** React 
 | Layer | Language | Knows about |
 | --- | --- | --- |
 | Screens (`app/src/screens`, `app/src/ui`) | TypeScript | The studio |
-| Studio (`studio.ts`) | TypeScript | Songs, undo, autosave, and commands to the engine |
+| Studio (`studio.ts`) | TypeScript | Songs, undo, saving, and commands to the engine |
 | Project (`format.ts`, `edit.ts`) | TypeScript | Nothing else. No Android, no engine |
 | Android module (`app/modules/million-engine`) | Kotlin, C++ | Android's media tools, files, passing calls on |
 | Million Core (`native/million-core`) | C++17 | Nothing else. No Android, no React |
@@ -63,7 +63,7 @@ Every track has room for two chains of effects. Another preset is built beside t
 
 ### Pictures
 
-The units and preset covers are our own designs. `art/` holds the Blender scripts that make them, and what they make is in `app/assets/units`. The knobs, needles and lamps are separate layers, so the app can move them.
+The units and the pictures of the presets are our own. The pictures are made with Blender by `art/places.py`, not taken from anywhere. `art/` holds the Blender scripts that make them, and what they make is in `app/assets/units`. The knobs, needles and lamps are separate layers, so the app can move them.
 
 ### One mixer
 
@@ -99,7 +99,11 @@ Before a take starts, the project is saved and a small note is written beside it
 
 The same goes for the whole session. While the studio is open, a small file (`session.json`) says which song is open, where in it the user is, and which tab, panel and track they were using. It is written at most once a second, and at once when the app leaves the screen. Leaving the studio with the back button removes it. If it is still there at the next start, Android closed the app, and the studio opens at that place. If opening it fails twice, the app starts normally and the song waits in the list.
 
-Every edit saves the song at once. Text is saved half a second after the last letter.
+Every edit is written down at once, so a crash loses nothing. Text is written half a second after the last letter. But a change belongs to the song only when the user says so. Before the first change the song as it was goes into `before.json`. On leaving, Save removes that file, and Discard puts it back; what was thrown away stays in `discarded.json` until the next change, so it can be undone. Songs with open changes are not sent to Google Drive.
+
+## Playing outside the app
+
+The song player belongs to an Android service (`PlayerService.kt`) that shows the card in the notifications and on the lock screen, with pause, next, previous and the place in the song. The service holds no sound itself: it asks the engine where it is twice a second and passes the buttons on. It ends when the player is closed, or ten minutes after a pause. Pulling out the earphones pauses. The studio does not play on outside, and a recording ends when the app is left.
 
 ## Adding iPhone later
 

@@ -46,7 +46,7 @@ export const LaneView = memo(function LaneView({ track, target, m, scale, top = 
     return PanResponder.create({
       onStartShouldSetPanResponder: () => !!act.current.g, onShouldBlockNativeResponder: () => false, onPanResponderTerminationRequest: () => mode === '' && picked < 0,
       onPanResponderGrant: (e) => {
-        gliding = st.grab(); finger.reset(); last = 0; mode = ''; x0 = e.nativeEvent.locationX; y0 = e.nativeEvent.locationY; from = st.clock.position; now = act.current.points; picked = -1;
+        gliding = st.grab(); finger.reset(); last = 0; mode = ''; x0 = e.nativeEvent.pageX; y0 = e.nativeEvent.locationY; from = st.clock.position; now = act.current.points; picked = -1;
         let near = REACH;
         if (act.current.v.mode !== 'recording' && !gliding) now.forEach((q, i) => { const d = Math.hypot(xOf(q.frame) - x0, (yOf(q) - y0) * 0.8); if (d < near) { near = d; picked = i; } });
         if (picked >= 0) onBusy(true);

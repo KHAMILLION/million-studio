@@ -83,6 +83,12 @@ def bounds(label):
     return (0, 300, 1080, 1500)
 
 
+def named(start):
+    """The whole name of the first thing that begins like this."""
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+    return next((n.get("content-desc") for n in ET.fromstring(adb("shell", "cat", "/sdcard/ui.xml")).iter("node") if (n.get("content-desc") or "").startswith(start)), f"nothing begins with {start!r}")
+
+
 def tap(label, wait=2, last=False):
     """Presses a button by the name a screen reader would say."""
     adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
@@ -122,6 +128,8 @@ def killed_while_recording():
 
 def screenshots():
     """Pictures of the real screens, and a check that the buttons can be found."""
+    # The first start asks for a name once.
+    shot("0-welcome"); note("The first start asks who is here", tap("Skip for now", 3))
     tap("Close panel")
     # A tap in the middle of the first track picks the clip that was just recorded.
     x0, y0, x1, y1 = bounds("Timeline with 1 tracks")
@@ -153,16 +161,16 @@ def screenshots():
     a, b = bounds("Lyrics"), bounds("Advanced"); adb("shell", "input", "swipe", str((a[0] + a[2]) // 2), str((a[1] + a[3]) // 2), str((b[0] + b[2]) // 2), str((a[1] + a[3]) // 2), "500"); time.sleep(2); shot("7-advanced")
     note("Sliding along the menu opens Advanced", bounds("Vocal Align") != (0, 300, 1080, 1500))
     step("7-automation", "Automation"); tap("Add a line"); tap("Vocal", last=True); step("7-automation-knobs", "Volume", last=True); lane = bounds("Line of Volume, Vocal. 0 points")
-    for x, y in ((420, 30), (520, 100), (640, 40)): adb("shell", "input", "tap", str(x), str(lane[1] + y)); time.sleep(1.5)
+    for x, y in ((420, 30), (520, 100), (640, 40)): adb("shell", "input", "tap", str(x), str(lane[1] + y)); time.sleep(1.5); print("      " + named("Line of Volume"))
     shot("7-automation-points"); note("Taps put points on a line", bounds("Line of Volume, Vocal. 3 points") != (0, 300, 1080, 1500)); tap("Back")
     step("7-routing", "Routing"); tap("Add a group or a shared effect"); step("7-routing-add", "Group", last=True); tap("Add a group or a shared effect"); step("7-routing-shared", "Shared reverb"); tap("Back")
-    for x in ("Vocal Align", "Time FX", "Mix Snapshots"): step("7-" + x.lower().replace(" ", "-"), x); tap("Back")
-    tap("Tracks"); step("7-parts", "Song parts"); step("7-parts-verse", "Verse", last=True); a = bounds("Timeline with 1 tracks"); adb("shell", "input", "tap", str((a[0] + a[2]) // 2 + 60), str(a[1] + 60)); time.sleep(1); tap("More for this clip"); step("7-line-again", "Sing one line again", 3); tap("Record", 7); shot("7-line-recording"); time.sleep(5); shot("7-line-done"); tap("Done"); step("7-mixer-groups", "Mixer"); tap("Mixer")
+    for x in ("Vocal Align", "Time FX", "Mix Snapshots"): down(1100, 500); step("7-" + x.lower().replace(" ", "-"), x); tap("Back")
+    tap("Settings"); down(1100, 500); step("7-parts", "Song parts"); step("7-parts-verse", "Verse", last=True); tap("Tracks"); a = bounds("Timeline with 1 tracks"); adb("shell", "input", "tap", str((a[0] + a[2]) // 2 + 60), str(a[1] + 60)); time.sleep(1); tap("More for this clip"); step("7-line-again", "Sing one line again", 3); tap("Record", 7); shot("7-line-recording"); time.sleep(5); shot("7-line-done"); tap("Done"); step("7-mixer-groups", "Mixer"); tap("Mixer")
     step("7-settings", "Settings"); across(1010, 460, 60); shot("7-settings-recording"); note("Swiping a page opens the next one", bounds("Delay fix") != (0, 300, 1080, 1500)); step("7-settings-engine", "Audio Engine", 4); tap("Song"); down(1100, 200); down(1100, 200); shot("7-settings-loop"); step("8-export", "Export")
     tap("Quality: 24-bit, 48 kHz, stereo"); down(1000, 400); shot("8-quality"); down(400, 1000)
     if tap("MP3, Plays everywhere") and tap("Export", 0.4, last=True): shot("8-exporting")
     time.sleep(4)
-    step("9-back", "Back"); step("10-home", "Leave the studio", 0.5); time.sleep(2); tap("Songs"); step("10-song", "Open Automatic test")
+    step("9-back", "Back"); step("9-leaving", "Leave the studio"); step("10-home", "Save", 0.5, True); time.sleep(2); down(1100, 300); shot("10-home-lower"); tap("Songs"); step("10-song", "Open Automatic test")
     step("10-song-playing", "Play")
     # Android cannot list the buttons while something moves, so the old list still says Play and the same place pauses it.
     tap("Play"); step("10-player", "Open the player. Automatic test")
@@ -188,9 +196,25 @@ def screenshots():
         lyrics = height("Lyrics")
         swipe(lyrics + 60 if lyrics else 900, 500); swipe(500, 700)
         note(f"And back from the lyrics, touched at {lyrics + 60}, to {where()}", where() == line)
+    background()
     step("10-song-menu", "Options for this song")
     for _ in range(2): adb("shell", "input", "keyevent", "BACK"); time.sleep(1.5)
     step("11-create", "Create"); step("11-account", "Account"); step("11-google", "Sign in with Google", 6); adb("shell", "input", "keyevent", "BACK"); time.sleep(2); shot("11-google-back"); step("11-backup", "Back up all songs", 5); adb("shell", "input", "keyevent", "BACK"); time.sleep(1); step("11-home", "Home"); tap("Continue", 3); step("11-new-track", "Add track", last=True); step("11-drums", "Drum machine")
+
+
+def background():
+    """The song goes on when the app is left, and the phone's own buttons reach it."""
+    state = lambda: (re.search(r"package=" + re.escape(PACKAGE) + r".*?state=PlaybackState \{state=(?:[A-Z]+\()?(\d)", adb("shell", "dumpsys", "media_session", check=False), re.S) or [0, "0"])[1]
+    print("      before: " + state())
+    if state() != "3": tap("Play", 2, True)
+    print("      playing: " + state()); adb("shell", "input", "keyevent", "HOME"); time.sleep(4)
+    note(f"The song plays on outside the app, state {state()}", state() == "3")
+    adb("shell", "cmd", "statusbar", "expand-notifications"); time.sleep(3); shot("10-outside"); adb("shell", "cmd", "statusbar", "collapse"); time.sleep(1)
+    adb("shell", "input", "keyevent", "127"); time.sleep(2); note(f"The phone's pause button reaches it, state {state()}", state() == "2")
+    adb("shell", "input", "keyevent", "126"); time.sleep(2); note(f"And its play button, state {state()}", state() == "3")
+    adb("shell", "input", "keyevent", "127"); time.sleep(1)
+    adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1", check=False); time.sleep(3); shot("10-back-inside")
+    fatal = [l for l in adb("logcat", "-d", "-v", "raw", check=False).splitlines() if "FATAL EXCEPTION" in l or "ForegroundService" in l]; print("\n".join(fatal[:10]))
 
 
 def pitch():

@@ -31,7 +31,7 @@ export function PartStrip() {
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true, onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (e) => {
-        const a = act.current, { pageX, pageY } = e.nativeEvent; mode = ''; finger.reset(); gliding = st.grab(); from = st.clock.position; at = from + (e.nativeEvent.locationX - a.middle) / a.scale;
+        const a = act.current, { pageX, pageY } = e.nativeEvent; mode = ''; finger.reset(); gliding = st.grab(); from = st.clock.position; at = from + (pageX - a.middle) / a.scale;
         const all = partsOf(a.p), near = all.find((x) => Math.abs(x.startFrame - at) * a.scale < 16 && x.startFrame > 0);
         part = near ?? [...all].reverse().find((x) => x.startFrame <= at) ?? null; edge = !!near;
         if (part && !gliding) { const id = part.id; timer = setTimeout(() => { if (mode === '') { mode = 'done'; engine.feel('lift'); st.letGo(); anchorAt(pageX, pageY); setMenu(id); } }, 380); }

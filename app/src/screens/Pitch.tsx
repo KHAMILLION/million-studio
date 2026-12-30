@@ -124,7 +124,7 @@ function NoteLane({ height, chosen, onChoose, onOpen }: { height: number; chosen
       // The small picture stands in a page that scrolls, so it lets go of a finger that moves up or down.
       onStartShouldSetPanResponder: () => true, onPanResponderTerminationRequest: () => !act.current.onChoose && mode === '', onShouldBlockNativeResponder: () => !!act.current.onChoose,
       onPanResponderGrant: (e) => {
-        const now = act.current, { locationX: x, locationY: at } = e.nativeEvent;
+        const now = act.current, { pageX: x, locationY: at } = e.nativeEvent;
         gliding = studio().grab(); finger.reset(); mode = ''; from = studio().clock.position; on = null;
         if (gliding || !now.onChoose) return;
         const frame = from + (x - now.middle) / now.scale, near = 8 / now.scale, midi = now.hi + 0.5 - at / now.row, reach = Math.max(1, 22 / now.row);
