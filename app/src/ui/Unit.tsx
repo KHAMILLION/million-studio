@@ -50,7 +50,7 @@ function Needle({ W, seen }: { W: number; seen: Seen }) {
   const n = SPOTS.comp.needle![0], [x, y] = n.at, turn = useGlide(onScale(seen.reduction)), long = (n.r + 0.012) * W, short = 0.088 * W;
   return <>
     <Animated.View pointerEvents="none" style={{ position: 'absolute', left: x * W - 1, top: y * W - long, width: 2, height: long * 2, transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['-50deg', '50deg'] }) }] }}><View style={{ height: long - short, borderRadius: 1, backgroundColor: '#1A0E08' }} /></Animated.View>
-    <Txt style={{ position: 'absolute', left: 0, right: 0, top: 0.332 * W, textAlign: 'center', fontSize: W * 0.036, fontWeight: '700', color: '#241A10', fontVariant: ['tabular-nums'] }}>{`${seen.reduction < -0.05 ? seen.reduction.toFixed(1) : '0.0'} dB`}</Txt>
+    <Txt style={{ position: 'absolute', left: 0.215 * W, top: 0.372 * W, fontSize: W * 0.036, fontWeight: '700', color: '#241A10', fontVariant: ['tabular-nums'] }}>{`${seen.reduction < -0.05 ? seen.reduction.toFixed(1) : '0.0'} dB`}</Txt>
   </>;
 }
 /** Lamps in a row, lit by number. */

@@ -149,7 +149,7 @@ export function Tuner() {
 
 const s = StyleSheet.create({
   tool: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 72, paddingHorizontal: 12, borderRadius: 20, backgroundColor: C.card }, icon: { width: 46, height: 46, borderRadius: 23, backgroundColor: '#222522', alignItems: 'center', justifyContent: 'center' }, small: { fontSize: 15, fontWeight: '700', paddingHorizontal: 18, marginTop: 18, marginBottom: 10 }, ring: { position: 'absolute', left: 0, top: 0, borderRadius: 16, borderWidth: 3, borderColor: C.white },
-  door: { height: 118, borderRadius: 22, backgroundColor: C.card, overflow: 'hidden', justifyContent: 'center' }, doorText: { width: '54%', paddingLeft: 18 }, art: { position: 'absolute' },
+  door: { height: 118, borderRadius: 22, backgroundColor: C.card, overflow: 'hidden', justifyContent: 'center' }, doorText: { width: '50%', paddingLeft: 18 }, art: { position: 'absolute' },
   top: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 54, paddingLeft: 4, paddingRight: 16 }, disc: { width: 60, height: 60, borderRadius: 30, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }, name: { fontSize: 13, fontWeight: '600', color: C.soft, marginTop: 7 }, about: { textAlign: 'center', color: C.soft, fontSize: 14 },
   scale: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, needle: { position: 'absolute', width: 8, height: 46, borderRadius: 4, marginLeft: -4 },
 });

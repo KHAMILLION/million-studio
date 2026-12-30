@@ -5,6 +5,7 @@
 #include "support.h"
 
 #include <fstream>
+#include <sstream>
 #include <unistd.h>
 
 #include "million/analysis.h"
@@ -845,6 +846,18 @@ TEST(master, "Mastering: every colour and amount lands near its loudness, below 
     if (count % 4 == 1) { std::vector<float> m; const auto y = loadWav(tmp("mo.wav")); for (size_t i = 0; i < y.size(); i += 2) m.push_back(y[i]); std::vector<double> bands; for (double hz : {55.0, 440.0, 3300.0, 9000.0}) { double e = 0; for (int k = -3; k <= 3; ++k) e += std::pow(strength(m, hz * (1 + 0.02 * k), 48000, 240000), 2); bands.push_back(10 * std::log10(e)); } seen.push_back(bands); }
   }
   CHECK(count == 16); for (size_t i = 0; i < seen.size(); ++i) for (size_t k = 0; k < i; ++k) { double d = 0; for (size_t b = 0; b < 4; ++b) d = std::max(d, std::fabs(seen[i][b] - seen[k][b])); CHECK(d > 1.2); }
+}
+TEST(presets, "Effects: every preset leaves the voice about as loud, never over the top, and really different from the others") {
+  const auto x = sing(phrase(57, {0, 3, 5, -99, 7, 3, 0, 5, -99, 3}), 0.05); saveWav(tmp("pv.wav"), x, 1); auto song = oneClip(tmp("pv.wav"), int64_t(x.size())); const double was = Engine::measureMix(song).lufs; scaleWav("pv.wav", float(std::pow(10, (-20 - was) / 20)));
+  std::string at = __FILE__; at = at.substr(0, at.rfind("native")) + "app/tests/presets.txt"; std::ifstream file(at); CHECK(file.good()); int count = 0; std::vector<std::vector<double>> seen;
+  for (std::string line; std::getline(file, line); ++count) {
+    std::stringstream parts(line); std::string name, part; std::getline(parts, name, '|'); song.tracks[0].effects.clear();
+    while (std::getline(parts, part, '|')) { EffectSpec e; const size_t gap = part.find(' '); e.type = part.substr(0, gap); e.enabled = true; std::stringstream list(part.substr(gap + 1)); for (std::string v; std::getline(list, v, ';');) e.params.push_back({v.substr(0, v.find('=')), std::stof(v.substr(v.find('=') + 1))}); CHECK(makeEffect(e.type) != nullptr); song.tracks[0].effects.push_back(e); }
+    CHECK(Engine::exportWav(song, tmp("po.wav"), 24).ok); const auto l = measureLoudness(tmp("po.wav")); std::cout << "    " << name << ": " << l.lufs + 20 << " dB, peak " << l.peakDb << " dB\n"; CHECK(l.lufs > -21.5 && l.lufs < -12 && l.peakDb < 0);
+    std::vector<float> m; const auto y = loadWav(tmp("po.wav")); double mid = 0, side = 0; for (size_t i = 0; i < y.size(); i += 2) { m.push_back(y[i]); mid += std::pow(y[i] + y[i + 1], 2); side += std::pow(y[i] - y[i + 1], 2); }
+    std::vector<double> bands; for (double hz : {220.0, 660.0, 1800.0, 4000.0, 9000.0}) { double e = 0; for (int k = -6; k <= 6; ++k) e += std::pow(strength(m, hz * (1 + 0.015 * k), 48000, 240000), 2); bands.push_back(10 * std::log10(e + 1e-12)); } bands.push_back(l.lufs); bands.push_back(10 * std::log10((side + 1e-9) / mid)); seen.push_back(bands);
+  }
+  CHECK(count >= 16); for (size_t i = 0; i < seen.size(); ++i) for (size_t k = 0; k < i; ++k) { double d = 0; for (size_t b = 0; b < seen[i].size(); ++b) d = std::max(d, std::fabs(seen[i][b] - seen[k][b])); CHECK(d > 1.5); }
 }
 TEST(measureLong, "Mastering: a long song is judged from a few places, close to all of it, and can be stopped") {
   auto x = madeSong(90); for (size_t i = 0; i < x.size(); ++i) if (i / 96000 < 12) x[i] *= 0.15f; saveWav(tmp("ml.wav"), x, 2); auto song = oneClip(tmp("ml.wav"), 48000 * 90); song.masterGain = 0.1f; song.master = {{"million.limiter", true, {{"gainDb", 20.0f}}}};

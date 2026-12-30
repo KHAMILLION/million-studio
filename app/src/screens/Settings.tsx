@@ -59,7 +59,7 @@ function Tempo() {
     </Block>
   );
 }
-const SHORT: Record<string, string> = { harmonic: 'Harm. minor', melodic: 'Melod. minor', majorPenta: 'Major pent.', minorPenta: 'Minor pent.' };
+const SHORT: Record<string, string> = { harmonicMinor: 'Harm. minor', melodicMinor: 'Mel. minor', majorPentatonic: 'Major penta', minorPentatonic: 'Minor penta' };
 /** Every key and every scale at once. */
 function Key() {
   const v = useStudio(), st = studio(), key = v.project.key ?? { root: 0, scale: 'chromatic' }, all = key.scale === 'chromatic', { width } = useWindowDimensions(), room = Math.min(width, 560) - 28 - 32;
@@ -69,7 +69,7 @@ function Key() {
   return (
     <Block title="Key" right={<FindKey />}>
       <View style={s.wrap}>{NOTES.map((n, i) => cell(n, n, `Key of ${n}`, !all && key.root === i, Math.floor((room - 30) / 6), () => set({ root: i, ...(all || key.scale === 'own' ? { scale: 'major' } : {}) }), all))}</View>
-      <View style={[s.wrap, { marginTop: 10 }]}>{scales.map(([id, name]) => cell(id, name.length > 13 ? SHORT[id] ?? name : name, name, key.scale === id, Math.floor((room - 12) / 3), () => { if (id !== 'own') set({ scale: id }); }))}</View>
+      <View style={[s.wrap, { marginTop: 10 }]}>{scales.map(([id, name]) => cell(id, SHORT[id] ?? name, name, key.scale === id, Math.floor((room - 12) / 3), () => { if (id !== 'own') set({ scale: id }); }))}</View>
     </Block>
   );
 }
@@ -124,7 +124,7 @@ function EnginePart({ inside }: { inside: boolean }) {
   const tidy = async () => { if (await ask({ title: 'Storage', text: `${inside ? 'This song uses' : 'Your songs use'} ${mb(size ?? 0)}. Finished exports and helper files can be cleared. Your recordings, beats and versions always stay.`, yes: 'Clear', no: 'Cancel' })) { await tidyFiles(inside ? p.id : undefined); look(); st.say('Cleared', null, true); } };
   return <>
     <Block title="Your phone right now" right={<Txt style={{ fontSize: 13, fontWeight: '700', color: now.load >= 0.5 ? C.warn : C.brand }}>{word}</Txt>}><View style={{ flexDirection: 'row', marginTop: 12 }}><Gauge name="Power" share={now.load} text={`${Math.round(now.load * 100)}%`} warn={now.load >= 0.5} />{inside && <Gauge name="Tracks" share={p.tracks.length / most} text={`${p.tracks.length} of ${most}`} />}<Gauge name="Memory" share={now.memory} text={`${Math.round(now.memory * 100)}%`} warn={now.memory > 0.92} /></View></Block>
-    <Card style={{ paddingTop: 12 }}><Txt style={{ fontSize: 15, fontWeight: '600', paddingHorizontal: 18, marginBottom: 2 }}>Audio performance</Txt>{(Object.keys(LEVELS) as Level[]).map((l, i) => <View key={l}>{i > 0 && <Line />}<Radio title={{ basic: 'High stability', standard: 'Balanced', fast: 'Low latency' }[l]} note={`${{ basic: 'If the sound crackles', standard: 'Right for most phones', fast: 'For strong phones' }[l]}, ${LEVELS[l].tracks} tracks${l === suggestedLevel(d) ? '. Best for you' : ''}`} on={l === level} onPress={() => { engine.feel(); void st.changeSettings({ level: l }); }} /></View>)}</Card>
+    <Card style={{ paddingTop: 12 }}><Txt style={{ fontSize: 15, fontWeight: '600', paddingHorizontal: 18, marginBottom: 2 }}>Audio performance</Txt>{(Object.keys(LEVELS) as Level[]).map((l, i) => <View key={l}>{i > 0 && <Line />}<Radio title={{ basic: 'High stability', standard: 'Balanced', fast: 'Low latency' }[l]} note={`${l === suggestedLevel(d) ? 'Best for your phone' : { basic: 'If the sound crackles', standard: 'For most phones', fast: 'For strong phones' }[l]}, ${LEVELS[l].tracks} tracks`} on={l === level} onPress={() => { engine.feel(); void st.changeSettings({ level: l }); }} /></View>)}</Card>
     <Card>{inside && top && <><Row title="Heaviest effect" value={`${top.name}, ${Math.max(1, Math.round(top.share * 100))}%`} onPress={() => { const x = [...costs.keys()].map(unitOf).find((q) => q?.name === top.name); if (x) st.openUnit(x); }} /><Line /></>}
       {inside && kept !== null && <><Row title="Version history" value={`${kept} saved`} onPress={async () => { await st.leave(); nav.start({ name: 'songs' }, { name: 'song', id: p.id }); }} /><Line /></>}
       <Row title="Storage" value={size === null ? undefined : mb(size)} onPress={tidy} /><Line /><Row title="Test the engine" onPress={async () => { if (inside) { await st.leave(); nav.start({ name: 'create' }, { name: 'phoneTest' }); } else nav.go({ name: 'phoneTest' }); }} /></Card>

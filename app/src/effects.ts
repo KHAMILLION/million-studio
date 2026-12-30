@@ -41,10 +41,10 @@ export const UNITS: Unit[] = [
     knobs: [k('thresholdDb', 'Threshold', -60, 0, -18, db, 'Whatever is louder than this gets turned down.'), k('makeupDb', 'Gain', 0, 24, 3, db, 'Brings the whole voice back up afterwards.'), k('attackMs', 'Attack', 0.1, 200, 10, ms, 'How quickly it turns down. Slow lets the start of a word through.', { log: true }), k('releaseMs', 'Release', 10, 2000, 120, ms, 'How quickly it lets go again.', { log: true }), k('ratio', 'Ratio', 1, 20, 3, (n) => `${n.toFixed(1)} : 1`, 'How strongly it turns down.', { log: true }), k('mix', 'Mix', 0, 1, 1, pc, 'Blends the untouched voice back in.'), k('kneeDb', 'Knee', 0, 24, 6, db, 'How gently it begins around the threshold.', { more: true })],
     settings: [{ name: 'Smooth vocal', params: { thresholdDb: -20, ratio: 3, attackMs: 8, releaseMs: 120, makeupDb: 4, kneeDb: 6, mix: 1 } }, { name: 'Up front', params: { thresholdDb: -26, ratio: 5, attackMs: 3, releaseMs: 80, makeupDb: 7, kneeDb: 4, mix: 1 } }, { name: 'Gentle', params: { thresholdDb: -18, ratio: 2, attackMs: 20, releaseMs: 200, makeupDb: 2, kneeDb: 12, mix: 1 } }, { name: 'Side by side', params: { thresholdDb: -38, ratio: 8, attackMs: 1, releaseMs: 90, makeupDb: 14, kneeDb: 6, mix: 0.4 } }] },
   { id: 'deess', type: 'million.deesser', name: 'Milli De-ess', kind: 'De-esser', about: 'Softens sharp S sounds', group: 'Vocal', words: 'deesser de esser sibilance s sharp harsh hiss',
-    knobs: [k('amount', 'Amount', 0, 1, 0.5, pc, 'How early it reacts to a sharp S.'), k('freqHz', 'Frequency', 3000, 10000, 6500, hz, 'Where the sharp sound lies. Deeper voices need less.', { log: true }), k('rangeDb', 'Range', 0, 24, 10, db, 'The most it will turn an S down.')],
+    knobs: [k('amount', 'Amount', 0, 1, 0.5, pc, 'How early it reacts to a sharp S.'), k('freqHz', 'Frequency', 3000, 10000, 6500, hz, 'Where the sharp sound lies. Deeper voices need less.', { log: true }), k('rangeDb', 'Range', 0, 24, 10, (n) => `${n.toFixed(1)} dB`, 'The most it will turn an S down.')],
     settings: [{ name: 'Soft S', params: { amount: 0.5, freqHz: 6500, rangeDb: 8 } }, { name: 'Strong', params: { amount: 0.75, freqHz: 6000, rangeDb: 14 } }, { name: 'Bright voice', params: { amount: 0.6, freqHz: 8000, rangeDb: 10 } }] },
   { id: 'gate', type: 'million.gate', name: 'Milli Gate', kind: 'Noise gate', about: 'Cuts noise between the words', group: 'Dynamics', words: 'noise gate silence background room fan expander',
-    knobs: [k('thresholdDb', 'Threshold', -80, 0, -45, db, 'Sound quieter than this is shut out.'), k('holdMs', 'Hold', 0, 1000, 120, ms, 'How long it stays open after a word.'), k('releaseMs', 'Release', 10, 2000, 200, ms, 'How slowly it closes.', { log: true }), k('rangeDb', 'Range', 0, 80, 40, db, 'How far it turns down when it is closed.')],
+    knobs: [k('thresholdDb', 'Threshold', -80, 0, -45, db, 'Sound quieter than this is shut out.'), k('holdMs', 'Hold', 0, 1000, 120, ms, 'How long it stays open after a word.'), k('releaseMs', 'Release', 10, 2000, 200, ms, 'How slowly it closes.', { log: true }), k('rangeDb', 'Range', 0, 80, 40, (n) => `${n.toFixed(1)} dB`, 'How far it turns down when it is closed.')],
     settings: [{ name: 'Quiet room', params: { thresholdDb: -48, holdMs: 150, releaseMs: 250, rangeDb: 24 } }, { name: 'Noisy room', params: { thresholdDb: -38, holdMs: 120, releaseMs: 160, rangeDb: 40 } }, { name: 'Tight', params: { thresholdDb: -34, holdMs: 40, releaseMs: 60, rangeDb: 70 } }] },
   { id: 'limit', type: 'million.limiter', name: 'Milli Limit', kind: 'Limiter', about: 'Louder, and never over the top', group: 'Dynamics', words: 'limiter loud peak ceiling maximizer clipping',
     knobs: [k('gainDb', 'Drive', -12, 24, 0, db, 'Pushes the sound into the ceiling. More is louder and denser.'), k('ceilingDb', 'Ceiling', -12, 0, -1, db, 'Nothing gets louder than this.'), k('releaseMs', 'Release', 10, 1000, 150, ms, 'How quickly it lets go after a peak.', { log: true })],
@@ -106,8 +106,8 @@ export const PRESETS: Preset[] = [
   ready('Stadium', 'Huge, with walls far away', 'stadium', ['Hook', 'Space'], 'arena live big concert', [eq(120, -1, 2800, 3, 0.8, 2), comp(-22, 3.5, 6, 120, 5), echo(140, 0.3, 0.2), space(4.4, 0.35, 0.28)]),
   ready('Dark room', 'Deep, long reverb', 'dark', ['Space'], 'reverb deep moody', [eq(80, 1, 1800, 1, 0.8, -5), comp(-20, 3, 12, 160, 4), space(3.4, 0.75, 0.34)]),
   ready('Underwater', 'Muffled and drifting', 'under', ['Space', 'Vintage'], 'muffled filter dream', [eq(30, 3, 600, 3, 0.7, -18), eq(20, 0, 5000, -14, 0.4, -12), motion(1, 0.18, 0.6, 0.5), space(3, 0.8, 0.3)]),
-  ready('Radio', 'Thin and pushed forward', 'radio', ['Vintage', 'Rap'], 'am old speaker lofi', [eq(380, -14, 1800, 8, 0.7, -9), dirt(0.15, 0.4, 0.4), comp(-28, 8, 2, 80, 5)]),
-  ready('Phone call', 'Someone on the line', 'phone', ['Vintage', 'Rap'], 'telephone call skit intro', [eq(400, -18, 1500, 9, 0.9, -18), comp(-30, 8, 2, 90, 6), dirt(0.1, 0.25, 0.4)]),
+  ready('Radio', 'Thin and pushed forward', 'radio', ['Vintage', 'Rap'], 'am old speaker lofi', [eq(380, -14, 1800, 8, 0.7, -9), dirt(0.15, 0.4, 0.4), comp(-28, 8, 2, 80, 9)]),
+  ready('Phone call', 'Someone on the line', 'phone', ['Vintage', 'Rap'], 'telephone call skit intro', [eq(400, -18, 1500, 9, 0.9, -18), comp(-30, 8, 2, 90, 13), dirt(0.1, 0.25, 0.4)]),
   ready('Old tape', 'Soft, warm and a little wavy', 'tape', ['Vintage'], 'cassette lofi lo-fi analog', [eq(60, 1, 2500, -1, 0.8, -4), heat(0.55, -0.5, 0.8), motion(0, 0.4, 0.25, 0.25)]),
 ];
 
@@ -154,7 +154,7 @@ export const changeEffect = (p: Project, trackId: string, id: string, change: Pa
 export function addEffect(p: Project, trackId: string, x: Unit, behind = ''): { project: Project; id: string } | null {
   const t = p.tracks.find((o) => o.id === trackId);
   if (!t || t.effects.length >= MOST_UNITS) return null;
-  const [e] = named([unit(x.id, {})]), at = t.effects.findIndex((o) => o.id === behind);
+  const [e] = named([unit(x.id, paramsFor(x.settings[0], p.tempoMap[0].bpm))]), at = t.effects.findIndex((o) => o.id === behind);
   return { id: e.id, project: mapTrack(p, trackId, (o) => { const { effectsOff: _o, ...n } = byHand(o), list = [...o.effects]; list.splice(at < 0 ? list.length : at + 1, 0, e); return { ...n, effects: list }; }) };
 }
 export const removeEffect = (p: Project, trackId: string, id: string): Project => mapTrack(p, trackId, (t) => { const effects = t.effects.filter((e) => e.id !== id); return effects.length ? { ...byHand(t), effects } : { ...without(t), effects }; });

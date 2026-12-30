@@ -101,7 +101,7 @@ export class Studio {
   set(change: Partial<View>): void {
     // A tapped empty place is forgotten as soon as anything else is chosen.
     if ('tab' in change && !('page' in change)) change = { ...change, page: '' };
-    if (('tab' in change || 'panel' in change || 'trackId' in change) && !('rack' in change)) change = { ...change, rack: '', unit: '' };
+    if (('tab' in change || 'panel' in change || ('trackId' in change && change.trackId !== this.view.trackId)) && !('rack' in change)) change = { ...change, rack: '', unit: '' };
     this.view = { ...this.view, ...('regionId' in change || 'panel' in change || 'mixer' in change ? { spot: false } : {}), ...change };
     this.watchers.forEach((f) => f());
     if (this.open && ('tab' in change || 'panel' in change || 'trackId' in change || 'zoom' in change)) this.noteSession();
@@ -347,7 +347,6 @@ export class Studio {
     engine.feel('press');
     this.fx(r.project, `Added ${x.name}`, false, track.id);
     this.set({ tab: 'tracks', trackId: track.id, mixer: false, panel: 'effects', rack: 'chain', unit: r.id });
-    if (!add) this.say(`${x.name} is on ${track.name}`, { label: 'Undo', run: this.undo });
   };
   openTune = (): void => { const voice = this.track()?.role === 'voice' ? this.track() : this.view.project.tracks.find((t) => t.role === 'voice'); if (!voice) { this.say('Add a voice first'); return; } this.set({ tab: 'tracks', trackId: voice.id, mixer: false, panel: 'pitch' }); };
   removeUnit = (id: string): void => {

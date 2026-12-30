@@ -8,16 +8,16 @@ Made by `tools/licence_audit.py`. Do not edit by hand.
 | --- | --- | --- |
 | npm packages, direct and indirect | 461 | checked |
 | of those, inside the app | 33 | checked |
-| Our source files carrying the MPL notice | 101 | checked |
+| Our source files carrying the MPL notice | 112 | checked |
 | Vendored native code | 5 | checked |
 | Components inside ready-made Android binaries | 16 | versions and texts recorded by hand |
 | Android libraries, direct and indirect |  | NOT CHECKED in this run |
 | Binaries, fonts and sounds in the APK |  | NOT CHECKED in this run |
 | Fonts bundled | 0 | checked |
 | Sound libraries bundled | 0 | checked |
-| Own icons, samples and test files | 9 | origin recorded |
+| Own icons, samples and test files | 10 | origin recorded |
 
-Versions are fixed by `app/package-lock.json`, SHA-256 `3af673912fb03cfcb3c1359d2f388e7ce57a6d396036de6a69204727919d9e80`. Every npm package with its exact version is in `licences/npm-packages.csv`.
+Versions are fixed by `app/package-lock.json`, SHA-256 `f2f1016fa9c5564d58adfbfb0f45b19ed09634470994056366a92cf56ec7ca8d`. Every npm package with its exact version is in `licences/npm-packages.csv`.
 
 ## Exceptions to the licence policy
 
@@ -128,3 +128,4 @@ Versions are fixed by `app/package-lock.json`, SHA-256 `3af673912fb03cfcb3c1359d
 | app/assets/splash-logo.png | logo, opening screen | Million Studio logo, not covered by the MPL | Supplied by the owner on 2026-12-28 (the file name says it was made with Google Gemini), then traced to curves and coloured |
 | app/assets/icon.png | icon | Million Studio logo, not covered by the MPL | Supplied by the owner on 2026-12-28 (the file name says it was made with Google Gemini), then traced to curves and coloured |
 | app/assets/icon-foreground.png | icon | Million Studio logo, not covered by the MPL | Supplied by the owner on 2026-12-28 (the file name says it was made with Google Gemini), then traced to curves and coloured |
+| app/assets/units/*.webp | pictures of the Milli units and preset covers | MPL-2.0 | Our own designs, drawn by the scripts in art/ with Blender. Letters come from fonts under the SIL Open Font License and are only drawn into the pictures. No font is in the app |

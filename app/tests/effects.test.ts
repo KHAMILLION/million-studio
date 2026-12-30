@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import * as E from '../src/edit.ts';
@@ -70,4 +71,9 @@ test('a chain of one\'s own can be kept and used again', () => {
 });
 test('echo times follow the tempo and carry the name of their note', () => {
   assert.equal(F.beatTime(120, 0.5), 250); assert.equal(F.noteName(120, 250), '1/8'); assert.equal(F.noteName(100, F.beatTime(100, 0.75)), '1/8 dotted'); assert.equal(F.noteName(120, 333), ''); assert.ok(F.beatTime(40, 1) <= 1500);
+});
+test('the engine test listens to the presets of today', () => {
+  const file = 'tests/presets.txt', lines = F.PRESETS.map((x) => `${x.name}|${engineEffects({ ...voice(song()), effects: x.effects.map((e) => ({ ...e, id: e.type })) }).map((e) => `${e.type} ${Object.entries(e.params).map(([k, v]) => `${k}=${v}`).join(';')}`).join('|')}\n`).join('');
+  if (process.env.WRITE_STYLES) writeFileSync(file, lines);
+  assert.equal(readFileSync(file, 'utf8'), lines, 'run WRITE_STYLES=1 npm test, then the engine tests');
 });
