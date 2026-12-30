@@ -11,7 +11,7 @@ import { Icon, type IconName } from './icons';
 import { C, colorOfTrack } from './theme';
 
 /** What a kind of track is drawn as. */
-export const iconOf = (t: Pick<Track, 'role'>): IconName => (t.role === 'voice' ? 'mic' : t.role === 'beat' ? 'note' : 'tracks');
+export const iconOf = (t: { role: Track['role']; type?: Track['type'] }): IconName => (t.type === 'group' ? 'layers' : t.type === 'shared' ? 'sine' : t.role === 'voice' ? 'mic' : t.role === 'beat' ? 'note' : 'tracks');
 /**
  * The sign of a track. While the song runs it lights up with the sound of that
  * track, in its colour. A muted track stays dark.

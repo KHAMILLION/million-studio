@@ -14,7 +14,7 @@ import { studio, useStudio, type Panel, type Tab } from '../studio';
 import { placeName, ROOT } from '../trail';
 import { tuned } from '../tune';
 import { Icon, type IconName } from '../ui/icons';
-import { Bare, Dots, Menu, MenuButton, Round, Tap, Txt, u } from '../ui/parts';
+import { Bare, Button, Dots, Menu, MenuButton, Round, Tap, Txt, u } from '../ui/parts';
 import { Pills } from '../ui/swipe';
 import { C, shade } from '../ui/theme';
 import { useKeyboard } from '../ui/keyboard';
@@ -57,7 +57,7 @@ export function StudioScreen() {
   }, [st]);
   const recording = v.mode === 'recording', names = PANELS.map((x) => x[0] as string), panel = names.includes(v.panel) ? v.panel : '', isTuned = v.project.tracks.some((t) => t.id === v.trackId && tuned(t));
   // The effects of a track, one by one, have the whole screen. The controls stay where the thumb is.
-  if (v.tab === 'tracks' && v.panel === 'effects' && v.rack) return <View style={[u.grow, { paddingTop: edge.top ? 0 : 6, paddingBottom: edge.bottom || keys ? 0 : 6 }]}><View style={[u.grow, { overflow: 'hidden' }]}><Rack /></View>{!keys && v.strip && <TrackStrip standing={false} />}{!keys && <Transport />}</View>;
+  if (v.tab === 'tracks' && v.panel === 'effects' && v.rack) return <View style={[u.grow, { paddingTop: edge.top ? 0 : 6, paddingBottom: edge.bottom || keys ? 0 : 6 }]}><View style={[u.grow, { overflow: 'hidden' }]}><Rack /></View>{!keys && v.writing && <Writing />}{!keys && v.strip && <TrackStrip standing={false} />}{!keys && <Transport />}</View>;
   const standing = stands(v), beside = standing && v.panel !== 'voice';
   return (
     <View style={[u.grow, { paddingTop: edge.top ? 0 : 8, paddingBottom: edge.bottom || keys ? 0 : 6 }]}>
@@ -66,14 +66,14 @@ export function StudioScreen() {
         <Pills style={s.tabs} mark={{ borderRadius: 18 }} value={v.tab} onPick={(name) => { engine.feel(); st.closeTool(); st.set({ tab: name as Tab, regionId: '' }); }} items={TABS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: s.tab, face: (on) => <Icon name={icon} color={on ? C.black : C.white} /> }))} />
         <Round icon="share" label="Export" disabled={recording} onPress={async () => { await st.stop(); nav.go({ name: 'export' }); }} />
       </View>
-      {(v.tab === 'tracks' || v.tab === 'lyrics') && <Ruler />}
+      {(v.tab === 'tracks' || v.tab === 'lyrics' || (v.tab === 'advanced' && v.page === 'automation')) && <Ruler />}
       <View style={[u.grow, { overflow: 'hidden' }]}>
         {v.tab === 'lyrics' ? <Lyrics /> : v.tab === 'settings' ? <StudioSettings /> : v.tab === 'advanced' ? <Advanced />
           : v.panel ? <SlidePanel under={<Tracks />}><View style={[u.grow, beside && { marginLeft: STANDING }]}>{v.panel === 'voice' ? <VoicePanel /> : v.panel === 'effects' ? <EffectsPanel /> : v.panel === 'pitch' ? <PitchPanel /> : v.panel === 'master' ? <MasteringPanel /> : v.panel === 'tuner' ? <TunerPanel /> : <TakesPanel />}</View></SlidePanel>
           : <><Tracks />{v.mixer && <SlideMixer><Mixer /></SlideMixer>}</>}
         {standing && <TrackStrip standing />}
       </View>
-      {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{v.tab === 'tracks' && <View style={s.voice}><Pills style={s.pills} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: s.pill, face: (on) => <>{icon && <Icon name={icon} size={17} color={on ? C.black : C.white} />}<Txt style={[s.pillText, on && { color: C.black }]}>{label}</Txt>{id === 'pitch' && isTuned && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: on ? C.black : C.brand }} />}</> }))} /></View>}
+      {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && <View style={s.voice}><Pills style={s.pills} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: s.pill, face: (on) => <>{icon && <Icon name={icon} size={17} color={on ? C.black : C.white} />}<Txt style={[s.pillText, on && { color: C.black }]}>{label}</Txt>{id === 'pitch' && isTuned && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: on ? C.black : C.brand }} />}</> }))} /></View>}
       {!keys && v.strip && !standing && <TrackStrip standing={false} />}
       {!keys && <Transport />}</>}
     </View>
@@ -82,6 +82,13 @@ export function StudioScreen() {
 const TABS: [Tab, string, IconName][] = [['tracks', 'Tracks', 'tracks'], ['lyrics', 'Lyrics', 'pen'], ['advanced', 'Advanced', 'rack'], ['settings', 'Settings', 'gear']];
 const PANELS: [Panel, string, IconName | null][] = [['voice', 'Voice', 'mic'], ['effects', 'Effects', null], ['pitch', 'Pitch', null]];
 
+/** While knobs write their lines, this says so and stops it. */
+const Writing = () => <Tap label="Stop recording moves" onPress={() => studio().toggleWriting()} style={s.writing}><View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: C.bad }} /><Txt style={{ fontSize: 13, fontWeight: '600', flex: 1 }}>Recording my moves</Txt><Icon name="x" size={14} color={C.soft} /></Tap>;
+/** One line that is sung again. The record button records only what is marked on the ruler. */
+function FixBar() {
+  const v = useStudio(), st = studio(), recording = v.mode === 'recording', playing = v.mode === 'playing';
+  return <View style={s.fix}><Bare icon="back" label="The line before" disabled={recording} onPress={() => void st.stepFix(-1)} /><View style={{ flex: 1, alignItems: 'center' }}><Txt style={{ fontWeight: '700' }}>{recording ? (v.counting ? String(v.counting) : 'Sing the red line') : 'Sing one line again'}</Txt></View><Bare icon="right" label="The next line" disabled={recording} onPress={() => void st.stepFix(1)} /><Bare icon={playing ? 'stop' : 'phones'} label={playing ? 'Stop' : 'Hear this line'} disabled={recording} onPress={st.hearFix} /><Button label="Done" disabled={recording} onPress={st.closeFix} style={{ minHeight: 36, height: 36, paddingHorizontal: 14 }} /></View>;
+}
 function Transport() {
   const v = useStudio(), st = studio(), recording = v.mode === 'recording', playing = v.mode === 'playing', { width } = useWindowDimensions(), mixing = v.mixer && v.tab === 'tracks' && !v.panel, over = v.tab !== 'tracks' || ['voice', 'effects', 'pitch'].includes(v.panel);
   return (
@@ -152,6 +159,7 @@ function LyricBox({ item, write, typing: open, onPlace, onLine, onFocus, onLabel
 
 const s = StyleSheet.create({
   head: { height: 56, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, tabs: { flexDirection: 'row', padding: 2, borderRadius: 21, backgroundColor: C.glass }, tab: { width: 52, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  writing: { height: 34, marginHorizontal: 12, marginBottom: 4, borderRadius: 17, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 9, backgroundColor: '#2A1212' }, fix: { height: 48, paddingLeft: 4, paddingRight: 12, flexDirection: 'row', alignItems: 'center' },
   voice: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 6, flexDirection: 'row' }, pills: { flexDirection: 'row', padding: 2, borderRadius: 22, backgroundColor: C.glass }, pill: { height: 38, borderRadius: 19, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 6 }, pillText: { fontSize: 14, fontWeight: '600' },
   transport: { height: 56, paddingHorizontal: 8, paddingBottom: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, rec: { width: 46, height: 46, borderRadius: 23, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' },
   adding: { height: 52, borderTopWidth: 1, borderColor: C.line }, sections: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14 }, section: { height: 34, borderRadius: 17, paddingLeft: 10, paddingRight: 13, flexDirection: 'row', alignItems: 'center', gap: 5 },

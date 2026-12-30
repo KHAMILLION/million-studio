@@ -44,6 +44,19 @@ class MillionEngineModule : Module() {
     Function("status") { JSONObject(Native.status()).put("interrupted", interrupted).toString() }
     Function("setEffectEnabled") { track: Int, effect: Int, on: Boolean -> Native.setEffectEnabled(track, effect, on) }
     Function("setEffectParams") { track: Int, effect: Int, params: String -> Native.setEffectParams(track, effect, params) }
+    OnActivityResult { _, answer -> Cloud.answered(answer.requestCode, answer.resultCode, answer.data) }
+    AsyncFunction("cloudSignIn") Coroutine { -> Cloud.signIn(appContext.throwingActivity) }
+    AsyncFunction("cloudCall") Coroutine { name: String, method: String, path: String, body: String -> Cloud.call(context, name, method, path, body) }
+    AsyncFunction("cloudSend") Coroutine { name: String, uri: String, type: String, id: String, meta: String -> Cloud.send(context, name, Files.path(uri), type, id, meta) }
+    AsyncFunction("cloudGet") Coroutine { name: String, id: String, uri: String, md5: String -> Cloud.get(context, name, id, Files.path(uri), md5) }
+    Function("cloudShare") { Cloud.share() }
+    Function("cloudStop") { Cloud.stop() }
+    Function("network") { Cloud.network(context) }
+    AsyncFunction("filesIn") Coroutine { uri: String -> withContext(Dispatchers.IO) { Cloud.files(Files.path(uri)) } }
+    Function("setLanes") { track: Int, lanes: String -> Native.setLanes(track, lanes) }
+    Function("holdKnob") { track: Int, target: String -> Native.holdKnob(track, target) }
+    Function("setRoute") { track: Int, out: Int, sends: String -> Native.setRoute(track, out, sends) }
+    Function("setKey") { track: Int, effect: Int, other: Int -> Native.setKey(track, effect, other) }
     Function("listen") { Native.listen() }
     Function("watchEffect") { track: Int, effect: Int -> Native.watchEffect(track, effect) }
     Function("seen") { Native.seen() }
@@ -92,8 +105,8 @@ class MillionEngineModule : Module() {
     AsyncFunction("measureDelay") Coroutine { ->
       withContext(Dispatchers.IO) { begin(); Native.measureDelay().also { end() } }
     }
-    AsyncFunction("setEffects") Coroutine { track: Int, lines: String ->
-      withContext(Dispatchers.IO) { Native.setEffects(track, lines) }
+    AsyncFunction("setEffects") Coroutine { track: Int, lines: String, lanes: String ->
+      withContext(Dispatchers.IO) { Native.setEffects(track, lines, lanes) }
     }
     AsyncFunction("effectCost") Coroutine { type: String ->
       withContext(Dispatchers.Default) { Native.effectCost(type) }

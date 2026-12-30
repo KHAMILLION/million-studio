@@ -4,7 +4,8 @@
 
 import { requireNativeModule } from 'expo';
 
-import type { EngineSong } from './format';
+import type { EngineEffect, EngineSong } from './format';
+import type { EngineLane } from './lanes';
 
 // Typed access to the C++ engine. The screen never talks to it directly.
 const native = requireNativeModule('MillionEngine');
@@ -57,6 +58,8 @@ const read = async <T extends Reply>(reply: Promise<string>): Promise<T> => {
   return r;
 };
 
+const laneText = (lanes: EngineLane[]): string => lanes.map((l) => `${l.target} ${l.points}\n`).join('');
+
 let writes: Promise<unknown> = Promise.resolve();
 /** Runs something when everything that was being written is written. */
 export function afterWrites<T>(work: () => T | Promise<T>): Promise<T> { const mine = writes.then(work); writes = mine.catch(() => {}); return mine; }
@@ -75,7 +78,15 @@ export const engine = {
   /** A turned knob, heard at once while playing. Track -1 is the whole song. */
   setEffectParams: (track: number, effect: number, params: Record<string, number>): boolean => native.setEffectParams(track, effect, Object.entries(params).map(([k, v]) => `${k}=${v.toFixed(5)};`).join('')),
   /** Another chain of effects for a track, heard without a gap while playing. */
-  setEffects: (track: number, chain: { type: string; enabled: boolean; params: Record<string, number> }[]): Promise<boolean> => native.setEffects(track, chain.map((e) => `${e.type} ${e.enabled ? 1 : 0}${Object.entries(e.params).map(([k, v]) => `${k}=${v.toFixed(5)};`).join('')}\n`).join('')),
+  setEffects: (track: number, chain: EngineEffect[], lanes: EngineLane[]): Promise<boolean> => native.setEffects(track, chain.map((e) => `${e.type} ${e.enabled ? 1 : 0}${e.key ?? -1} ${Object.entries(e.params).map(([k, v]) => `${k}=${v.toFixed(5)};`).join('')}\n`).join(''), laneText(lanes)),
+  /** Other lines on the knobs of a track, heard at once while playing. */
+  setLanes: (track: number, lanes: EngineLane[]): boolean => native.setLanes(track, laneText(lanes)),
+  /** While a finger is on a knob, its line rests. '' lets go. */
+  holdKnob: (track: number, target: string): boolean => native.holdKnob(track, target),
+  /** The group a track plays into (-1 is the whole song) and its shares of shared effects. */
+  setRoute: (track: number, out: number, sends: { to: number; gain: number }[]): boolean => native.setRoute(track, out, sends.map((s) => `${s.to},${s.gain.toFixed(5)};`).join('')),
+  /** The track a compressor or a gate listens to, -1 is its own. */
+  setKey: (track: number, effect: number, other: number): boolean => native.setKey(track, effect, other),
   /** Looks at one effect while it plays. Track -2 is nothing. */
   watchEffect: (track: number, effect: number): void => native.watchEffect(track, effect),
   seen: (): Seen => JSON.parse(native.seen()),
@@ -158,5 +169,17 @@ export const engine = {
   exportCancel: (): void => native.exportCancel(),
   /** One file at a time and in the order they were asked for. Two at once could spoil each other, or leave the older text behind. */
   writeTextSafely: (uri: string, text: string): Promise<void> => afterWrites(() => native.writeTextSafely(uri, text)),
+  // The user's own Google Drive. The rules of what goes where are in cloud.ts.
+  /** Android's own account list and Google's question. '' when the user changed their mind. */
+  cloudSignIn: (): Promise<string> => native.cloudSignIn(),
+  cloudCall: (account: string, method: 'GET' | 'POST' | 'PATCH', path: string, body = ''): Promise<string> => native.cloudCall(account, method, path, body),
+  /** Sends a file and carries on after an interruption. An empty `id` makes a new one. */
+  cloudSend: (account: string, uri: string, type: string, id: string, meta: string): Promise<string> => native.cloudSend(account, uri, type, id, meta),
+  cloudGet: (account: string, id: string, uri: string, md5: string): Promise<void> => native.cloudGet(account, id, uri, md5),
+  cloudShare: (): number => native.cloudShare(),
+  cloudStop: (): void => native.cloudStop(),
+  network: (): 'none' | 'wifi' | 'mobile' => native.network(),
+  /** Every file in a folder with its size, without what the app can work out again. */
+  filesIn: async (uri: string): Promise<Record<string, number>> => JSON.parse(await native.filesIn(uri)),
   saveToMusic: (uri: string, name: string): Promise<string> => native.saveToMusic(uri, name),
 };

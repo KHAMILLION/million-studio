@@ -180,7 +180,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     const comp = UNITS.findIndex((x) => x.id === 'comp');
     engine.watchEffect(0, comp); await wait(300);
     const seen = engine.seen(), ok: boolean[] = [];
-    for (const x of PRESETS) { ok.push(await engine.setEffects(0, engineEffects(applyPreset(project, id, x).tracks[0]))); await wait(120); }
+    for (const x of PRESETS) { ok.push(await engine.setEffects(0, engineEffects(applyPreset(project, id, x).tracks[0]), [])); await wait(120); }
     await wait(300);
     const s = engine.status(), cost = await Promise.all(UNITS.map(async (x) => [x.name, await engine.effectCost(x.type)] as const)), top = [...cost].sort((a, b) => b[1] - a[1])[0];
     engine.watchEffect(-2, -1); await engine.stop();

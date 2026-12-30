@@ -16,7 +16,8 @@ internal object Native {
   external fun songClip(song: Long, path: String, start: Long, sourceStart: Long, length: Long, gain: Float, fadeIn: Long, fadeOut: Long)
   external fun songTune(song: Long, tune: String)
   external fun songSung(song: Long, pitch: String, edits: String)
-  external fun songEffect(song: Long, type: String, enabled: Boolean)
+  external fun songRoute(song: Long, kind: Int, out: Int, sends: String, lanes: String)
+  external fun songEffect(song: Long, type: String, enabled: Boolean, key: Int)
   external fun songParam(song: Long, key: String, value: Float)
   external fun songMaster(song: Long, type: String, enabled: Boolean)
   external fun songMasterParam(song: Long, key: String, value: Float)
@@ -29,7 +30,11 @@ internal object Native {
   external fun status(): String
   external fun setEffectEnabled(track: Int, effect: Int, on: Boolean): Boolean
   external fun setEffectParams(track: Int, effect: Int, params: String): Boolean
-  external fun setEffects(track: Int, lines: String): Boolean
+  external fun setEffects(track: Int, lines: String, lanes: String): Boolean
+  external fun setLanes(track: Int, lanes: String): Boolean
+  external fun holdKnob(track: Int, target: String): Boolean
+  external fun setRoute(track: Int, out: Int, sends: String): Boolean
+  external fun setKey(track: Int, effect: Int, other: Int): Boolean
   external fun watchEffect(track: Int, effect: Int)
   external fun seen(): String
   external fun effectCost(type: String): Double
@@ -98,6 +103,11 @@ internal object Native {
         val t = tracks.getJSONObject(i)
         songTrack(song, t.getDouble("gain").toFloat(), t.getDouble("pan").toFloat(), t.getBoolean("mute"), t.getBoolean("solo"))
         songTune(song, t.optString("tune"))
+        val sends = t.optJSONArray("sends")
+        val lanes = t.optJSONArray("lanes")
+        songRoute(song, when (t.optString("kind")) { "group" -> 1; "shared" -> 2; else -> 0 }, t.optInt("out", -1),
+          (0 until (sends?.length() ?: 0)).joinToString("") { val s = sends!!.getJSONObject(it); "${s.getInt("to")},${s.getDouble("gain")};" },
+          (0 until (lanes?.length() ?: 0)).joinToString("") { val l = lanes!!.getJSONObject(it); "${l.getString("target")} ${l.getString("points")}\n" })
         val clips = t.getJSONArray("clips")
         for (k in 0 until clips.length()) {
           val c = clips.getJSONObject(k)
@@ -109,7 +119,7 @@ internal object Native {
         val effects = t.getJSONArray("effects")
         for (k in 0 until effects.length()) {
           val e = effects.getJSONObject(k)
-          songEffect(song, e.getString("type"), e.getBoolean("enabled"))
+          songEffect(song, e.getString("type"), e.getBoolean("enabled"), e.optInt("key", -1))
           val params = e.getJSONObject("params")
           for (key in params.keys()) songParam(song, key, params.getDouble(key).toFloat())
         }

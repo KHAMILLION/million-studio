@@ -82,7 +82,7 @@ test('a version 0.2 project keeps its sound and gains lyrics, takes and track ro
 test('the engine gets linear gains, file addresses and an honest list of what it cannot play', () => {
   const { song, skipped } = toEngineSong(full(), (a) => `file:///p/${a.file}`);
   assert.equal(song.tracks.length, 3); assert.equal(song.tracks[0].clips[0].uri, 'file:///p/audio/beat.wav');
-  assert.ok(Math.abs(song.tracks[2].gain - 0.7079) < 1e-3); assert.deepEqual(skipped.sort(), ['MIDI', 'automation']);
+  assert.ok(Math.abs(song.tracks[2].gain - 0.7079) < 1e-3); assert.deepEqual(skipped.sort(), ['MIDI']);
   assert.equal(dbToGain(-200), 0); assert.equal(songLength(full()), 480000);
 });
 test('the four effects of older songs become a chain of today that sounds the same', () => {

@@ -117,7 +117,9 @@ Result Engine::setPerformance(const Performance& p) {
 Result Engine::setSong(const SongSpec& song) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (open_) return Result::fail("Stop playback first");
-  if (int(song.tracks.size()) > perf_.maxTracks)
+  const auto groups = std::count_if(song.tracks.begin(), song.tracks.end(), [](const TrackSpec& t) { return t.kind != TrackKind::Audio; });
+  if (groups > 16) return Result::fail("That is too many groups");
+  if (int(song.tracks.size() - size_t(groups)) > perf_.maxTracks)
     return Result::fail("This performance level allows " + std::to_string(perf_.maxTracks) + " tracks");
   song_ = song;
   controls_ = std::make_shared<MixControls>(song_);
@@ -355,26 +357,60 @@ bool Engine::setEffectEnabled(int t, int e, bool on) {
   c.chains[c.chain.load()].on[e] = (*list)[size_t(e)].enabled = on;
   return true;
 }
-bool Engine::setEffects(int t, const std::vector<EffectSpec>& effects) {
+bool Engine::setEffects(int t, const std::vector<EffectSpec>& effects, const std::vector<LaneSpec>& lanes) {
   // A change that is still fading in is through after a moment.
   for (int tries = 0; tries < 40; ++tries) {
     {
       std::lock_guard<std::mutex> l(mutex_);
       if (!track(t)) return false;
-      if (!open_) { song_.tracks[size_t(t)].effects = effects; TrackControls& c = *track(t); c.chains[c.chain.load()].take(effects); return true; }
+      if (!open_) { song_.tracks[size_t(t)].effects = effects; song_.tracks[size_t(t)].lanes = lanes; TrackControls& c = *track(t); c.chains[c.chain.load()].take(effects); return true; }
       waiting_.fetch_add(1);
       bool done = false, playing = false;
       {
         std::lock_guard<std::mutex> inner(sessionMutex_);
-        if (Session* s = current_.load()) { playing = true; done = s->rechain(size_t(t), effects); }
+        if (Session* s = current_.load()) { playing = true; done = s->rechain(size_t(t), effects, lanes); }
       }
       waiting_.fetch_sub(1);
-      if (done) { song_.tracks[size_t(t)].effects = effects; return true; }
+      if (done) { song_.tracks[size_t(t)].effects = effects; song_.tracks[size_t(t)].lanes = lanes; return true; }
       if (!playing) return false;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(3));
   }
   return false;
+}
+bool Engine::setLanes(int t, const std::vector<LaneSpec>& lanes) {
+  std::lock_guard<std::mutex> l(mutex_);
+  if (!track(t)) return false;
+  song_.tracks[size_t(t)].lanes = lanes;
+  if (!open_) return true;
+  waiting_.fetch_add(1);
+  std::lock_guard<std::mutex> inner(sessionMutex_);
+  waiting_.fetch_sub(1);
+  if (Session* s = current_.load()) s->relane(size_t(t), lanes);
+  return true;
+}
+bool Engine::hold(int t, const std::string& target) {
+  std::lock_guard<std::mutex> l(mutex_);
+  auto* c = track(t);
+  if (c) c->held = target.empty() ? -1 : Session::knobOf(target, song_.tracks[size_t(t)].effects);
+  return c;
+}
+bool Engine::setRoute(int t, int out, const std::vector<SendSpec>& sends) {
+  std::lock_guard<std::mutex> l(mutex_);
+  auto* c = track(t);
+  if (!c || sends.size() > size_t(kMaxSends)) return false;
+  for (auto& s : sends) if (!std::isfinite(s.gain)) return false;
+  song_.tracks[size_t(t)].out = out; song_.tracks[size_t(t)].sends = sends;
+  c->route(out, sends);
+  return true;
+}
+bool Engine::setKey(int t, int e, int other) {
+  std::lock_guard<std::mutex> l(mutex_);
+  auto* list = effectsOf(t);
+  if (t < 0 || !list || e < 0 || e >= kMaxEffects || size_t(e) >= list->size()) return false;
+  TrackControls& c = *track(t);
+  c.chains[c.chain.load()].key[e] = (*list)[size_t(e)].key = other;
+  return true;
 }
 bool Engine::setEffectParams(int t, int e, const std::vector<std::pair<std::string, float>>& params) {
   std::lock_guard<std::mutex> l(mutex_);

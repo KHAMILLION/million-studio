@@ -20,6 +20,11 @@ class Effect {
   virtual bool set(const std::string& name, float value) = 0;
   // The same by its place in effectParams(). Safe on the audio thread.
   virtual void set(size_t place, float value) noexcept = 0;
+  // Another sound that decides what a compressor or a gate does, for the next process(). Null is its own.
+  virtual void listen(const float*) noexcept {}
+  // Gives only what it adds, without the sound that goes in: for an effect that
+  // many tracks share. False when that makes no sense for this one.
+  virtual bool alone(bool) { return false; }
   // How long sound can continue after the input stops, in seconds.
   virtual float tailSeconds() const { return 0.0f; }
   // The most it turned the sound down since the last call, in dB: 0 or less.

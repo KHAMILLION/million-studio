@@ -102,12 +102,14 @@ FN(void, songTrack)(JNIEnv*, jobject, jlong p, jfloat gain, jfloat pan, jboolean
   TrackSpec t; t.gain = gain; t.pan = pan; t.mute = mute; t.solo = solo;
   song(p)->tracks.push_back(std::move(t));
 }
+// `kind`: 0 sound, 1 a group, 2 a shared effect. `lanes` as in setLanes.
+FN(void, songRoute)(JNIEnv* env, jobject, jlong p, jint kind, jint out, jstring sends, jstring lanes);
 FN(void, songClip)(JNIEnv* env, jobject, jlong p, jstring path, jlong start, jlong sourceStart, jlong length,
                    jfloat gain, jlong fadeIn, jlong fadeOut) {
   song(p)->tracks.back().clips.push_back({text(env, path), start, sourceStart, length, gain, fadeIn, fadeOut});
 }
-FN(void, songEffect)(JNIEnv* env, jobject, jlong p, jstring type, jboolean enabled) {
-  EffectSpec e; e.type = text(env, type); e.enabled = enabled;
+FN(void, songEffect)(JNIEnv* env, jobject, jlong p, jstring type, jboolean enabled, jint key) {
+  EffectSpec e; e.type = text(env, type); e.enabled = enabled; e.key = key;
   song(p)->tracks.back().effects.push_back(std::move(e));
 }
 FN(void, songParam)(JNIEnv* env, jobject, jlong p, jstring key, jfloat value) {
@@ -163,22 +165,51 @@ FN(jboolean, setEffectParams)(JNIEnv* env, jobject, jint track, jint effect, jst
   }
   return engine().setEffectParams(track, effect, each);
 }
-// One effect on each line: type, 1 or 0, then name=value; name=value;
-FN(jboolean, setEffects)(JNIEnv* env, jobject, jint track, jstring lines) {
+// One line on each line of the text: its knob, a space, then frame,value,hold;
+static std::vector<LaneSpec> lanesIn(const std::string& all) {
+  std::vector<LaneSpec> out;
+  for (size_t at = 0; at < all.size();) {
+    const size_t end = std::min(all.find('\n', at), all.size()), gap = all.find(' ', at);
+    LaneSpec l;
+    if (gap < end && parseLane(all.substr(gap + 1, end - gap - 1), l.points)) { l.target = all.substr(at, gap - at); out.push_back(std::move(l)); }
+    at = end + 1;
+  }
+  return out;
+}
+// `sends` as "track,gain;track,gain;"
+static std::vector<SendSpec> sendsIn(const std::string& all) {
+  std::vector<SendSpec> out;
+  for (const char* c = all.c_str(); *c;) { char* stop = nullptr; const long to = std::strtol(c, &stop, 10); if (stop == c || *stop != ',') break; c = stop + 1; const float gain = std::strtof(c, &stop); if (stop == c) break; out.push_back({int(to), gain}); c = *stop ? stop + 1 : stop; }
+  return out;
+}
+// One effect on each line: type, 1 or 0, the track it listens to or -1, then name=value; name=value;
+FN(jboolean, setEffects)(JNIEnv* env, jobject, jint track, jstring lines, jstring lanes) {
   std::vector<EffectSpec> chain; const std::string all = text(env, lines);
   for (size_t at = 0; at < all.size();) {
-    const size_t end = std::min(all.find('\n', at), all.size()), type = all.find(' ', at);
-    if (type == std::string::npos || type + 2 > end) return false;
-    EffectSpec e; e.type = all.substr(at, type - at); e.enabled = all[type + 1] == '1';
-    for (size_t k = type + 2; k < end;) {
+    const size_t end = std::min(all.find('\n', at), all.size()), type = all.find(' ', at), key = all.find(' ', type + 1);
+    if (type == std::string::npos || key == std::string::npos || key + 1 > end) return false;
+    EffectSpec e; e.type = all.substr(at, type - at); e.enabled = all[type + 1] == '1'; e.key = std::atoi(all.c_str() + type + 2);
+    for (size_t k = key + 1; k < end;) {
       const size_t stop = std::min(all.find(';', k), end), eq = all.find('=', k);
       if (eq == std::string::npos || eq > stop) break;
-      e.params.emplace_back(all.substr(k, eq - k), std::strtof(all.c_str() + eq + 1, nullptr)); k = stop + 1;
+      e.params.emplace_back(all.substr(k, eq - k), std::strtof(all.c_str() + eq + 1, nullptr));
+      k = stop + 1;
     }
-    chain.push_back(std::move(e)); at = end + 1;
+    chain.push_back(std::move(e));
+    at = end + 1;
   }
-  return engine().setEffects(track, chain);
+  return engine().setEffects(track, chain, lanesIn(text(env, lanes)));
 }
+FN(void, songRoute)(JNIEnv* env, jobject, jlong p, jint kind, jint out, jstring sends, jstring lanes) {
+  TrackSpec& t = song(p)->tracks.back();
+  t.kind = kind == 1 ? TrackKind::Group : kind == 2 ? TrackKind::Shared : TrackKind::Audio;
+  t.out = out; t.lanes = lanesIn(text(env, lanes));
+  t.sends = sendsIn(text(env, sends));
+}
+FN(jboolean, setLanes)(JNIEnv* env, jobject, jint track, jstring lanes) { return engine().setLanes(track, lanesIn(text(env, lanes))); }
+FN(jboolean, holdKnob)(JNIEnv* env, jobject, jint track, jstring target) { return engine().hold(track, text(env, target)); }
+FN(jboolean, setRoute)(JNIEnv* env, jobject, jint track, jint out, jstring sends) { return engine().setRoute(track, out, sendsIn(text(env, sends))); }
+FN(jboolean, setKey)(JNIEnv*, jobject, jint track, jint effect, jint other) { return engine().setKey(track, effect, other); }
 FN(void, watchEffect)(JNIEnv*, jobject, jint track, jint effect) { engine().watchEffect(track, effect); }
 // Two hex digits for each value: tones from -90 to 0 dB, sides from -1 to 1.
 FN(jstring, seen)(JNIEnv* env, jobject) {

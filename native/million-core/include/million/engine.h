@@ -100,7 +100,14 @@ class Engine : private AudioCallback {
   // -1 is the whole song.
   bool setEffectEnabled(int track, int effect, bool on);
   // Another chain on a track, heard at once while playing and without a gap.
-  bool setEffects(int track, const std::vector<EffectSpec>& effects);
+  bool setEffects(int track, const std::vector<EffectSpec>& effects, const std::vector<LaneSpec>& lanes = {});
+  // Other lines on the knobs of a track, heard at once while playing.
+  bool setLanes(int track, const std::vector<LaneSpec>& lanes);
+  // While a finger is on a knob its line rests: "gain", "pan", "fx:0:mix". Empty lets go.
+  bool hold(int track, const std::string& target);
+  // Where a track goes: its group (-1 is the whole song) and its shares of effect tracks.
+  bool setRoute(int track, int out, const std::vector<SendSpec>& sends);
+  bool setKey(int track, int effect, int other);  // the track a compressor or a gate listens to, or -1
   bool setEffectParams(int track, int effect, const std::vector<std::pair<std::string, float>>& params);
   // Looks at one effect: how far it turns down in dB, the sound that leaves it
   // in 48 bands from 40 Hz to 16 kHz (dB), and its last left and right samples.

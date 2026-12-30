@@ -39,6 +39,8 @@ class FlushTinyNumbers {
 void raisePeak(std::atomic<float>& peak, float v) {
   if (v > peak.load(std::memory_order_relaxed)) peak.store(v, std::memory_order_relaxed);
 }
+// Decibels as a factor. The lowest place of a volume line is silence.
+float levelOf(float db) { return db <= -59.95f ? 0.0f : std::exp(std::min(db, 24.0f) * 0.11512925f); }
 }  // namespace
 
 int64_t SongSpec::endFrame() const {
@@ -47,11 +49,33 @@ int64_t SongSpec::endFrame() const {
   return end;
 }
 
+bool parseLane(const std::string& text, std::vector<LanePoint>& out) {
+  out.clear();
+  const char* c = text.c_str();
+  while (*c) {
+    double v[3];
+    for (double& x : v) { char* stop = nullptr; x = std::strtod(c, &stop); if (stop == c || !std::isfinite(x)) return false; c = *stop ? stop + 1 : stop; }
+    if (!out.empty() && int64_t(v[0]) <= out.back().frame) return false;
+    out.push_back({int64_t(v[0]), float(v[1]), v[2] > 0});
+  }
+  return true;
+}
+
+void TrackControls::route(int to, const std::vector<SendSpec>& list) {
+  for (size_t i = 0; i < size_t(kMaxSends); ++i) {
+    // The volume first, so a new one never begins with that of another.
+    send[i] = i < list.size() ? list[i].gain : 0.0f;
+    sendTo[i] = i < list.size() ? list[i].to : -1;
+  }
+  out = to;
+}
+
 MixControls::MixControls(const SongSpec& song) : masterGain(song.masterGain), click(song.click) {
   for (auto& t : song.tracks) {
     auto c = std::make_unique<TrackControls>();
     c->gain = t.gain; c->pan = t.pan; c->mute = t.mute; c->solo = t.solo;
     c->chains[0].take(t.effects);
+    c->route(t.out, t.sends);
     tracks.push_back(std::move(c));
   }
   master.chains[0].take(song.master);
@@ -65,6 +89,7 @@ void ChainControls::take(const std::vector<EffectSpec>& effects) {
       param[i][k] = v;
     }
     on[i] = effects[i].enabled;
+    key[i] = effects[i].key;
   }
 }
 
@@ -100,16 +125,77 @@ Session::Session(const SongSpec& song, std::shared_ptr<MixControls> controls, in
       scratch_(kMaxBlock * 2), dry_(kMaxBlock * 2), old_(kMaxBlock * 2), measured_(kMaxBlock * 2), position_(startFrame) {
   float tail = 0;
   for (auto& spec : song_.tracks) {
-    auto t = std::make_unique<Track>(size_t(std::max(prefetch, kMaxBlock * 2)) * 2);
+    auto t = std::make_unique<Track>(spec.kind == TrackKind::Audio ? size_t(std::max(prefetch, kMaxBlock * 2)) * 2 : 2);
+    t->kind = spec.kind; t->out = spec.out;
+    (spec.kind == TrackKind::Audio ? t->dry : t->sum).assign(size_t(kMaxBlock) * 2, 0.0f);
     t->effects = std::make_unique<Chain>();
-    t->effects->slots = slots(spec.effects, tail);
+    t->effects->slots = slots(spec.effects, spec.lanes, tail, spec.kind == TrackKind::Shared);
     if (tracks_.size() < controls_->tracks.size()) t->effects->bank = controls_->tracks[tracks_.size()]->chain.load();
+    t->lanes = lanesOf(spec.lanes, spec.effects, t->effects->bank);
     tracks_.push_back(std::move(t));
   }
-  whole_.slots = slots(song_.master, tail);
+  whole_.slots = slots(song_.master, {}, tail);
   end_ += int64_t(tail * kRate);  // let echoes and reverb finish
 }
-std::vector<Session::Slot> Session::slots(const std::vector<EffectSpec>& effects, float& tail) {
+
+// ---- Lines that move a knob ----
+
+float Session::Lane::value(int64_t f) const noexcept {
+  const size_t n = points.size();
+  if (f <= points[0].frame) return points[0].value;
+  if (f >= points[n - 1].frame) return points[n - 1].value;
+  if (at + 1 >= n || points[at].frame > f) at = 0;
+  if (points[at + 1].frame <= f) {
+    // Mostly the next one. After a jump it is looked for.
+    if (at + 2 < n && points[at + 2].frame > f) ++at;
+    else at = size_t(std::upper_bound(points.begin(), points.end(), f, [](int64_t v, const LanePoint& p) { return v < p.frame; }) - points.begin()) - 1;
+  }
+  const LanePoint &a = points[at], &b = points[at + 1];
+  return a.hold ? a.value : a.value + (b.value - a.value) * float(double(f - a.frame) / double(b.frame - a.frame));
+}
+int Session::knobOf(const std::string& target, const std::vector<EffectSpec>& effects) {
+  if (target == "gain") return 0;
+  if (target == "pan") return 1;
+  if (target.rfind("send:", 0) == 0) { const int i = std::atoi(target.c_str() + 5); return i < 0 || i >= kMaxSends ? -1 : 8 + i; }
+  const size_t colon = target.find(':', 3);
+  if (target.rfind("fx:", 0) != 0 || colon == std::string::npos) return -1;
+  const int e = std::atoi(target.c_str() + 3);
+  if (e < 0 || e >= kMaxEffects || size_t(e) >= effects.size()) return -1;
+  const std::string name = target.substr(colon + 1);
+  if (name == "on") return 64 + 16 * e + 15;
+  const auto info = effectParams(effects[size_t(e)].type);
+  for (size_t k = 0; k < info.size() && k < kMaxParams; ++k) if (name == info[k].name) return 64 + 16 * e + int(k);
+  return -1;
+}
+std::unique_ptr<Session::Lanes> Session::lanesOf(const std::vector<LaneSpec>& list, const std::vector<EffectSpec>& effects, int bank) {
+  auto out = std::make_unique<Lanes>();
+  out->bank = bank;
+  for (const LaneSpec& l : list) {
+    if (l.points.empty()) continue;
+    Lane lane; lane.points = l.points; lane.knob = knobOf(l.target, effects);
+    if (lane.knob >= 64 && (lane.knob & 15) < int(kMaxParams)) {
+      const ParamInfo info = effectParams(effects[size_t((lane.knob - 64) / 16)].type)[size_t(lane.knob & 15)];
+      for (auto& p : lane.points) p.value = std::clamp(p.value, info.min, info.max);
+    }
+    if (lane.knob >= 0) (lane.knob < 64 ? out->mix : out->fx).push_back(std::move(lane));
+  }
+  return out;
+}
+const Session::Lane* Session::laneOf(const std::vector<Lane>& list, int knob, int held) noexcept {
+  if (knob == held) return nullptr;
+  for (const Lane& l : list) if (l.knob == knob) return &l;
+  return nullptr;
+}
+void Session::relane(size_t track, const std::vector<LaneSpec>& lanes) {
+  if (track >= tracks_.size()) return;
+  Track& t = *tracks_[track];
+  song_.tracks[track].lanes = lanes;
+  delete t.oldLanes.exchange(nullptr);
+  delete t.newLanes.exchange(lanesOf(lanes, song_.tracks[track].effects, controls_->tracks[track]->chain.load()).release());
+  for (auto& h : holds_) h.store(-1);  // while following a finger
+}
+
+std::vector<Session::Slot> Session::slots(const std::vector<EffectSpec>& effects, const std::vector<LaneSpec>& lanes, float& tail, bool shared) {
   std::vector<Slot> out;
   for (size_t i = 0; i < effects.size() && i < size_t(kMaxEffects); ++i) {
     Slot slot;
@@ -117,7 +203,21 @@ std::vector<Session::Slot> Session::slots(const std::vector<EffectSpec>& effects
     if (slot.effect) {
       for (auto& [name, value] : effects[i].params) slot.effect->set(name, value);
       slot.effect->prepare(kRate);
+      // The first one that adds something of its own gives only that. The rest is in the song already.
+      if (shared && slot.effect->alone(true)) { slot.alone = true; shared = false; }
       if (effects[i].enabled) tail = std::max(tail, slot.effect->tailSeconds());
+      // A line may open an echo further than its knob stands.
+      for (const LaneSpec& l : lanes) {
+        const std::string mine = "fx:" + std::to_string(i) + ":";
+        if (!effects[i].enabled || l.points.empty() || l.target.rfind(mine, 0) != 0 || l.target == mine + "on") continue;
+        for (auto& p : effectParams(effects[i].type)) {
+          if (l.target != mine + p.name) continue;
+          float own = p.initial, most = l.points[0].value;
+          for (auto& [name, value] : effects[i].params) if (name == p.name) own = value;
+          for (auto& x : l.points) most = std::max(most, x.value);
+          slot.effect->set(p.name, most); tail = std::max(tail, slot.effect->tailSeconds()); slot.effect->set(p.name, own);
+        }
+      }
       slot.params = std::min(kMaxParams, effectParams(effects[i].type).size());
     }
     out.push_back(std::move(slot));
@@ -125,7 +225,7 @@ std::vector<Session::Slot> Session::slots(const std::vector<EffectSpec>& effects
   return out;
 }
 
-bool Session::rechain(size_t track, const std::vector<EffectSpec>& effects) {
+bool Session::rechain(size_t track, const std::vector<EffectSpec>& effects, const std::vector<LaneSpec>& lanes) {
   if (track >= tracks_.size() || target_) return false;
   Track& t = *tracks_[track];
   TrackControls& c = *controls_->tracks[track];
@@ -137,11 +237,13 @@ bool Session::rechain(size_t track, const std::vector<EffectSpec>& effects) {
   delete waiting;
   float tail = 0;
   auto next = std::make_unique<Chain>();
-  next->slots = slots(effects, tail);
+  next->slots = slots(effects, lanes, tail, t.kind == TrackKind::Shared);
   next->bank = bank;
   c.chains[bank].take(effects);
   c.chain.store(bank);
   t.changing.store(true);
+  song_.tracks[track].effects = effects;
+  relane(track, lanes);
   t.coming.store(next.release(), std::memory_order_release);
   return true;
 }
@@ -213,10 +315,25 @@ bool Session::fillAround() {
     bool anySolo = false;
     for (auto& c : ctl.tracks) anySolo |= c->solo.load(std::memory_order_relaxed);
     std::vector<float> sum(size_t(kChunk * 2), 0.0f);
+    const int64_t middle = piece * kChunk + kChunk / 2;
+    // Volume and side of a track as they are there, with its lines.
+    const auto sides = [&](size_t t, float& l, float& r) {
+      const TrackControls& c = *ctl.tracks[t];
+      float g = c.gain.load(std::memory_order_relaxed), pan = c.pan.load(std::memory_order_relaxed);
+      for (const LaneSpec& x : song_.tracks[t].lanes) {
+        if (x.points.empty()) continue;
+        Lane lane; lane.points = x.points;
+        if (x.target == "gain") g = levelOf(lane.value(middle)); else if (x.target == "pan") pan = lane.value(middle);
+      }
+      pan = std::clamp(pan, -1.0f, 1.0f);
+      l *= g * std::min(1.0f, 1.0f - pan); r *= g * std::min(1.0f, 1.0f + pan);
+    };
     for (size_t t = 0; t < tracks_.size(); ++t) {
-      TrackControls& c = *ctl.tracks[t];
-      if (c.mute.load(std::memory_order_relaxed) || (anySolo && !c.solo.load(std::memory_order_relaxed))) continue;
-      const float g = c.gain.load(std::memory_order_relaxed), pan = std::clamp(c.pan.load(std::memory_order_relaxed), -1.0f, 1.0f), l = g * std::min(1.0f, 1.0f - pan), r = g * std::min(1.0f, 1.0f + pan);
+      if (tracks_[t]->kind != TrackKind::Audio || !heard(t, anySolo)) continue;
+      float l = 1, r = 1;
+      sides(t, l, r);
+      const int out = ctl.tracks[t]->out.load(std::memory_order_relaxed);
+      if (out >= 0 && size_t(out) < tracks_.size() && tracks_[size_t(out)]->kind == TrackKind::Group) { if (!heard(size_t(out), anySolo)) continue; sides(size_t(out), l, r); }
       for (int64_t f = 0; f < kChunk; f += kMaxBlock) {
         readTrack(*tracks_[t], piece * kChunk + f, diskMix_.data(), kMaxBlock);
         for (size_t i = 0; i < size_t(kMaxBlock); ++i) { sum[(size_t(f) + i) * 2] += diskMix_[2 * i] * l; sum[(size_t(f) + i) * 2 + 1] += diskMix_[2 * i + 1] * r; }
@@ -336,6 +453,7 @@ void Session::retune(size_t track, const std::vector<std::shared_ptr<const TuneP
 
 // Makes what lies ahead once more, beside the sound that is being played.
 void Session::refresh(Track& t) {
+  if (t.kind != TrackKind::Audio) return;
   if (!t.stale || t.turn.load(std::memory_order_acquire) >= 0) return;  // the last change has to be through first
   t.stale = false;
   const int64_t from = std::min(filled_, played_.load(std::memory_order_acquire) + 4096);
@@ -361,12 +479,13 @@ bool Session::fill() {
   // A few blocks at a time, so whoever wants to change something gets a turn.
   for (int blocks = 0; blocks < 8; ++blocks) {
     size_t space = size_t(-1);
-    for (auto& t : tracks_) space = std::min(space, t->rings[t->into]->space());
-    if (tracks_.empty() || space < kMaxBlock * 2) return worked;
+    for (auto& t : tracks_) if (t->kind == TrackKind::Audio) space = std::min(space, t->rings[t->into]->space());
+    if (space == size_t(-1) || space < kMaxBlock * 2) return worked;
     // Up to the end of the loop, or a whole block. The next round carries on
     // from the start of the loop, so the repeat has no gap.
     const int n = straight(filled_, kMaxBlock);
     for (auto& t : tracks_) {
+      if (t->kind != TrackKind::Audio) continue;
       render(*t, filled_, diskMix_.data(), n);
       t->rings[t->into]->write(diskMix_.data(), size_t(n) * 2);
     }
@@ -446,7 +565,9 @@ void Session::take(Track& t, int64_t at, int n) noexcept {
 
 // One effect after the other. A switch fades over 10 ms and a turned knob gets
 // to its new place within a tenth of a second, so neither of them clicks.
-void Session::run(Chain& chain, const ChainControls& c, float* x, int n, int track) noexcept {
+void Session::run(Chain& chain, const ChainControls& c, float* x, int n, int track, const Lanes* lanes, int held) noexcept {
+  const int64_t place = position_.load(std::memory_order_relaxed);
+  if (lanes && lanes->bank != chain.bank) lanes = nullptr;  // they belong to another chain
   std::vector<Slot>& effects = chain.slots;
   const bool fresh = chain.fresh;
   chain.fresh = false;
@@ -465,14 +586,25 @@ void Session::run(Chain& chain, const ChainControls& c, float* x, int n, int tra
   for (size_t e = 0; e < effects.size(); ++e) {
     Slot& s = effects[e];
     if (!s.effect) continue;
-    const bool on = c.on[e].load(std::memory_order_relaxed);
+    // The lines on this effect.
+    const Lane* line[kMaxParams] = {};
+    const Lane* turnedOn = nullptr;
+    bool moves = false;
+    if (lanes && !lanes->fx.empty()) {
+      const int first = 64 + 16 * int(e);
+      for (size_t k = 0; k < s.params; ++k) if ((line[k] = laneOf(lanes->fx, first + int(k), held))) moves = true;
+      turnedOn = laneOf(lanes->fx, first + 15, held);
+    }
+    const bool on = c.on[e].load(std::memory_order_relaxed) && (!turnedOn || turnedOn->value(place) >= 0.5f);
+    const int key = c.key[e].load(std::memory_order_relaxed);
+    const float* other = key >= 0 && size_t(key) < tracks_.size() && tracks_[size_t(key)]->keyed ? tracks_[size_t(key)]->dry.data() : nullptr;
     if (fresh) s.wet = on ? 1.0f : 0.0f;
     // A turned knob moves in steps too small to be heard.
-    const auto turn = [&](int frames) {
-      bool more = false;
-      const float near = 1 - std::exp(-float(frames) / 1200.0f);
+    const auto turn = [&](int frames, int from) {
+      bool more = moves;
+      const float slow = 1 - std::exp(-float(frames) / 1200.0f), quick = 1 - std::exp(-float(frames) / 200.0f);
       for (size_t k = 0; k < s.params; ++k) {
-        const float goal = c.param[e][k].load(std::memory_order_relaxed);
+        const float goal = line[k] ? line[k]->value(place + from + frames) : c.param[e][k].load(std::memory_order_relaxed), near = line[k] ? quick : slow;
         if (s.now[k] == goal) continue;
         const bool there = fresh || s.wet <= 0 || std::fabs(goal - s.now[k]) < 1e-3f * std::max(0.05f, std::fabs(goal));
         s.now[k] = there ? goal : s.now[k] + near * (goal - s.now[k]);
@@ -484,14 +616,16 @@ void Session::run(Chain& chain, const ChainControls& c, float* x, int n, int tra
     const auto play = [&](float* sound) {
       for (int at = 0; at < n;) {
         const int part = std::min(32, n - at);
-        if (!turn(part)) { s.effect->process(sound + 2 * at, n - at); return; }
+        s.effect->listen(other ? other + 2 * at : nullptr);
+        if (!turn(part, at)) { s.effect->process(sound + 2 * at, n - at); return; }
         s.effect->process(sound + 2 * at, part);
         at += part;
       }
     };
     if (!on && s.wet <= 0) {
-      turn(n);
+      turn(n, 0);
       if (!s.idle) { s.effect->reset(); s.idle = true; }
+      if (s.alone) std::fill(x, x + want, 0.0f);
       continue;  // a switched-off effect costs nothing
     }
     s.idle = false;
@@ -501,10 +635,109 @@ void Session::run(Chain& chain, const ChainControls& c, float* x, int n, int tra
     const float step = (on ? 1.0f : -1.0f) / 480.0f;
     for (int i = 0; i < n; ++i) {
       s.wet = std::clamp(s.wet + step, 0.0f, 1.0f);
-      for (int ch = 0; ch < 2; ++ch) { const float d = dry_[size_t(2 * i + ch)]; float& v = x[2 * i + ch]; v = d + s.wet * (v - d); }
+      for (int ch = 0; ch < 2; ++ch) { const float d = s.alone ? 0 : dry_[size_t(2 * i + ch)]; float& v = x[2 * i + ch]; v = d + s.wet * (v - d); }
     }
     look(e);
   }
+}
+
+// A track is silent while others play alone, except on the way to one of them.
+bool Session::heard(size_t k, bool anySolo) const noexcept {
+  const auto& list = controls_->tracks;
+  const TrackControls& c = *list[k];
+  if (c.mute.load(std::memory_order_relaxed)) return false;
+  if (!anySolo || tracks_[k]->kind != TrackKind::Audio || c.solo.load(std::memory_order_relaxed)) return true;
+  const int out = c.out.load(std::memory_order_relaxed);
+  return out >= 0 && size_t(out) < list.size() && list[size_t(out)]->solo.load(std::memory_order_relaxed);
+}
+
+// One track: its sound, its effects, its volume, and on to where it goes.
+void Session::mix(size_t k, float* whole, int n) noexcept {
+  auto& ctl = *controls_;
+  Track& t = *tracks_[k];
+  TrackControls& c = *ctl.tracks[k];
+  const size_t want = size_t(n) * 2;
+  if (t.kind != TrackKind::Audio) std::copy(t.sum.begin(), t.sum.begin() + long(want), scratch_.begin());
+  else if (t.keyed) std::copy(t.dry.begin(), t.dry.begin() + long(want), scratch_.begin());
+  else take(t, run_, n);
+
+  if (!t.oldLanes.load(std::memory_order_acquire))
+    if (Lanes* next = t.newLanes.exchange(nullptr, std::memory_order_acquire)) { t.oldLanes.store(t.lanes.release(), std::memory_order_release); t.lanes.reset(next); }
+  const Lanes* lanes = t.lanes.get();
+  const int held = c.held.load(std::memory_order_relaxed);
+
+  if (!t.leaving)
+    if (Chain* next = t.coming.exchange(nullptr, std::memory_order_acquire)) { t.leaving = std::move(t.effects); t.effects.reset(next); t.fade = kChangeOver; }
+  if (t.leaving) {
+    std::copy(scratch_.begin(), scratch_.begin() + long(want), old_.begin());
+    run(*t.leaving, c.chains[t.leaving->bank], old_.data(), n, -3, lanes, held);
+    run(*t.effects, c.chains[t.effects->bank], scratch_.data(), n, int(k), lanes, held);
+    for (int i = 0; i < n; ++i) {
+      const float share = float(t.fade > 0 ? t.fade-- : 0) / float(kChangeOver);
+      for (int ch = 0; ch < 2; ++ch) { float& v = scratch_[size_t(2 * i + ch)]; v += share * (old_[size_t(2 * i + ch)] - v); }
+    }
+    // Given back to be thrown away, because this thread may not do that.
+    if (t.fade <= 0 && !t.gone.load(std::memory_order_acquire)) { t.gone.store(t.leaving.release(), std::memory_order_release); t.changing.store(false, std::memory_order_release); }
+  } else run(*t.effects, c.chains[t.effects->bank], scratch_.data(), n, int(k), lanes, held);
+
+  bool anySolo = false;
+  for (auto& other : ctl.tracks) anySolo |= other->solo.load(std::memory_order_relaxed);
+  const bool heardNow = heard(k, anySolo), muted = c.mute.load(std::memory_order_relaxed);
+  const Lane *volume = lanes ? laneOf(lanes->mix, 0, held) : nullptr, *place = lanes ? laneOf(lanes->mix, 1, held) : nullptr;
+  const int64_t at = position_.load(std::memory_order_relaxed);
+  const int measure = ctl.meter.track.load(std::memory_order_relaxed);
+
+  // Where it goes. A new group is reached through a moment of silence.
+  const int out = c.out.load(std::memory_order_relaxed);
+  if (first_) { t.out = out; t.way = 1; }
+  const auto busOf = [&](int to, TrackKind least) -> float* { return to >= 0 && size_t(to) < tracks_.size() && int(tracks_[size_t(to)]->kind) >= int(least) && int(tracks_[size_t(to)]->kind) > int(t.kind) ? tracks_[size_t(to)]->sum.data() : nullptr; };
+  float* group = busOf(t.out, TrackKind::Group);
+  if (!group) group = whole;
+  struct Way { float* sum; float level; const Lane* lane; int place; bool open; } ways[kMaxSends];
+  int count = 0;
+  for (int i = 0; i < kMaxSends; ++i) {
+    const int to = c.sendTo[i].load(std::memory_order_relaxed);
+    float* sum = busOf(to, TrackKind::Shared);
+    if (!sum) { t.sendLeft[i] = t.sendRight[i] = 0; continue; }
+    ways[count++] = {sum, c.send[i].load(std::memory_order_relaxed), lanes ? laneOf(lanes->mix, 8 + i, held) : nullptr, i,
+                     !muted && (heardNow || ctl.tracks[size_t(to)]->solo.load(std::memory_order_relaxed))};
+  }
+
+  float peak = 0;
+  for (int from = 0; from < n;) {
+    const int part = volume || place || count ? std::min(32, n - from) : n;
+    const float level = volume ? levelOf(volume->value(at + from + part)) : c.gain.load(std::memory_order_relaxed);
+    const float pan = std::clamp(place ? place->value(at + from + part) : c.pan.load(std::memory_order_relaxed), -1.0f, 1.0f);
+    // Centre leaves a track at full level; panning turns one side down.
+    const float left = level * std::min(1.0f, 1.0f - pan), right = level * std::min(1.0f, 1.0f + pan);
+    const float targetL = heardNow ? left : 0, targetR = heardNow ? right : 0;
+    if (first_ && from == 0) { t.left = targetL; t.right = targetR; }
+    for (int w = 0; w < count; ++w) {
+      const Way& way = ways[w];
+      const float g = !way.open ? 0 : way.lane ? levelOf(way.lane->value(at + from + part)) : way.level;
+      float &l = t.sendLeft[way.place], &r = t.sendRight[way.place];
+      if (first_ && from == 0) { l = g * left; r = g * right; }
+      for (int i = from; i < from + part; ++i) {
+        l += 0.005f * (g * left - l); r += 0.005f * (g * right - r);
+        way.sum[2 * i] += scratch_[size_t(2 * i)] * l; way.sum[2 * i + 1] += scratch_[size_t(2 * i + 1)] * r;
+      }
+    }
+    for (int i = from; i < from + part; ++i) {
+      t.left += 0.005f * (targetL - t.left);
+      t.right += 0.005f * (targetR - t.right);
+      const float l = scratch_[size_t(2 * i)] * t.left, r = scratch_[size_t(2 * i + 1)] * t.right;
+      peak = std::max({peak, std::fabs(l), std::fabs(r)});
+      if (t.out != out || t.way < 1) {
+        t.way = std::clamp(t.way + (t.out != out ? -1.0f : 1.0f) / 240.0f, 0.0f, 1.0f);
+        if (t.out != out && t.way <= 0) { t.out = out; group = busOf(out, TrackKind::Group); if (!group) group = whole; }
+      }
+      group[2 * i] += l * t.way; group[2 * i + 1] += r * t.way;
+      if (int(k) == measure) { measured_[size_t(2 * i)] = l; measured_[size_t(2 * i + 1)] = r; }
+    }
+    from += part;
+  }
+  raisePeak(c.peak, peak);
+  if (int(k) == measure) meter_.run(ctl.meter, measured_.data(), n);
 }
 
 void Session::block(const float* in, float* out, int n) noexcept {
@@ -513,50 +746,27 @@ void Session::block(const float* in, float* out, int n) noexcept {
   if (recorder && in) recorder->push(in, n);
 
   auto& ctl = *controls_;
-  bool anySolo = false;
-  for (auto& c : ctl.tracks) anySolo |= c->solo.load(std::memory_order_relaxed);
-
-  const int measure = ctl.meter.track.load(std::memory_order_relaxed);
   // Cleared here as well, because a block of the track before may have ended after the change was asked for.
+  const int measure = ctl.meter.track.load(std::memory_order_relaxed);
   if (measure != metered_) { meter_.reset(); metered_ = measure; ctl.meter.clear(); }
+
+  // What somebody listens to is read first, so the order of the tracks does not matter.
+  for (auto& t : tracks_) { t->keyed = false; if (t->kind != TrackKind::Audio) std::fill(t->sum.begin(), t->sum.begin() + long(n) * 2, 0.0f); }
   for (size_t k = 0; k < tracks_.size(); ++k) {
-    Track& t = *tracks_[k];
-    TrackControls& c = *ctl.tracks[k];
-    take(t, run_, n);
-
-    if (!t.leaving)
-      if (Chain* next = t.coming.exchange(nullptr, std::memory_order_acquire)) { t.leaving = std::move(t.effects); t.effects.reset(next); t.fade = kChangeOver; }
-    if (t.leaving) {
-      std::copy(scratch_.begin(), scratch_.begin() + long(n) * 2, old_.begin());
-      run(*t.leaving, c.chains[t.leaving->bank], old_.data(), n, -3);
-      run(*t.effects, c.chains[t.effects->bank], scratch_.data(), n, int(k));
-      for (int i = 0; i < n; ++i) {
-        const float share = float(t.fade > 0 ? t.fade-- : 0) / float(kChangeOver);
-        for (int ch = 0; ch < 2; ++ch) { float& v = scratch_[size_t(2 * i + ch)]; v += share * (old_[size_t(2 * i + ch)] - v); }
-      }
-      // Given back to be thrown away, because this thread may not do that.
-      if (t.fade <= 0 && !t.gone.load(std::memory_order_acquire)) { t.gone.store(t.leaving.release(), std::memory_order_release); t.changing.store(false, std::memory_order_release); }
-    } else run(*t.effects, c.chains[t.effects->bank], scratch_.data(), n, int(k));
-
-    const bool silent = c.mute.load(std::memory_order_relaxed) ||
-                        (anySolo && !c.solo.load(std::memory_order_relaxed));
-    const float g = silent ? 0.0f : c.gain.load(std::memory_order_relaxed);
-    const float pan = std::clamp(c.pan.load(std::memory_order_relaxed), -1.0f, 1.0f);
-    // Centre leaves a track at full level; panning turns one side down.
-    const float targetL = g * std::min(1.0f, 1.0f - pan), targetR = g * std::min(1.0f, 1.0f + pan);
-    if (first_) { t.left = targetL; t.right = targetR; }
-    float peak = 0;
-    for (int i = 0; i < n; ++i) {
-      t.left += 0.005f * (targetL - t.left);
-      t.right += 0.005f * (targetR - t.right);
-      const float l = scratch_[size_t(2 * i)] * t.left, r = scratch_[size_t(2 * i + 1)] * t.right;
-      peak = std::max({peak, std::fabs(l), std::fabs(r)});
-      out[2 * i] += l; out[2 * i + 1] += r;
-      if (int(k) == measure) { measured_[size_t(2 * i)] = l; measured_[size_t(2 * i + 1)] = r; }
+    const ChainControls& c = ctl.tracks[k]->chains[tracks_[k]->effects->bank];
+    for (size_t e = 0; e < tracks_[k]->effects->slots.size(); ++e) {
+      const int key = c.on[e].load(std::memory_order_relaxed) ? c.key[e].load(std::memory_order_relaxed) : -1;
+      if (key < 0 || size_t(key) >= tracks_.size() || tracks_[size_t(key)]->kind != TrackKind::Audio || tracks_[size_t(key)]->keyed) continue;
+      Track& other = *tracks_[size_t(key)];
+      take(other, run_, n);
+      other.keyed = true;
+      std::copy(scratch_.begin(), scratch_.begin() + long(n) * 2, other.dry.begin());
+      // Muted is silent for the listener too. A volume turned down is not.
+      if (ctl.tracks[size_t(key)]->mute.load(std::memory_order_relaxed)) std::fill(other.dry.begin(), other.dry.end(), 0.0f);
     }
-    raisePeak(c.peak, peak);
-    if (int(k) == measure) meter_.run(ctl.meter, measured_.data(), n);
   }
+  for (TrackKind kind : {TrackKind::Audio, TrackKind::Group, TrackKind::Shared})
+    for (size_t k = 0; k < tracks_.size(); ++k) if (tracks_[k]->kind == kind) mix(k, out, n);
 
   // While a take is recorded nothing may come late, so the whole song goes without.
   if (!recorder) run(whole_, ctl.master.chains[0], out, n, -1);

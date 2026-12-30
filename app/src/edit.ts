@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { Asset, AudioClip, Origin, Part, Project, Take, TakeGroup, Track } from './format.ts';
+import { ownEffects } from './lanes.ts';
 import { beatsPerBar, newId, newTrack, SAMPLE_RATE, tempoOf } from './format.ts';
 
 // Editing steps, kept apart from the screen so they can be tested alone.
@@ -34,7 +35,7 @@ export function moveTrack(p: Project, from: number, to: number): Project {
 export function copyTrack(p: Project, id: string): Project {
   const at = p.tracks.findIndex((t) => t.id === id), t = p.tracks[at];
   if (!t) return p;
-  const copy: Track = { ...t, id: newId('t'), name: `${t.name} copy`, effects: t.effects.map((e) => ({ ...e, id: newId('fx') })), clips: t.clips.filter((c) => c.type !== 'audio').map((c) => ({ ...c, id: newId('c') })), takeGroups: [] };
+  const copy: Track = { ...t, ...ownEffects(t), id: newId('t'), name: `${t.name} copy`, clips: t.clips.filter((c) => c.type !== 'audio').map((c) => ({ ...c, id: newId('c') })), takeGroups: [] };
   const filled = regions(p, t).reduce((x, r) => write(p, x, freshIds(r.group)), copy);
   return { ...p, tracks: [...p.tracks.slice(0, at + 1), filled, ...p.tracks.slice(at + 1)] };
 }
@@ -229,7 +230,7 @@ export function clipToTrack(p: Project, id: string): { project: Project; track: 
   const f = findRegion(p, id);
   if (!f) return null;
   if (regions(p, f.track).length < 2) return { project: p, track: f.track.id };
-  const t = f.track, own: Track = { ...t, id: newId('t'), name: `${t.name} part`, effects: t.effects.map((e) => ({ ...e, id: newId('fx') })), clips: [], takeGroups: [] };
+  const t = f.track, own: Track = { ...t, ...ownEffects(t), id: newId('t'), name: `${t.name} part`, clips: [], takeGroups: [] };
   const rest = mapTrack(p, t.id, (x) => erase(x, id)), at = p.tracks.indexOf(t) + 1;
   return { project: { ...rest, tracks: [...rest.tracks.slice(0, at), write(p, own, f.region.group), ...rest.tracks.slice(at)] }, track: own.id };
 }
@@ -331,9 +332,9 @@ export const keepChosen = (p: Project, id: string): Project => edit(p, id, (g) =
 
 // ---- Song ----
 
-/** Sound stays where it is. The loop keeps its bars, so it moves with the tempo. */
+/** Sound stays where it is. The loop and the parts of the song keep their bars, so they move with the tempo. */
 export function setTempo(p: Project, bpm: number): Project {
-  const next = { ...p, tempoMap: [{ tick: 0, bpm: Math.round(Math.max(40, Math.min(240, bpm)) * 10) / 10 }] }, by = tempoOf(p) / tempoOf(next), loop = p.settings.loop ? loopOf(p) : null;
+  const same = { ...p, tempoMap: [{ tick: 0, bpm: Math.round(Math.max(40, Math.min(240, bpm)) * 10) / 10 }] }, by = tempoOf(p) / tempoOf(same), next: Project = p.parts ? { ...same, parts: p.parts.map((x) => ({ ...x, startFrame: Math.round(x.startFrame * by) })) } : same, loop = p.settings.loop ? loopOf(p) : null;
   return loop ? setLoop(next, { ...loop, start: loop.start * by, end: loop.end * by }) : next;
 }
 export interface Loop { on: boolean; start: number; end: number }
@@ -373,5 +374,42 @@ export function songLength(p: Project): number {
 
 /** The song with only some of its tracks heard, for stems and acapellas. */
 export function onlyTracks(p: Project, keep: (t: Track) => boolean): Project {
-  return { ...p, tracks: p.tracks.map((t) => ({ ...t, mute: t.mute || !keep(t), solo: false })) };
+  return { ...p, tracks: p.tracks.map((t) => ({ ...t, mute: t.mute || (t.type !== 'group' && t.type !== 'shared' && !keep(t)), solo: false })) };
+}
+
+// ---- One line sung again ----
+
+/** The song as it is heard while a line is sung again: the old one is silent there, and heard before and after. */
+export function silentPart(p: Project, trackId: string, from: number, to: number): Project {
+  return mapTrack(p, trackId, (t) => ({ ...t, clips: t.clips.flatMap((c) => {
+    if (c.type !== 'audio' || c.startFrame >= to || c.startFrame + c.lengthFrames <= from) return [c];
+    const out: AudioClip[] = [], end = c.startFrame + c.lengthFrames;
+    if (from - c.startFrame > 480) { const lengthFrames = from - c.startFrame; out.push({ ...c, id: `${c.id}<`, lengthFrames, fadeInFrames: Math.min(c.fadeInFrames, lengthFrames - 240), fadeOutFrames: 240 }); }
+    if (end - to > 480) { const by = to - c.startFrame, lengthFrames = end - to; out.push({ ...c, id: `${c.id}>`, startFrame: to, sourceStartFrame: c.sourceStartFrame + by, lengthFrames, fadeInFrames: 240, fadeOutFrames: Math.min(c.fadeOutFrames, lengthFrames - 240) }); }
+    return out;
+  }) }));
+}
+/** Puts a new take only between two places. The recording began earlier and stays whole, so its edges can be pulled out later. */
+export function addFix(p: Project, asset: Asset, recordedAt: number, part: { start: number; end: number }, delayMs: number, trackId: string): Project {
+  const track = p.tracks.find((t) => t.id === trackId);
+  if (!track) return p;
+  const skip = Math.min(Math.max(0, Math.round((delayMs * p.sampleRate) / 1000)), asset.frames), q: Project = { ...p, assets: [...p.assets, asset] };
+  const from = Math.max(part.start, recordedAt), end = Math.min(part.end, recordedAt + asset.frames - skip);
+  if (end - from < 480) return q;
+  return placeTake(q, track, { id: newId('k'), name: asset.name, asset: asset.id, atFrame: recordedAt - skip }, from, end);
+}
+/**
+ * The lines of a song as they were sung: where the voice is loud, with its
+ * pauses between them. `shape` is how loud each slice of `step` frames is, 0 to
+ * 255, from the start of the clip.
+ */
+export function linesIn(shape: number[], step: number, pause = SAMPLE_RATE * 0.28): { from: number; to: number }[] {
+  const top = [...shape].sort((a, b) => a - b)[Math.floor(shape.length * 0.95)] ?? 0, least = Math.max(4, top * 0.1), rest = Math.max(1, Math.round(pause / step)), out: { from: number; to: number }[] = [];
+  let begin = -1, last = -1;
+  const close = () => { if (begin >= 0 && (last + 1 - begin) * step > SAMPLE_RATE * 0.12) out.push({ from: begin * step, to: (last + 1) * step }); begin = -1; };
+  shape.forEach((v, i) => { if (v >= least) { if (begin < 0) begin = i; last = i; } else if (begin >= 0 && i - last >= rest) close(); });
+  close();
+  // A breath of room on both sides, and never into the line beside it.
+  const room = SAMPLE_RATE * 0.12;
+  return out.map((x, i) => ({ from: Math.round(Math.max(i ? (out[i - 1].to + x.from) / 2 : 0, x.from - room)), to: Math.round(Math.min(out[i + 1] ? (x.to + out[i + 1].from) / 2 : shape.length * step, x.to + room)) }));
 }

@@ -36,7 +36,24 @@ struct EffectSpec {
   std::string type;
   bool enabled = true;
   std::vector<std::pair<std::string, float>> params;
+  int key = -1;  // the track a compressor or a gate listens to, by its place in the song. -1 is its own
 };
+
+// A line that moves one knob while the song plays. `target` is "gain" (dB),
+// "pan", "send:<place>" (dB), "fx:<place>:<setting>" or "fx:<place>:on".
+struct LanePoint { int64_t frame = 0; float value = 0; bool hold = false; };  // hold stays until the next point
+struct LaneSpec {
+  std::string target;
+  std::vector<LanePoint> points;  // in order
+};
+/** Reads `frame,value,hold;` rows. */
+bool parseLane(const std::string& text, std::vector<LanePoint>& out);
+
+struct SendSpec { int to = -1; float gain = 1.0f; };  // after the volume of the track
+
+// Where the sound of a track goes. A group is a track that others play into,
+// and an effect track gets a share of others, for one reverb that many use.
+enum class TrackKind { Audio, Group, Shared };
 
 struct TrackSpec {
   float gain = 1.0f;
@@ -45,6 +62,10 @@ struct TrackSpec {
   std::vector<ClipSpec> clips;
   std::vector<EffectSpec> effects;
   std::string tune;  // pitch correction, see parseTune. Empty is off
+  TrackKind kind = TrackKind::Audio;
+  int out = -1;      // the group it plays into, by its place in the song. -1 is the whole song
+  std::vector<SendSpec> sends;
+  std::vector<LaneSpec> lanes;
 };
 
 struct SongSpec {
@@ -61,6 +82,7 @@ constexpr int kRate = 48000;
 constexpr int kMaxBlock = 512;
 constexpr int kMaxEffects = 16;  // on one track
 constexpr size_t kMaxParams = 8;  // of one effect
+constexpr int kMaxSends = 8;      // of one track
 
 // ---- Live controls, shared by the screen and the audio thread. ----
 
@@ -69,14 +91,20 @@ struct ChainControls {
   void take(const std::vector<EffectSpec>& effects);
   std::atomic<bool> on[kMaxEffects] = {};
   std::atomic<float> param[kMaxEffects][kMaxParams] = {};
+  std::atomic<int> key[kMaxEffects] = {};
 };
 struct TrackControls {
+  void route(int to, const std::vector<SendSpec>& list);
   // Two of them, so that another chain can begin while the old one fades.
   ChainControls chains[2];
   std::atomic<int> chain{0};  // the one that counts from now on
   std::atomic<float> gain{1.0f}, pan{0.0f};
   std::atomic<bool> mute{false}, solo{false};
   std::atomic<float> peak{0.0f};
+  std::atomic<int> out{-1}, sendTo[kMaxSends];
+  std::atomic<float> send[kMaxSends];
+  // The knob a finger is on, see Lane::knob. It wins over its line until it is let go.
+  std::atomic<int> held{-1};
 };
 
 // What one effect does right now, for its picture: how far it turns down, and
@@ -157,7 +185,11 @@ class Session {
 
   // Gives a track other effects while it plays. The old ones fade into them in
   // 20 ms. False when it cannot be done, and the song has to be loaded again.
-  bool rechain(size_t track, const std::vector<EffectSpec>& effects);
+  bool rechain(size_t track, const std::vector<EffectSpec>& effects, const std::vector<LaneSpec>& lanes);
+  // Gives a track other lines while it plays.
+  void relane(size_t track, const std::vector<LaneSpec>& lanes);
+  // The number of a knob for TrackControls::held, or -1.
+  static int knobOf(const std::string& target, const std::vector<EffectSpec>& effects);
 
   Recorder* recorder = nullptr;  // set before the session is published
   bool runPastEnd = false;       // recording continues after the last clip
@@ -165,8 +197,18 @@ class Session {
   void setCountIn(int64_t frames) { countIn_ = std::max<int64_t>(0, frames); position_.store(start_ - countIn_); }
 
  private:
+  struct Lane {
+    int knob = -1;  // 0 gain, 1 pan, 8 + place a send, 64 + 16 * effect + setting, where setting 15 is its switch
+    std::vector<LanePoint> points;
+    mutable size_t at = 0;  // where it was read last, so the next look is quick
+    float value(int64_t frame) const noexcept;
+  };
+  struct Lanes { std::vector<Lane> mix, fx; int bank = 0; };
+  static std::unique_ptr<Lanes> lanesOf(const std::vector<LaneSpec>& lanes, const std::vector<EffectSpec>& effects, int bank);
+  // The line of a knob, unless a finger is on it.
+  static const Lane* laneOf(const std::vector<Lane>& list, int knob, int held) noexcept;
   struct Clip { ClipSpec spec; WavReader reader; std::shared_ptr<const TunePlan> plan; TuneReader tuner; };
-  struct Slot { std::unique_ptr<Effect> effect; float wet = 0; bool idle = true; size_t params = 0; float now[kMaxParams] = {}; };
+  struct Slot { std::unique_ptr<Effect> effect; float wet = 0; bool idle = true, alone = false; size_t params = 0; float now[kMaxParams] = {}; };
   struct Chain { std::vector<Slot> slots; int bank = 0; bool fresh = true; };
   struct Track {
     explicit Track(size_t size) : rings{std::make_unique<SpscRing>(size), nullptr} {}
@@ -175,7 +217,16 @@ class Session {
     int fade = 0;                             // frames until `leaving` has gone
     std::atomic<Chain*> coming{nullptr}, gone{nullptr};
     std::atomic<bool> changing{false};
-    ~Track() { delete coming.load(); delete gone.load(); }
+    ~Track() { delete coming.load(); delete gone.load(); delete newLanes.load(); delete oldLanes.load(); }
+    std::unique_ptr<Lanes> lanes;  // audio thread, once published
+    std::atomic<Lanes*> newLanes{nullptr}, oldLanes{nullptr};
+    TrackKind kind = TrackKind::Audio;
+    std::vector<float> sum;   // what others play into this one
+    std::vector<float> dry;   // what others listen to
+    bool keyed = false;
+    int out = -1;             // audio thread
+    float way = 1;            // goes to 0 and back when the group changes
+    float sendLeft[kMaxSends] = {}, sendRight[kMaxSends] = {};
     // Interleaved stereo. After a new tuning the sound that is still ahead is
     // made again in the second one, and the audio thread changes over at `turn`.
     std::unique_ptr<SpscRing> rings[2];
@@ -192,8 +243,10 @@ class Session {
   int straight(int64_t at, int frames) const;                    // how many of them come without a jump
   void refresh(Track& t);
   void take(Track& t, int64_t at, int frames) noexcept;
-  static std::vector<Slot> slots(const std::vector<EffectSpec>& effects, float& tail);
-  void run(Chain& chain, const ChainControls& c, float* stereo, int frames, int track) noexcept;
+  static std::vector<Slot> slots(const std::vector<EffectSpec>& effects, const std::vector<LaneSpec>& lanes, float& tail, bool shared = false);
+  void run(Chain& chain, const ChainControls& c, float* stereo, int frames, int track, const Lanes* lanes = nullptr, int held = -1) noexcept;
+  void mix(size_t track, float* out, int frames) noexcept;
+  bool heard(size_t track, bool anySolo) const noexcept;
   void block(const float* in, float* out, int frames) noexcept;
   void clicks(int64_t frame, float* out, int frames, float gain) noexcept;
   bool fillAround();                                       // disk thread, while following

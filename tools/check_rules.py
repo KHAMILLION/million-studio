@@ -20,11 +20,11 @@ for f in glob.glob("app/src/**/*.ts*", recursive=True) + ["app/index.ts"]:
     if "generated" in f: continue
     text = read(f)
     if re.search(AUDIO_JS, text): problems.append(f"{f}: uses an audio library in JavaScript")
-    if re.search(r"\bfetch\(|XMLHttpRequest|WebSocket|https?://(?!mozilla\.org/MPL)", text): problems.append(f"{f}: uses the internet, but the app must work offline")
+    if re.search(r"\bfetch\(|XMLHttpRequest|WebSocket|https?://(?!mozilla\.org/MPL)", text): problems.append(f"{f}: uses the internet, but only DriveHttp.java may")
 
 # The audio thread must not wait. These would make it wait.
 core = read("native/million-core/src/session.cpp")
-for part in re.findall(r"void (?:Session::(?:process|block)|Recorder::push)\([^)]*\)[^{]*noexcept \{.*?\n\}", core, re.S) or problems.append("audio thread functions not found") or []:
+for part in re.findall(r"void (?:Session::(?:process|block|mix|run|take|followed|clicks)|Recorder::push)\([^)]*\)[^{]*noexcept \{.*?\n\}", core, re.S) or problems.append("audio thread functions not found") or []:
     for word in ("mutex", "lock_guard", "new ", "malloc", "push_back", "resize", "fopen", "fwrite", "fread", "cout", "sleep"):
         if word in part: problems.append(f"session.cpp: '{word}' in code that runs on the audio thread")
 
@@ -41,7 +41,14 @@ for f in glob.glob(".github/workflows/*.yml"):
         if not re.search(r"@[0-9a-f]{40}$", m): problems.append(f"{f}: {m} is not fixed to an exact commit")
 
 blocked = json.loads(read("app/app.json"))["expo"]["android"]["blockedPermissions"]
-if "android.permission.INTERNET" not in blocked: problems.append("app.json: internet access must stay blocked")
+if "android.permission.GET_ACCOUNTS" not in blocked: problems.append("app.json: the list of accounts must stay closed to the app")
+# The internet is only for the user's own Google Drive, in one file, with one address.
+for f in glob.glob("app/modules/**/*.kt", recursive=True) + glob.glob("app/modules/**/*.java", recursive=True) + glob.glob("app/modules/**/*.cpp", recursive=True) + glob.glob("native/million-core/src/*.cpp"):
+    if "node_modules" in f or "/build/" in f: continue
+    text, home = read(f), f.endswith("DriveHttp.java")
+    if not home and re.search(r"HttpURLConnection|java\.net\.|okhttp|WebView|Socket\(", text): problems.append(f"{f}: uses the internet outside DriveHttp.java")
+    hosts = set(re.findall(r"https?://([\w.-]+)", text)) - {"mozilla.org"}
+    if hosts - {"www.googleapis.com"}: problems.append(f"{f}: talks to {', '.join(sorted(hosts))}")
 
 # Android ignores the file ending and punctuation, so asset names must differ without them.
 seen = {}

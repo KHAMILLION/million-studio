@@ -10,11 +10,11 @@ import type { IconName } from './ui/icons';
 
 export type LaterId = 'automation' | 'routing' | 'align' | 'warp' | 'timefx' | 'modulators' | 'chords' | 'snapshots' | 'suite' | 'slicer' | 'arranger'
   | 'drums' | 'instrument' | 'roll' | 'library' | 'hearing' | 'calibrate' | 'keyboard' | 'history';
-export interface Coming { id: LaterId; name: string; note: string; icon: IconName }
+export interface Coming { id: LaterId; name: string; note: string; icon: IconName; /** Works already. */ ready?: boolean }
 /** The tools for people who know what they are after. They have the Advanced tab to themselves. */
 export const PRO: Coming[] = [
-  { id: 'automation', name: 'Automation', note: 'Every move, written on the song', icon: 'curve' },
-  { id: 'routing', name: 'Routing', note: 'Groups, sends and sidechain', icon: 'route' },
+  { id: 'automation', name: 'Automation', note: 'Every move, written on the song', icon: 'curve', ready: true },
+  { id: 'routing', name: 'Routing', note: 'Groups and shared effects', icon: 'route', ready: true },
   { id: 'align', name: 'Vocal Align', note: 'Doubles tight on the lead', icon: 'align' },
   { id: 'warp', name: 'Time Warp', note: 'Pull any beat into place', icon: 'stretch' },
   { id: 'timefx', name: 'Time FX', note: 'Stops, stutters and half speed', icon: 'time' },
@@ -35,4 +35,4 @@ export const OTHERS: Coming[] = [
   { id: 'keyboard', name: 'MIDI keyboard', note: 'Play with real keys', icon: 'keys' },
   { id: 'history', name: 'Level history', note: 'How loud every part was', icon: 'tracks' },
 ];
-export const comingOf = (id: string): Coming | undefined => [...PRO, ...OTHERS].find((x) => x.id === id);
+export const comingOf = (id: string): Coming | undefined => [...PRO, ...OTHERS].find((x) => x.id === id && !x.ready);

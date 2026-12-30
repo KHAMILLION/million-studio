@@ -117,7 +117,8 @@ class Compressor : public Effect {
   void process(float* s, int frames) noexcept override {
     const float T = p_.v[0], slope = 1.0f / p_.v[1] - 1.0f, knee = std::max(0.01f, p_.v[5]), makeup = p_.v[4], mix = p_.v[6];
     for (int i = 0; i < frames; ++i) {
-      const float level = 20.0f * std::log10(std::max({std::fabs(s[2 * i]), std::fabs(s[2 * i + 1]), 1e-6f}));
+      const float* d = key_ ? key_ : s;
+      const float level = 20.0f * std::log10(std::max({std::fabs(d[2 * i]), std::fabs(d[2 * i + 1]), 1e-6f}));
       const float over = level - T;
       float target = 0;
       if (2 * over > knee) target = slope * over;
@@ -130,7 +131,9 @@ class Compressor : public Effect {
     }
   }
   float reduction() noexcept override { const float m = most_; most_ = 0; return m; }
+  void listen(const float* key) noexcept override { key_ = key; }
  private:
+  const float* key_ = nullptr;
   void update() {
     attack_ = std::exp(-1.0f / (rate_ * p_.v[2] * 0.001f));
     release_ = std::exp(-1.0f / (rate_ * p_.v[3] * 0.001f));
@@ -162,12 +165,14 @@ class Delay : public Effect {
         const float echo = line_[size_t(r * 2 + c)], x = s[2 * i + c];
         lp_[c] += 0.6f * (echo - lp_[c]);  // repeats get gently darker
         line_[size_t(at_ * 2 + c)] = x + lp_[c] * p_.v[1];
-        s[2 * i + c] = x + echo * p_.v[2];
+        s[2 * i + c] = (alone_ ? 0 : x) + echo * p_.v[2];
       }
       if (++at_ == size) at_ = 0;
     }
   }
+  bool alone(bool on) override { alone_ = on; return true; }
  private:
+  bool alone_ = false;
   void update() { delay_ = std::max(1, int(p_.v[0] * 0.001f * rate_)); }
   Params p_{kDelay};
   float rate_ = 48000, lp_[2] = {};
@@ -210,10 +215,13 @@ class Reverb : public Effect {
         if (++at_[k] == int(line_[k].size())) at_[k] = 0;
         w[k & 1] += (k & 2) ? -o[k] : o[k];
       }
+      if (alone_) s[2 * i] = s[2 * i + 1] = 0;
       s[2 * i] += w[0] * wet; s[2 * i + 1] += w[1] * wet;
     }
   }
+  bool alone(bool on) override { alone_ = on; return true; }
  private:
+  bool alone_ = false;
   void update() {
     for (size_t k = 0; k < 8; ++k)
       g_[k] = line_[k].empty() ? 0 : std::pow(10.0f, -3.0f * float(line_[k].size()) / (p_.v[0] * rate_));
@@ -309,7 +317,8 @@ class Gate : public Effect {
   void set(size_t i, float v) noexcept override { p_.set(i, v); update(); }
   void process(float* s, int frames) noexcept override {
     for (int i = 0; i < frames; ++i) {
-      const float a = std::max(std::fabs(s[2 * i]), std::fabs(s[2 * i + 1]));
+      const float* d = key_ ? key_ : s;
+      const float a = std::max(std::fabs(d[2 * i]), std::fabs(d[2 * i + 1]));
       level_ += (a > level_ ? up_ : down_) * (a - level_);
       if (level_ > open_ || (left_ > 0 && level_ > close_)) left_ = hold_ + 1;
       else if (left_ > 0) --left_;
@@ -320,7 +329,9 @@ class Gate : public Effect {
     }
   }
   float reduction() noexcept override { const float m = 20 * std::log10(std::max(least_, 1e-6f)); least_ = 1; return m; }
+  void listen(const float* key) noexcept override { key_ = key; }
  private:
+  const float* key_ = nullptr;
   void update() {
     open_ = std::pow(10.0f, p_.v[0] / 20); close_ = open_ * 0.63f; floor_ = std::pow(10.0f, -p_.v[3] / 20);
     hold_ = int(p_.v[1] * 0.001f * rate_); attack_ = smoothing(0.8f, rate_); release_ = smoothing(p_.v[2] / 3, rate_); up_ = smoothing(0.3f, rate_); down_ = smoothing(12, rate_);
@@ -433,21 +444,23 @@ class Motion : public Effect {
           w = x + back_[c] * 0.55f * depth;
           for (int k = 0; k < 6; ++k) { auto& z = pass_[size_t(k * 2 + c)]; const float y = a_[c] * w + z[0]; z[0] = w - a_[c] * y; w = y; }
           back_[c] = std::clamp(w, -4.0f, 4.0f);
-          s[2 * i + c] = x + mix * (w - x) * 0.5f;
+          s[2 * i + c] = (alone_ ? 0 : x) + mix * (w - x) * 0.5f;
         } else {
           const float ms = kind == 0 ? 14 + 7 * depth * wave : 0.6f + 5.4f * depth * (0.5f + 0.5f * wave);
           w = tap(ms, c);
           float all = w;
           if (kind == 0) all = 0.7f * (w + tap(21 - 6 * depth * std::sin(2 * kPi * (turn_ * 0.73f + 0.5f * float(c))), c));
           line_[size_t(at_ * 2 + c)] = x + (kind == 1 ? std::clamp(w, -4.0f, 4.0f) * 0.68f : 0.0f);
-          s[2 * i + c] = x + mix * (all - 0.35f * x);
+          s[2 * i + c] = (alone_ ? 0 : x) + mix * (all - 0.35f * x);
         }
       }
       if (++at_ >= size) at_ = 0;
     }
   }
   float tailSeconds() const override { return p_.v[3] > 0 ? 0.1f : 0; }
+  bool alone(bool on) override { alone_ = on; return true; }
  private:
+  bool alone_ = false;
   float tap(float ms, int c) const noexcept {
     const int size = int(line_.size() / 2);
     float back = std::clamp(ms * 0.001f * rate_, 1.0f, float(size - 3));

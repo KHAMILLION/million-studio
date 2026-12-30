@@ -951,6 +951,82 @@ TEST(tuner, "Tuner: hears the note, deep and high, gives nothing for noise, and 
   SimDevice::Options o; o.noise = 0.1f; auto sim = std::make_unique<SimDevice>(o); SimDevice* d = sim.get(); Engine e(std::move(sim)); CHECK(e.listen().level == 0); CHECK(e.listenStart().ok); CHECK(d->config.input); waitUntil([&] { return d->played > 9600; }); const Heard h = e.listen(); CHECK(h.level > 0.03f); CHECK(h.hz == 0); CHECK(e.status().state == State::Measuring);
   std::vector<float> x(48000, 0.1f); saveWav(tmp("tn.wav"), x, 1); CHECK(e.setSong(oneClip(tmp("tn.wav"), 48000)).ok == false); e.stop(); CHECK(e.listen().level == 0); CHECK(e.setSong(oneClip(tmp("tn.wav"), 48000)).ok); CHECK(e.listenStart().ok); CHECK(e.play(0).ok); CHECK(!d->config.input); waitUntil([&] { return d->played > 4800; }); CHECK(e.status().state == State::Playing); e.stop();
 }
+// ---- Lines, groups, shares and listening to another track ----
+
+static std::vector<float> flat(float v, double seconds) { return std::vector<float>(size_t(seconds * 48000), v); }
+static std::vector<LanePoint> line(const std::string& t) { std::vector<LanePoint> p; CHECK(parseLane(t, p)); return p; }
+TEST(lanes, "Lines: volume, side, a share, one setting and a switch follow their line, straight or in steps") {
+  saveWav(tmp("fl.wav"), flat(0.25f, 6), 1); auto song = oneClip(tmp("fl.wav"), 48000 * 6);
+  auto out = [&] { CHECK(Engine::exportWav(song, tmp("ln.wav"), 32).ok); return loadWav(tmp("ln.wav")); };
+  auto at = [](const std::vector<float>& y, double t, int ch = 0) { return double(y[size_t(t * 48000) * 2 + size_t(ch)]); };
+  song.tracks[0].gain = 0.1f;  // the line counts, not the knob
+  song.tracks[0].lanes = {{"gain", line("48000,0,0;144000,-12,0;192000,-60,1;240000,0,0;")}, {"pan", line("0,-1,1;24000,0,1;")}};
+  auto y = out(); NEAR(at(y, 0.25, 1), 0, 1e-4); NEAR(at(y, 0.9, 1), 0.25, 1e-3); NEAR(db(at(y, 2) / 0.25), -6, 0.1); NEAR(db(at(y, 2.9) / 0.25), -11.4, 0.1); NEAR(at(y, 4.5), 0, 1e-5); NEAR(at(y, 5.5), 0.25, 1e-3);
+  double jump = 0; for (size_t i = 2; i < y.size(); ++i) jump = std::max(jump, std::fabs(double(y[i]) - y[i - 2])); CHECK(jump < 0.002);  // a step is not a click
+  song.tracks[0].lanes = {{"fx:0:levelDb", line("0,0,0;96000,-12,0;")}, {"fx:0:on", line("0,1,1;192000,0,1;")}, {"fx:7:mix", line("0,1,1;")}, {"fx:0:nothing", line("0,1,1;")}, {"what", line("0,1,1;")}, {"pan", {}}};
+  song.tracks[0].gain = 1; song.tracks[0].effects = {{"million.drive", true, {{"drive", 0.0f}}}}; y = out(); const double full = at(y, 0.001), half = at(y, 1.0), low = at(y, 3); CHECK(full > 0.05); NEAR(db(half / low), 6, 0.4); NEAR(at(y, 5), 0.25, 1e-4);
+  // An echo that only a line opens is heard to its end.
+  song.tracks[0].effects = {{"million.reverb", true, {{"mix", 0.0f}, {"decaySec", 3.0f}}}}; song.tracks[0].lanes = {}; const size_t dry = out().size(); song.tracks[0].lanes = {{"fx:0:mix", line("0,0,0;96000,0.5,0;")}}; CHECK(out().size() > dry + 48000 * 5);
+  std::vector<LanePoint> p; CHECK(!parseLane("5,1", p)); CHECK(!parseLane("5,1,0;5,2,0;", p)); CHECK(parseLane("", p));
+}
+TEST(lanesLive, "Lines: playing sounds like the export, also in a loop; a new line, a finger on the knob and letting go are heard at once") {
+  saveWav(tmp("fv.wav"), flat(0.25f, 12), 1); auto song = oneClip(tmp("fv.wav"), 48000 * 12); song.tracks[0].lanes = {{"gain", line("0,-20,0;96000,0,0;480000,0,0;")}};
+  auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); SimDevice* d = sim.get(); Engine e(std::move(sim)); CHECK(e.setSong(song).ok); e.setLoop(48000, 96000); CHECK(e.play(48000).ok);
+  auto level = [&] { return db(double(d->captured[d->captured.size() - 2]) / 0.25); };
+  auto pass = [&](double s) { const int64_t until = d->played + int64_t(s * 48000); waitUntil([&] { return d->played > until; }); };
+  pass(3.2); e.stop(); const auto y = d->captured; size_t s0 = 0; while (y[s0] == 0) s0 += 2;
+  for (double t : {0.1, 0.5, 0.9, 1.1, 1.5, 2.5, 2.9}) NEAR(db(double(y[s0 + size_t(t * 48000) * 2]) / 0.25), -10 + 10 * std::fmod(t, 1.0), 0.2);
+  e.setLoop(0, 0); CHECK(e.play(96000).ok); pass(0.5); NEAR(level(), 0, 0.1);
+  for (int k = 0; k < 40; ++k) CHECK(e.setLanes(0, {{"gain", line("0," + std::to_string(-k % 13) + ",0;")}})); CHECK(e.setLanes(0, {{"gain", line("0,-9,0;")}})); pass(0.4); NEAR(level(), -9, 0.1);
+  CHECK(e.setTrackGain(0, 0.5f)); pass(0.3); NEAR(level(), -9, 0.1); CHECK(e.hold(0, "gain")); pass(0.3); NEAR(level(), -6.02, 0.1); CHECK(e.hold(0, "")); pass(0.3); NEAR(level(), -9, 0.1);
+  CHECK(e.setEffects(0, {{"million.drive", true, {{"drive", 0.0f}, {"mix", 0.0f}}}}, {{"gain", line("0,-3,0;")}})); pass(0.4); NEAR(level(), -3, 0.1); CHECK(e.setLanes(0, {})); pass(0.3); NEAR(level(), -6.02, 0.1); CHECK(!e.setLanes(3, {})); CHECK(e.status().missedFrames == 0); e.stop();
+}
+TEST(groups, "Groups and shares: a group has its own volume and effects, a shared effect gets its part, and solo is heard all the way") {
+  saveWav(tmp("g1.wav"), flat(0.1f, 2), 1); saveWav(tmp("g2.wav"), flat(0.2f, 2), 1); SongSpec song; song.tracks.resize(4);
+  // The group stands first, so the order in the list does not matter.
+  song.tracks[0].kind = TrackKind::Group; song.tracks[0].gain = 0.5f; song.tracks[3].kind = TrackKind::Shared; for (int i : {1, 2}) { song.tracks[size_t(i)].clips.push_back({tmp("g" + std::to_string(i) + ".wav"), 0, 0, 96000, 1, 0, 0}); song.tracks[size_t(i)].out = 0; }
+  song.tracks[2].sends = {{3, 0.5f}};
+  auto level = [&](std::function<void(SongSpec&)> f, int ch = 0) { auto s = song; f(s); CHECK(Engine::exportWav(s, tmp("gr.wav"), 32).ok); return double(loadWav(tmp("gr.wav"))[size_t(60000 + ch)]); };
+  NEAR(level([](SongSpec&) {}), 0.25, 1e-5); NEAR(level([](SongSpec& s) { s.tracks[1].out = -1; }), 0.3, 1e-5); NEAR(level([](SongSpec& s) { s.tracks[0].mute = true; }), 0.1, 1e-5); NEAR(level([](SongSpec& s) { s.tracks[3].gain = 0.1f; }), 0.16, 1e-5);
+  NEAR(level([](SongSpec& s) { s.tracks[1].solo = true; }), 0.05, 1e-5); NEAR(level([](SongSpec& s) { s.tracks[2].solo = true; }), 0.2, 1e-5); NEAR(level([](SongSpec& s) { s.tracks[0].solo = true; }), 0.25, 1e-5); NEAR(level([](SongSpec& s) { s.tracks[3].solo = true; }), 0.1, 1e-5); NEAR(level([](SongSpec& s) { s.tracks[2].mute = true; s.tracks[3].solo = true; }), 0, 1e-5);
+  NEAR(level([](SongSpec& s) { s.tracks[2].pan = 1; }), 0.05, 1e-5); NEAR(level([](SongSpec& s) { s.tracks[2].gain = 0; }), 0.05, 1e-5);  // a share is taken after volume and side
+  NEAR(level([](SongSpec& s) { s.tracks[0].effects = {{"million.compressor", true, {{"thresholdDb", 0.0f}, {"makeupDb", 6.0206f}}}}; }), 0.4, 1e-4);
+  NEAR(level([](SongSpec& s) { s.tracks[0].lanes = {{"gain", line("0,0,0;")}}; s.tracks[2].lanes = {{"send:0", line("0,-60,0;")}}; }), 0.3, 1e-5);
+  // Nonsense goes to the whole song instead of round in circles.
+  NEAR(level([](SongSpec& s) { s.tracks[0].out = 0; s.tracks[1].out = 9; s.tracks[2].out = 1; s.tracks[2].sends = {{2, 1.0f}, {0, 1.0f}, {-4, 1.0f}}; }), 0.3, 1e-5);
+}
+TEST(sharedWet, "Shares: a reverb or an echo for many tracks gives exactly what it would add on the track itself, and nothing when it is off") {
+  const auto x = sing(phrase(57, {0, 4, 7})); saveWav(tmp("sw.wav"), x, 1);
+  for (const char* type : {"million.reverb", "million.delay", "million.motion"}) {
+    const EffectSpec e{type, true, {{"mix", 0.4f}}}; auto on = oneClip(tmp("sw.wav"), int64_t(x.size())); on.tracks[0].effects = {e}; CHECK(Engine::exportWav(on, tmp("s1.wav"), 32).ok);
+    auto by = oneClip(tmp("sw.wav"), int64_t(x.size())); by.tracks[0].sends = {{1, 1.0f}}; TrackSpec s; s.kind = TrackKind::Shared; s.effects = {e}; by.tracks.push_back(s); CHECK(Engine::exportWav(by, tmp("s2.wav"), 32).ok);
+    const auto a = loadWav(tmp("s1.wav")), b = loadWav(tmp("s2.wav")); double worst = 0; for (size_t i = 0; i < std::min(a.size(), b.size()); ++i) worst = std::max(worst, std::fabs(double(a[i]) - b[i])); CHECK(worst < 1e-5); CHECK(rms(a, 0) > 0.01);
+    by.tracks[1].effects[0].enabled = false; CHECK(Engine::exportWav(by, tmp("s2.wav"), 32).ok); const auto c = loadWav(tmp("s2.wav")); worst = 0; for (size_t i = 0; i < x.size(); ++i) worst = std::max(worst, std::fabs(double(c[2 * i]) - x[i])); CHECK(worst < 1e-6);
+  }
+}
+TEST(groupsLive, "Groups and shares: other ways while playing come without a click, and groups do not count as tracks") {
+  std::vector<float> x(48000 * 10); for (size_t i = 0; i < x.size(); ++i) x[i] = float(0.2 * std::sin(2 * M_PI * 110 * double(i) / 48000)); saveWav(tmp("gl.wav"), x, 1); auto song = oneClip(tmp("gl.wav"), 480000); song.tracks.resize(3); song.tracks[1].kind = TrackKind::Group; song.tracks[1].gain = 0.5f; song.tracks[2].kind = TrackKind::Shared;
+  auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); SimDevice* d = sim.get(); Engine e(std::move(sim), {1, 4, 1000, 16}); CHECK(e.setSong(song).ok); CHECK(e.play(0).ok); auto pass = [&](double s) { const int64_t until = d->played + int64_t(s * 48000); waitUntil([&] { return d->played > until; }); double t = 0; const auto& y = d->captured; const size_t end = size_t(d->played.load()); for (size_t i = end - 4800; i < end - 600; ++i) t = std::max(t, std::fabs(double(y[2 * i]))); return db(t / 0.2); };
+  NEAR(pass(0.6), 0, 0.1); CHECK(e.setRoute(0, 1, {})); NEAR(pass(0.6), -6.02, 0.1); CHECK(e.setRoute(0, 1, {{2, 0.5f}})); NEAR(pass(0.6), 0, 0.1); CHECK(e.setTrackGain(2, 0)); NEAR(pass(0.6), -6.02, 0.1); CHECK(e.setRoute(0, -1, {})); NEAR(pass(0.6), 0, 0.1); CHECK(!e.setRoute(5, 0, {})); CHECK(e.trackPeaks().size() == 3); e.stop();
+  double jump = 0; const auto& y = d->captured; for (size_t i = 9600; 2 * i + 14400 < y.size(); ++i) jump = std::max(jump, std::fabs(double(y[2 * i + 2]) - y[2 * i])); CHECK(jump < 0.2 * 2 * M_PI * 110 / 48000 * 1.6);
+  song.tracks.push_back(song.tracks[0]); CHECK(!e.setSong(song).ok);
+}
+TEST(listenTo, "Listening to another track: the bass makes room for the kick, whichever track comes first, and not when the kick is muted") {
+  std::vector<float> kick(48000 * 2); for (size_t i = 48000; i < 72000; ++i) kick[i] = float(0.8 * std::sin(2 * M_PI * 60 * double(i) / 48000)); saveWav(tmp("ki.wav"), kick, 1); saveWav(tmp("ba.wav"), flat(0.2f, 2), 1);
+  for (int first : {0, 1}) { SongSpec s; s.tracks.resize(2); auto &b = s.tracks[size_t(first)], &k = s.tracks[size_t(1 - first)]; b.clips.push_back({tmp("ba.wav"), 0, 0, 96000, 1, 0, 0}); k.clips.push_back({tmp("ki.wav"), 0, 0, 96000, 1, 0, 0}); k.gain = 0;  // turned down, and still listened to
+    b.effects = {{"million.compressor", true, {{"thresholdDb", -30.0f}, {"ratio", 8.0f}, {"makeupDb", 0.0f}, {"attackMs", 2.0f}, {"releaseMs", 60.0f}}, 1 - first}};
+    auto y = [&] { CHECK(Engine::exportWav(s, tmp("sc.wav"), 32).ok); return loadWav(tmp("sc.wav")); }; auto a = y(); NEAR(a[2 * 40000], 0.2, 1e-4); CHECK(db(a[2 * 70000] / 0.2) < -15); NEAR(a[2 * 95000], 0.2, 0.005);
+    k.mute = true; NEAR(y()[2 * 70000], 0.2, 1e-4); b.effects[0].key = -1; k.mute = false; CHECK(db(y()[2 * 40000] / 0.2) < -10); }
+}
+TEST(tuneMoves, "Tuning: a line on the autotune knob switches between free and hard, and an even line is the same as a still knob") {
+  const auto x = sing(phrase(60, {0, 2, 4, 5, 7, 9, 7, 5, 4, 2})); sung("mv", x); const std::string key = scale(0, kMajorScale), full = "speed=0;" + key; const int64_t half = 28800 * 5;
+  auto apart = [](const std::vector<float>& a, const std::vector<float>& b, size_t from, size_t to) { double w = 0; for (size_t i = from * 2; i < to * 2; ++i) w = std::max(w, std::fabs(double(a[i]) - b[i])); return w; };
+  const auto hard = tuned("mv", full), still = tuned("mv", full, "|0,0,1,0,0,0,0,1;"), slow = tuned("mv", "speed=80;amount=0.6;humanize=0.4;vibrato=30;tone=2;hold=12;voice=4,0.5,0.3,12,5,1;" + key), slowLine = tuned("mv", full + "voice=4,0.5,0.3,12,5,1;", "|0,80,0.6,0.4,30,2,12,1;900000,80,0.6,0.4,30,2,12,1;");
+  CHECK(apart(hard, still, 0, x.size()) < 1e-6); NEAR(db(rms(slow, 0) / rms(slowLine, 0)), 0, 0.3); { const auto a = notesOf(slow, 10), b = notesOf(slowLine, 10); for (size_t i = 0; i < 10; ++i) NEAR(a[i], b[i], 0.1); }
+  const std::string h = std::to_string(half); const auto moved = tuned("mv", full, "|0,0,0,0,0,0,0,1;" + h + ",0,0,0,0,0,0,1;" + h + ",0,1,0,0,0,0,1;"); const auto n = notesOf(moved, 10); const int want[] = {60, 62, 64, 65, 67, 69, 67, 65, 64, 62};
+  for (size_t i = 0; i < 10; ++i) if (i != 4) NEAR(n[i], want[i] - (i < 5 ? 0.35 : 0), 0.06);
+  CHECK(!planFor(tmp("mv.pitch"), full, "|1,2;")); CHECK(planFor(tmp("mv.pitch"), full, "0,5000,60;|0,0,1,0,0,0,0,1;"));
+}
 TEST(speed, "Speed: how much faster than real time 8 tracks with 17 effects render") {
   auto song = eightTracks(60, true); auto a = std::chrono::steady_clock::now(); CHECK(Engine::exportWav(song, tmp("s.wav"), 16).ok);
   const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count(); std::cout << "    " << int(60 / s) << " times real time on this computer\n";

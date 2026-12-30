@@ -1,0 +1,171 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Automation: lines that move a knob while the song plays. Plain data and
+// pure functions. A line belongs to one knob of one track, and its points are
+// places in the song. What the engine gets is worked out here as well.
+
+import { placeOf, unitOf, valueAt as knobValue } from './effects.ts';
+import type { AudioClip, AutomationLane, AutomationPoint, Project, Track, Tune } from './format.ts';
+import { newId } from './format.ts';
+import { numbersOf } from './tune.ts';
+
+// ---- Volume, as all sliders show it: most of the way for the loudness people really use ----
+export const toSlider = (db: number): number => (db <= -60 ? 0 : db < -20 ? ((db + 60) / 40) * 0.3 : 0.3 + ((db + 20) / 32) * 0.7);
+export const fromSlider = (x: number): number => Math.round((x >= 1 ? 12 : x <= 0 ? -60 : x < 0.3 ? -60 + (x / 0.3) * 40 : -20 + ((x - 0.3) / 0.7) * 32) * 10) / 10;
+export const dbText = (n: number): string => (n <= -59.5 ? 'Off' : `${n > 0 ? '+' : ''}${n.toFixed(1)}`);
+
+/** One knob that can have a line. `now` is where it stands without one, and `place` its height on the lane, 0 to 1. */
+export interface Target { id: string; name: string; short: string; group: string; now: number; place: (v: number) => number; value: (x: number) => number; show: (v: number) => string; step?: boolean; straight?: boolean }
+const even = (min: number, max: number) => ({ place: (v: number) => Math.max(0, Math.min(1, (v - min) / (max - min))), value: (x: number) => min + Math.max(0, Math.min(1, x)) * (max - min), straight: true });
+const pc = (n: number) => `${Math.round(n * 100)}%`;
+const side = (v: number) => (Math.abs(v) < 0.005 ? 'Middle' : `${Math.round(Math.abs(v) * 100)} ${v < 0 ? 'left' : 'right'}`);
+const TUNE: { key: 'level' | 'vibrato' | 'tone' | 'humanize' | 'amount' | 'voicesDb'; name: string; min: number; max: number; show: (v: number) => string }[] = [
+  { key: 'level', name: 'Autotune', min: 0, max: 1, show: pc }, { key: 'amount', name: 'Strength', min: 0, max: 1, show: pc }, { key: 'humanize', name: 'Humanize', min: 0, max: 1, show: pc },
+  { key: 'vibrato', name: 'Vibrato', min: 0, max: 100, show: (v) => `${Math.round(v)}` }, { key: 'tone', name: 'Voice tone', min: -6, max: 6, show: (v) => `${v > 0.05 ? '+' : ''}${v.toFixed(1)}` }, { key: 'voicesDb', name: 'Harmonies', min: -24, max: 12, show: (v) => `${dbText(v)} dB` },
+];
+const volume = { place: toSlider, value: fromSlider, show: (v: number) => (v <= -59.5 ? 'Off' : `${dbText(v)} dB`) };
+
+/** Every knob of a track that can move, in groups. The first group are the ones of the mixer. */
+export function targetsOf(p: Project, t: Track): Target[] {
+  const out: Target[] = [
+    { id: 'gainDb', name: 'Volume', short: 'Volume', group: '', now: t.gainDb, ...volume },
+    { id: 'pan', name: 'Left and right', short: 'Left, right', group: '', now: t.pan, ...even(-1, 1), show: side },
+  ];
+  for (const s of t.sends ?? []) { const to = p.tracks.find((x) => x.id === s.to); if (to) out.push({ id: `sends/${s.to}`, name: `Into ${to.name}`, short: to.name, group: '', now: s.gainDb, ...volume }); }
+  if (t.tune?.on) for (const k of TUNE) if (k.key !== 'voicesDb' || numbersOf(t.tune).layers.length) out.push({ id: `tune/${k.key}`, name: k.name, short: k.name, group: 'Milli Tune', now: t.tune[k.key], ...even(k.min, k.max), show: k.show });
+  const seen = new Map<string, number>();
+  for (const e of t.effects) {
+    const u = unitOf(e.type);
+    if (!u) continue;
+    const n = (seen.get(u.name) ?? 0) + 1, group = n > 1 ? `${u.name} ${n}` : u.name; seen.set(u.name, n);
+    for (const k of u.knobs) out.push({ id: `effects/${e.id}/${k.key}`, name: k.name, short: k.name, group, now: e.params[k.key] ?? k.rest, place: (v) => placeOf(k, v), value: (x) => knobValue(k, x), show: k.show, straight: !k.log });
+    out.push({ id: `effects/${e.id}/on`, name: 'On and off', short: 'On, off', group, now: e.enabled ? 1 : 0, place: (v) => (v >= 0.5 ? 0.82 : 0.18), value: (x) => (x >= 0.5 ? 1 : 0), show: (v) => (v >= 0.5 ? 'On' : 'Off'), step: true });
+  }
+  return out;
+}
+export const targetOf = (p: Project, t: Track | undefined, id: string): Target | undefined => (t ? targetsOf(p, t).find((x) => x.id === id) : undefined);
+
+// ---- Lines ----
+export const pointsOf = (t: Track | undefined, target: string): AutomationPoint[] => t?.automation.find((l) => l.target === target)?.points ?? [];
+export function valueOn(points: AutomationPoint[], frame: number): number {
+  if (!points.length) return 0;
+  if (frame <= points[0].frame) return points[0].value;
+  const last = points[points.length - 1];
+  if (frame >= last.frame) return last.value;
+  let lo = 0, hi = points.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (points[m].frame <= frame) lo = m; else hi = m; }
+  const a = points[lo], b = points[hi];
+  return a.curve === 'hold' ? a.value : a.value + ((b.value - a.value) * (frame - a.frame)) / (b.frame - a.frame);
+}
+/** The same, as straight as it is drawn: in the way of the knob. */
+export const drawnOn = (points: AutomationPoint[], frame: number, g: Pick<Target, 'place' | 'value' | 'straight' | 'step'>): number =>
+  (g.straight || g.step ? valueOn(points, frame) : g.value(valueOn(points.map((q) => ({ ...q, value: g.place(q.value) })), frame)));
+/** Puts a line on a knob. Without points there is none. */
+export const setPoints = (p: Project, trackId: string, target: string, points: AutomationPoint[]): Project => ({ ...p, tracks: p.tracks.map((t) => {
+  if (t.id !== trackId) return t;
+  const lane: AutomationLane = { target, points }, had = t.automation.some((l) => l.target === target);
+  return { ...t, automation: !points.length ? t.automation.filter((l) => l.target !== target) : had ? t.automation.map((l) => (l.target === target ? lane : l)) : [...t.automation, lane] };
+}) });
+const clean = (v: number): number => Math.round(v * 1e5) / 1e5;
+/** A new point. Where one is already, it moves there. */
+export function addPoint(points: AutomationPoint[], frame: number, value: number, step = false): { points: AutomationPoint[]; at: number } {
+  const f = Math.max(0, Math.round(frame)), next: AutomationPoint = { frame: f, value: clean(value), curve: step ? 'hold' : 'linear' }, all = [...points.filter((q) => q.frame !== f), next].sort((a, b) => a.frame - b.frame);
+  return { points: all, at: all.indexOf(next) };
+}
+/** A point goes with the finger, and never past the ones beside it. */
+export function movePoint(points: AutomationPoint[], at: number, frame: number, value: number): AutomationPoint[] {
+  const low = at > 0 ? points[at - 1].frame + 240 : 0, high = at < points.length - 1 ? points[at + 1].frame - 240 : Infinity;
+  return points.map((q, i) => (i === at ? { ...q, frame: Math.max(low, Math.min(high, Math.round(Math.max(0, frame)))), value: clean(value) } : q));
+}
+/** The whole line up or down, as when its knob is turned. */
+export function shiftLine(points: AutomationPoint[], g: Target, from: number, to: number): AutomationPoint[] {
+  const by = g.place(to) - g.place(from);
+  return points.map((q) => ({ ...q, value: clean(g.step ? to : g.value(g.place(q.value) + by)) }));
+}
+/** Leaves out points nobody would miss: closer than `near` (0 to 1) to the line between the others. */
+export function thin(points: AutomationPoint[], g: Pick<Target, 'place'>, near = 0.006): AutomationPoint[] {
+  if (points.length < 3) return points;
+  const keep = new Set([0, points.length - 1]), work: [number, number][] = [[0, points.length - 1]];
+  while (work.length) {
+    const [a, b] = work.pop()!, A = points[a], B = points[b];
+    let worst = 0, at = -1;
+    for (let i = a + 1; i < b; i++) { const x = (points[i].frame - A.frame) / Math.max(1, B.frame - A.frame), off = Math.abs(g.place(points[i].value) - (g.place(A.value) + (g.place(B.value) - g.place(A.value)) * x)); if (off > worst) { worst = off; at = i; } }
+    if (at > 0 && worst > near) { keep.add(at); work.push([a, at], [at, b]); }
+  }
+  return points.filter((_, i) => keep.has(i));
+}
+/** A knob that was moved while the song ran. The line takes the movement, and goes back to what it was a moment after the finger lifts. Without a line before, the knob stays where it was left. */
+export function writeMoves(old: AutomationPoint[], moves: { frame: number; value: number }[], g: Target): AutomationPoint[] {
+  const list: AutomationPoint[] = [];
+  for (const m of moves) { const frame = Math.max(0, Math.round(m.frame)); if (list.length && frame <= list[list.length - 1].frame) list[list.length - 1].value = clean(m.value); else list.push({ frame, value: clean(m.value), curve: g.step ? 'hold' : 'linear' }); }
+  if (!list.length) return old;
+  const from = list[0].frame, to = list[list.length - 1].frame, back = to + 4800, curve = g.step ? 'hold' as const : 'linear' as const;
+  const before = old.filter((q) => q.frame < from), after = old.filter((q) => q.frame > back), start = old.length ? drawnOn(old, from, g) : g.now;
+  const lead: AutomationPoint[] = from > 0 ? [{ frame: from - 1, value: clean(start), curve }] : [];
+  const middle = g.step ? list.filter((q, i) => !i || q.value !== list[i - 1].value) : thin(list, g);
+  return [...before.filter((q) => q.frame < from - 1), ...lead, ...middle, ...(old.length ? [{ frame: back, value: clean(drawnOn(old, back, g)), curve }] : []), ...after];
+}
+/** Lines of knobs that are not there any more are left out. */
+export function tidyLanes(p: Project): Project {
+  const lost = (t: Track) => (l: AutomationLane) => { const [what, id] = l.target.split('/'); return (what === 'effects' && !t.effects.some((e) => e.id === id)) || (what === 'sends' && !(t.sends ?? []).some((s) => s.to === id)); };
+  if (!p.tracks.some((t) => t.automation.length && t.automation.some(lost(t)))) return p;
+  return { ...p, tracks: p.tracks.map((t) => { const gone = lost(t); return t.automation.some(gone) ? { ...t, automation: t.automation.filter((l) => !gone(l)) } : t; }) };
+}
+/** The lines of a copied track, for the new names of its effects. */
+export const renameLanes = (lanes: AutomationLane[], names: Map<string, string>): AutomationLane[] => lanes.map((l) => { const [what, id, key] = l.target.split('/'); return what === 'effects' ? { ...l, target: `effects/${names.get(id) ?? id}/${key}` } : l; });
+
+/** The effects of a copied track under names of their own, and its lines with them. */
+export function ownEffects(t: Track): Pick<Track, 'effects' | 'automation'> {
+  const names = new Map(t.effects.map((e) => [e.id, newId('fx')]));
+  return { effects: t.effects.map((e) => ({ ...e, id: names.get(e.id)! })), automation: renameLanes(t.automation, names) };
+}
+
+// ---- For the engine ----
+const num = (n: number) => String(Math.round(n * 1e5) / 1e5);
+/** The line in small straight pieces, where the knob itself is not straight. */
+function pieces(points: AutomationPoint[], g: Target): AutomationPoint[] {
+  if (g.straight || g.step) return points;
+  return points.flatMap((a, i) => {
+    const b = points[i + 1];
+    if (!b || a.curve === 'hold' || Math.abs(g.place(a.value) - g.place(b.value)) < 0.01) return [a];
+    const n = Math.min(12, Math.floor((b.frame - a.frame) / 240)), A = g.place(a.value), B = g.place(b.value);
+    return [a, ...Array.from({ length: Math.max(0, n - 1) }, (_, k): AutomationPoint => ({ frame: a.frame + Math.round(((b.frame - a.frame) * (k + 1)) / n), value: g.value(A + ((B - A) * (k + 1)) / n), curve: 'linear' }))];
+  });
+}
+export interface EngineLane { target: string; points: string }
+export function engineLanes(p: Project, t: Track): EngineLane[] {
+  if (!t.automation.length) return [];
+  const all = targetsOf(p, t);
+  return t.automation.flatMap((l) => {
+    const g = all.find((x) => x.id === l.target), [what, id, key] = l.target.split('/');
+    if (!g || !l.points.length || what === 'tune') return [];
+    const target = what === 'gainDb' ? 'gain' : what === 'pan' ? 'pan' : what === 'sends' ? `send:${(t.sends ?? []).findIndex((s) => s.to === id)}` : `fx:${t.effects.findIndex((e) => e.id === id)}:${key}`;
+    return [{ target, points: pieces(l.points, g).map((q) => `${q.frame},${num(q.value)},${q.curve === 'hold' ? 1 : 0};`).join('') }];
+  });
+}
+/** What the lines on the autotune knobs make of one clip, in the frames of its sound. Empty without any. */
+export function tuneMoves(t: Track, c: Pick<AudioClip, 'startFrame' | 'sourceStartFrame' | 'lengthFrames'>): string {
+  const lines = t.tune?.on ? t.automation.filter((l) => l.target.startsWith('tune/') && l.points.length) : [];
+  if (!lines.length) return '';
+  const from = c.startFrame, to = from + c.lengthFrames, marks = new Set([from, to]);
+  for (const l of lines) l.points.forEach((q, i) => {
+    if (q.frame > from && q.frame < to) marks.add(q.frame);
+    // In between, the knob is not a straight line for the engine.
+    const n = l.points[i + 1];
+    if (!n || q.curve === 'hold' || q.value === n.value) return;
+    const steps = Math.min(16, Math.floor((n.frame - q.frame) / 480));
+    for (let k = 1; k < steps; k++) { const f = Math.round(q.frame + ((n.frame - q.frame) * k) / steps); if (f > from && f < to) marks.add(f); }
+  });
+  const jumps = new Set(lines.flatMap((l) => l.points.filter((q, i) => i && l.points[i - 1].curve === 'hold').map((q) => q.frame)));
+  const row = (f: number, look: number) => {
+    const x: Tune = { ...t.tune! };
+    for (const l of lines) { const key = l.target.slice(5) as 'level'; x[key] = valueOn(l.points, look); }
+    const n = numbersOf(x), rest = numbersOf(t.tune!);
+    // The other voices are laid with the volumes of the resting knob, so only the change counts.
+    const others = rest.layers[0]?.[1] ? (n.layers[0]?.[1] ?? 0) / rest.layers[0][1] : 1;
+    return `${Math.round(f - c.startFrame + c.sourceStartFrame)},${[n.speed, n.amount, n.humanize, n.vibrato, n.tone, n.hold, others].map(num).join(',')};`;
+  };
+  return '|' + [...marks].sort((a, b) => a - b).flatMap((f) => (jumps.has(f) ? [row(f, f - 0.5), row(f, f)] : [row(f, f)])).join('');
+}

@@ -14,11 +14,13 @@ import { studio, useStudio } from '../studio';
 import { placeName } from '../trail';
 import { coverOf, FACE, TALL } from '../ui/art';
 import { Icon, type IconName } from '../ui/icons';
-import { anchorAt, AskName, Bare, Dots, Later, Menu, Sheet, Slider, Tap, Toggle, Txt, u, type MenuItem } from '../ui/parts';
+import { anchorAt, AskName, Bare, Dots, Later, Menu, MenuButton, Sheet, Slider, Tap, Toggle, Txt, u, type MenuItem } from '../ui/parts';
 import { KeptScroll, useKept } from '../ui/keep';
 import { Pages, Pills, Sideways } from '../ui/swipe';
-import { C } from '../ui/theme';
+import { C, colorOfTrack } from '../ui/theme';
+import { canListen, isSound } from '../routes';
 import { KnobDots } from '../ui/KnobDots';
+import { useLinedParams } from '../ui/lined';
 import { UnitPicture } from '../ui/Unit';
 import { useRoom } from './Mixer';
 import { PanelTop } from './Panels';
@@ -152,9 +154,9 @@ const Strip = memo(function Strip({ track, unit }: { track: Track; unit: string 
 const typed = (n: Knob): number => (n.show(n.max).includes('%') ? 100 : 1);
 /** "6.5" on a knob that shows kHz means 6.5 kHz. */
 const typedIn = (k: Knob, n: number): number => Math.max(k.min, Math.min(k.max, n / typed(k) < 20 && k.min >= 20 && k.show(k.max).includes('kHz') ? n * 1000 : n / typed(k)));
-function Value({ knob, value, text, onTurn, onDone, small }: { knob: Knob; value: number; text: (v: number) => string; onTurn: (v: number) => void; onDone: (v: number) => void; small: boolean }) {
+function Value({ knob, value, text, onTurn, onDone, small, track, effect }: { track: string; effect: string; knob: Knob; value: number; text: (v: number) => string; onTurn: (v: number) => void; onDone: (v: number) => void; small: boolean }) {
   const [live, setLive] = useState<number | null>(null), now = live ?? value;
-  return <View style={[s.tile, small && { paddingTop: 9, paddingBottom: 1 }]}><View style={{ flexDirection: 'row', alignItems: 'center' }}><Txt lines={1} style={[s.tileTitle, { flexShrink: 1 }]}>{knob.name}</Txt><View style={u.grow} /><Txt style={s.tileValue}>{text(now)}</Txt><View style={{ width: 22, height: 18, alignItems: 'center', justifyContent: 'center', marginRight: -8 }}><KnobDots small name={knob.name} text={String(Math.round(value * typed(knob) * 100) / 100)} note={`From ${knob.show(knob.min)} to ${knob.show(knob.max)}`} read={(n) => typedIn(knob, n)} onSet={onDone} onReset={Math.abs(value - knob.rest) < 1e-6 ? undefined : () => onDone(knob.rest)} /></View></View>
+  return <View style={[s.tile, small && { paddingTop: 9, paddingBottom: 1 }]}><View style={{ flexDirection: 'row', alignItems: 'center' }}><Txt lines={1} style={[s.tileTitle, { flexShrink: 1 }]}>{knob.name}</Txt><View style={u.grow} /><Txt lines={1} style={[s.tileValue, { flexShrink: 0 }]}>{text(now)}</Txt><View style={{ width: 22, height: 18, alignItems: 'center', justifyContent: 'center', marginRight: -8 }}><KnobDots small track={track} target={`effects/${effect}/${knob.key}`} name={knob.name} text={String(Math.round(value * typed(knob) * 100) / 100)} note={`From ${knob.show(knob.min)} to ${knob.show(knob.max)}`} read={(n) => typedIn(knob, n)} onSet={onDone} onReset={Math.abs(value - knob.rest) < 1e-6 ? undefined : () => onDone(knob.rest)} /></View></View>
     <Slider calm label={knob.name} value={placeOf(knob, value)} rest={placeOf(knob, knob.rest)} text={text(now)} onChange={(x) => { const n = valueAt(knob, x); setLive(n); onTurn(n); }} onDone={(x) => { setLive(null); onDone(valueAt(knob, x)); }} /></View>;
 }
 
@@ -162,15 +164,20 @@ export function Rack() {
   const v = useStudio(), st = studio(), track = st.track(), { width, height } = useWindowDimensions(), menu = usePresetMenu(), [help, setHelp] = useState(false), [more, setMore] = useState(false);
   // While a finger turns something, the picture and the sliders below follow each other. Twenty times a second is enough for the eye; the engine hears every step.
   const [live, setLive] = useState<Effect['params'] | null>(null), drawn = useRef(0);
-  const at = track?.effects.findIndex((e) => e.id === v.unit) ?? -1, e = track?.effects[at], unit = e && unitOf(e.type);
+  const at = track?.effects.findIndex((e) => e.id === v.unit) ?? -1, e = track?.effects[at], unit = e && unitOf(e.type), lined = useLinedParams(track, e);
   useEffect(() => { st.watchUnit(); }, [v.unit, v.project.tracks, v.mode]);
   useEffect(() => () => engine.watchEffect(-2, -1), []);
   useEffect(() => { setMore(false); setLive(null); }, [v.unit]);
   if (v.rack === 'add') return <AddEffect />;
   if (!track || !e || !unit) return <View style={u.grow}><Top title="Effects" onBack={st.back} /><Txt style={s.none}>{e ? 'This effect was made by a newer version.' : 'No effects yet.'}</Txt></View>;
   const bpm = v.project.tempoMap[0].bpm, chosen = st.presetById(track.preset?.id), W = Math.min(width - 12, Math.round((height * 0.375) / TALL)), knobs = unit.knobs.filter((n) => more || !n.more), small = knobs.length > 4;
-  const now = live ?? e.params, turn = (params: Effect['params'], done: boolean) => { if (done) setLive(null); else if (Date.now() - drawn.current > 50) { drawn.current = Date.now(); setLive(params); } st.fx(changeEffect(v.project, track.id, e.id, { params, enabled: true }), done ? 'Changed effects' : '', !done); };
-  const step = (by: number) => { const n = (settingOf(e, bpm) + by + unit.settings.length + (settingOf(e, bpm) < 0 && by < 0 ? 1 : 0)) % unit.settings.length; engine.feel(); turn({ ...e.params, ...paramsFor(unit.settings[n], bpm) }, true); };
+  const now = live ?? lined, turn = (all: Effect['params'], done: boolean) => {
+    if (done) setLive(null); else if (Date.now() - drawn.current > 50) { drawn.current = Date.now(); setLive(all); }
+    // What has a line, or is written right now, goes into the line. The rest is a setting.
+    const params = { ...e.params }; let rest = false;
+    for (const [key, x] of Object.entries(all)) if (Math.abs(x - (lined[key] ?? NaN)) > 1e-9 || !(key in lined)) { if (!st.fxKnob(track.id, e.id, key, x, !done)) { params[key] = x; rest = true; } }
+    if (rest || done && !Object.keys(all).some((key) => all[key] !== lined[key])) st.fx(changeEffect(v.project, track.id, e.id, { params, enabled: true }), done ? 'Changed effects' : '', !done); };
+  const step = (by: number) => { const n = (settingOf(e, bpm) + by + unit.settings.length + (settingOf(e, bpm) < 0 && by < 0 ? 1 : 0)) % unit.settings.length; engine.feel(); turn({ ...lined, ...paramsFor(unit.settings[n], bpm) }, true); };
   const which = settingOf(e, bpm);
   const text = (n: Knob) => (x: number) => { const beat = n.key === 'timeMs' ? noteName(bpm, x) : ''; return beat || n.show(x); };
   return (
@@ -186,8 +193,9 @@ export function Rack() {
           <View style={s.bar}>
             <View style={s.steps}><Bare icon="back" size={16} label="Setting before" onPress={() => step(-1)} /><Txt lines={1} style={{ fontSize: 14, fontWeight: '600' }}>{which < 0 ? 'Your own' : unit.settings[which].name}</Txt><Bare icon="right" size={16} label="Next setting" onPress={() => step(1)} /></View>
           </View>
-          {unit.id === 'motion' && <Pills style={s.kinds} mark={{ top: 3, bottom: 3, borderRadius: 10 }} value={String(Math.round(e.params.kind ?? 0))} onPick={(k) => { engine.feel(); turn({ ...e.params, kind: Number(k) }, true); }} items={KINDS.map((label, i) => ({ id: String(i), label, style: { width: (width - 38) / 3, height: 36, alignItems: 'center', justifyContent: 'center' }, face: (on) => <Txt style={{ fontSize: 14, fontWeight: '600', color: on ? C.black : C.white }}>{label}</Txt> }))} />}
-          <View style={s.tiles}>{knobs.map((n) => <View key={n.key} style={{ width: (width - 40) / 2 }}><Value knob={n} small={small} value={now[n.key] ?? n.rest} text={text(n)} onTurn={(x) => turn({ ...e.params, [n.key]: x }, false)} onDone={(x) => turn({ ...e.params, [n.key]: x }, true)} /></View>)}
+          {canListen(e.type) && <Listens track={track} effect={e} />}
+          {unit.id === 'motion' && <Pills style={s.kinds} mark={{ top: 3, bottom: 3, borderRadius: 10 }} value={String(Math.round(e.params.kind ?? 0))} onPick={(k) => { engine.feel(); turn({ ...lined, kind: Number(k) }, true); }} items={KINDS.map((label, i) => ({ id: String(i), label, style: { width: (width - 38) / 3, height: 36, alignItems: 'center', justifyContent: 'center' }, face: (on) => <Txt style={{ fontSize: 14, fontWeight: '600', color: on ? C.black : C.white }}>{label}</Txt> }))} />}
+          <View style={s.tiles}>{knobs.map((n) => <View key={n.key} style={{ width: (width - 40) / 2 }}><Value track={track.id} effect={e.id} knob={n} small={small} value={now[n.key] ?? n.rest} text={text(n)} onTurn={(x) => turn({ ...lined, [n.key]: x }, false)} onDone={(x) => turn({ ...lined, [n.key]: x }, true)} /></View>)}
             {unit.knobs.some((n) => n.more) && !more && <Tap label="More controls" onPress={() => setMore(true)} style={[s.tile, s.moreTile, { width: (width - 40) / 2 }]}><Txt style={{ fontSize: 13, fontWeight: '600' }}>More</Txt><Icon name="chev" size={15} /></Tap>}</View>
         </ScrollView>
       </Pages>
@@ -195,6 +203,13 @@ export function Rack() {
       {menu.menu}
     </View>
   );
+}
+/** What a compressor or a gate reacts to: its own sound, or another track, like a kick that makes room for itself. */
+function Listens({ track, effect }: { track: Track; effect: Effect }) {
+  const v = useStudio(), st = studio(), [open, setOpen] = useState(false), others = v.project.tracks.filter((t) => isSound(t) && t.id !== track.id), now = others.find((t) => t.id === effect.key);
+  if (!others.length) return null;
+  return <View style={{ alignItems: 'center', marginTop: 8 }}><MenuButton label={`Listens to ${now?.name ?? 'this track'}`} onPress={() => setOpen(true)} style={s.listens}><Txt style={{ fontSize: 13, color: C.soft }}>Listens to</Txt><Txt lines={1} style={{ fontSize: 13, fontWeight: '700', flexShrink: 1, color: now ? colorOfTrack(now) : C.white }}>{now?.name ?? 'this track'}</Txt><Icon name="chev" size={12} color={C.soft} /></MenuButton>
+    <Menu pop title="Listens to" onClose={() => setOpen(false)} items={open ? [{ label: 'This track', on: !now, onPress: () => st.listenTo(track.id, effect.id, '') }, ...others.map((t) => ({ label: t.name, dot: colorOfTrack(t), on: t.id === now?.id, onPress: () => st.listenTo(track.id, effect.id, t.id) }))] : null} /></View>;
 }
 const Top = ({ title, onBack, right }: { title: string; onBack: () => void; right?: ReactNode }) => <View style={s.top}><Bare icon="back" label="Back" onPress={onBack} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>{title}</Txt>{right}</View>;
 
@@ -238,6 +253,7 @@ function AddEffect() {
 }
 
 const s = StyleSheet.create({
+  listens: { height: 34, borderRadius: 17, paddingHorizontal: 14, maxWidth: 300, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.chip },
   none: { color: C.soft, padding: 20, lineHeight: 22 }, empty: { color: C.soft, paddingVertical: 28, textAlign: 'center', width: '100%' },
   tabs: { paddingHorizontal: 14, gap: 20, paddingBottom: 10 }, tab: { height: 38, justifyContent: 'center', borderBottomWidth: 2, borderColor: 'transparent' }, tabText: { fontSize: 15, fontWeight: '600', color: C.soft },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 11, rowGap: 13, paddingHorizontal: 14, paddingBottom: 12 }, ring: { position: 'absolute', left: 0, top: 0, borderRadius: 16, borderWidth: 3, borderColor: C.white }, loved: { position: 'absolute', right: 7, top: 7, width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.6)' }, own: { borderRadius: 16, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' }, tileName: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.86)', marginTop: 7 },

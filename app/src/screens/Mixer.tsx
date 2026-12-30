@@ -15,6 +15,8 @@ import { Icon } from '../ui/icons';
 import { Meter } from '../ui/Meter';
 import { anchorAt, AskName, Dots, Menu, PanKnob, Slider, Tap, Txt, u } from '../ui/parts';
 import { gentle } from '../scroll';
+import { dbText, fromSlider, toSlider } from '../lanes';
+import { useLined } from '../ui/lined';
 import { TrackIcon } from '../ui/TrackIcon';
 import { C, colorOfTrack, tint } from '../ui/theme';
 import { TrackMenu } from './TrackMenu';
@@ -22,9 +24,6 @@ import { TrackMenu } from './TrackMenu';
 // The mixer: one strip for each track, and the whole song below them.
 
 const STRIP = 84, SIDE = 58;
-const dbText = (n: number) => (n <= -59.5 ? 'Off' : `${n > 0 ? '+' : ''}${n.toFixed(1)}`);
-// The slider gives most of its way to the loudness people really use.
-const toSlider = (db: number) => (db <= -60 ? 0 : db < -20 ? ((db + 60) / 40) * 0.3 : 0.3 + ((db + 20) / 32) * 0.7), fromSlider = (x: number) => Math.round((x <= 0 ? -60 : x < 0.3 ? -60 + (x / 0.3) * 40 : -20 + ((x - 0.3) / 0.7) * 32) * 10) / 10;
 
 export function Mixer() {
   const v = useStudio(), st = studio(), nav = useNav(), { width } = useWindowDimensions(), [menu, setMenu] = useState(''), [drag, setDrag] = useState<{ from: number; dy: number } | null>(null), [rename, setRename] = useState<Track | null>(null), [whole, setWhole] = useState(false), [typing, setTyping] = useState<string | null>(null), finished = !!v.project.master.finish?.on;
@@ -41,7 +40,7 @@ export function Mixer() {
                 <View style={s.stripTop}><Txt style={{ fontSize: 11, width: 18, color: ink, opacity: 0.6 }}>{i + 1}</Txt><Txt lines={1} style={[u.grow, { fontSize: 14, fontWeight: '600', color: ink }]}>{t.name}</Txt>
                   <Switches track={t} ink={ink} back={back} chip={chip} dark={on} />
                   <View style={{ marginHorizontal: -8 }}><Dots label={`Options for ${t.name}`} color={ink} size={18} onPress={() => setMenu(t.id)} /></View></View>
-                <View style={s.stripLow}><Fader track={t} ink={ink} /><PanKnob label={`${t.name}, left and right`} value={t.pan} color={ink} needle={back} onChange={(x) => st.livePan(t.id, x)} onDone={(pan) => st.mix(t.id, { pan })} /></View>
+                <View style={s.stripLow}><Fader track={t} ink={ink} /><Pan track={t} ink={ink} back={back} /></View>
               </Strip>
             );
           })}
@@ -60,13 +59,19 @@ export function Mixer() {
         { label: 'Mastering', icon: 'wand', more: true, onPress: () => st.set({ panel: 'master', mixer: false }) },
         { label: 'Type a value', icon: 'pen', value: `${dbText(v.project.master.gainDb)} dB`, onPress: () => setTyping(String(v.project.master.gainDb)) },
         { label: 'Reset volume', icon: 'undo', disabled: !v.project.master.gainDb, onPress: () => st.master(0) },
-        { label: 'Level history', icon: 'tracks', later: true, line: true, onPress: () => { void st.stop().then(() => nav.go({ name: 'later', id: 'history' })); } },
+        { label: v.writing ? 'Stop recording moves' : 'Record my moves', icon: 'curve', line: true, on: v.writing, onPress: st.toggleWriting },
+        { label: 'Level history', icon: 'tracks', later: true, onPress: () => { void st.stop().then(() => nav.go({ name: 'later', id: 'history' })); } },
         { label: 'Mix snapshots', icon: 'layers', later: true, onPress: () => st.set({ tab: 'advanced', page: 'snapshots', mixer: false }) },
       ] : null} />
       <AskName title="Whole song" note="Volume in dB, from -60 to 12" numeric action="Set" value={typing} onClose={() => setTyping(null)} onDone={(x) => { const n = readNumber(x); if (n !== null) st.master(Math.max(-60, Math.min(12, n))); else st.say('Please type a number.'); }} />
       <AskName title="Rename track" action="Save" value={rename?.name ?? null} onClose={() => setRename(null)} onDone={(name) => st.edit(setTrack(st.view.project, rename!.id, { name }), 'Renamed a track', { sound: false })} />
     </View>
   );
+}
+/** Left and right of a track. */
+function Pan({ track: t, ink, back }: { track: Track; ink: string; back: string }) {
+  const st = studio(), pan = useLined(t, 'pan', t.pan);
+  return <PanKnob label={`${t.name}, left and right`} value={pan} color={ink} needle={back} onChange={(x) => st.livePan(t.id, x)} onDone={(x) => st.mix(t.id, { pan: x })} />;
 }
 export const readNumber = (x: string): number | null => { const n = parseFloat(x.replace(',', '.').replace('−', '-')); return Number.isFinite(n) ? n : null; };
 /** Effects, mute and solo: the same three in the mixer and in the strip beside a panel. */
@@ -148,24 +153,24 @@ function Level({ index, ink, up, rail }: { index: number; ink: string; up?: bool
 }
 /** The volume, standing up. Moves like the lying one: finely under a slow finger, and two taps go back to 0 dB. */
 function TallFader({ track, ink, rail }: { track: Track; ink: string; rail: string }) {
-  const [live, setLive] = useState<number | null>(null), [tall, setTall] = useState(0), st = studio(), act = useRef({ track, tall }); act.current = { track, tall };
+  const own = useLined(track, 'gainDb', track.gainDb), [live, setLive] = useState<number | null>(null), [tall, setTall] = useState(0), st = studio(), act = useRef({ track, tall, own }); act.current = { track, tall, own };
   const hands = useMemo(() => {
     let at = 0, dy = 0, time = 0, tapped = 0;
     const move = (to: number) => { const now = Date.now(), old = at; at = Math.max(0, Math.min(1, at - gentle(to - dy, now - time) / Math.max(1, act.current.tall - KNOB_TALL))); dy = to; time = now; if ((old - toSlider(0)) * (at - toSlider(0)) < 0) engine.feel(); return fromSlider(at); };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true, onStartShouldSetPanResponderCapture: () => true, onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => { at = toSlider(act.current.track.gainDb); dy = 0; time = Date.now(); },
+      onPanResponderGrant: () => { at = toSlider(act.current.own); dy = 0; time = Date.now(); },
       onPanResponderMove: (_, g) => { const n = move(g.dy); setLive(n); st.liveGain(act.current.track.id, n); },
       onPanResponderRelease: (_, g) => {
         const now = Date.now(), still = Math.abs(g.dy) <= 3; setLive(null);
         if (still && now - tapped < 350) { engine.feel(); st.mix(act.current.track.id, { gainDb: 0 }); tapped = 0; return; }
         tapped = now; if (!still) st.mix(act.current.track.id, { gainDb: fromSlider(at) });
       },
-      onPanResponderTerminate: () => { setLive(null); st.liveGain(act.current.track.id, act.current.track.gainDb); },
+      onPanResponderTerminate: () => { setLive(null); st.liveGain(act.current.track.id, act.current.own); },
     }).panHandlers;
   }, []);
-  const db = live ?? track.gainDb, y = (1 - toSlider(db)) * Math.max(0, tall - KNOB_TALL);
-  return <><View {...hands} accessible accessibilityRole="adjustable" accessibilityLabel={`${track.name} volume`} accessibilityValue={{ text: `${dbText(db)} dB` }} accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]} onAccessibilityAction={(e) => st.mix(track.id, { gainDb: fromSlider(Math.max(0, Math.min(1, toSlider(track.gainDb) + (e.nativeEvent.actionName === 'increment' ? 0.05 : -0.05)))) })} onLayout={(e) => setTall(e.nativeEvent.layout.height)} style={{ flex: 1, width: 40, alignItems: 'center' }}>
+  const db = live ?? own, y = (1 - toSlider(db)) * Math.max(0, tall - KNOB_TALL);
+  return <><View {...hands} accessible accessibilityRole="adjustable" accessibilityLabel={`${track.name} volume`} accessibilityValue={{ text: `${dbText(db)} dB` }} accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]} onAccessibilityAction={(e) => st.mix(track.id, { gainDb: fromSlider(Math.max(0, Math.min(1, toSlider(own) + (e.nativeEvent.actionName === 'increment' ? 0.05 : -0.05)))) })} onLayout={(e) => setTall(e.nativeEvent.layout.height)} style={{ flex: 1, width: 40, alignItems: 'center' }}>
       <View pointerEvents="none" style={{ position: 'absolute', top: 8, bottom: 8, width: 2, borderRadius: 1, backgroundColor: rail }} /><View pointerEvents="none" style={{ position: 'absolute', top: y + 8, bottom: 8, width: 4, borderRadius: 2, backgroundColor: ink }} />
       <View pointerEvents="none" style={{ position: 'absolute', top: y, width: 28, height: KNOB_TALL, borderRadius: 8, backgroundColor: ink }} /></View></>;
 }
@@ -173,12 +178,12 @@ const KNOB_TALL = 17;
 const RAIL = 'rgba(4,16,2,0.28)', CHIP = 'rgba(4,16,2,0.13)';
 /** The mixer strip of the chosen track, so its volume can be moved without leaving what is open. Standing on the left, or flat above the buttons. */
 export function TrackStrip({ standing }: { standing: boolean }) {
-  const v = useStudio(), st = studio(), index = v.project.tracks.findIndex((t) => t.id === v.trackId), t = v.project.tracks[index], come = useRef(new Animated.Value(0)).current, [menu, setMenu] = useState('');
+  const v = useStudio(), st = studio(), index = v.project.tracks.findIndex((t) => t.id === v.trackId), t = v.project.tracks[index], come = useRef(new Animated.Value(0)).current, [menu, setMenu] = useState(''), volume = useLined(t, 'gainDb', t?.gainDb ?? 0);
   useEffect(() => { Animated.timing(come, { toValue: 1, duration: 170, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }, [come]);
   const hands = useMemo(() => PanResponder.create({ onMoveShouldSetPanResponder: (_, g) => g.dx < -14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5, onPanResponderTerminationRequest: () => false, onPanResponderRelease: (_, g) => { if (g.dx < -34) st.set({ strip: false }); } }).panHandlers, []);
   if (!t) return null;
-  const back = colorOfTrack(t), ink = C.ink, db = dbText(t.gainDb), full = () => { engine.feel(); st.set({ tab: 'tracks', panel: '', mixer: true, regionId: '' }); };
-  const pan = <PanKnob label={`${t.name}, left and right`} value={t.pan} color={ink} needle={back} onChange={(x) => st.livePan(t.id, x)} onDone={(x) => st.mix(t.id, { pan: x })} />;
+  const back = colorOfTrack(t), ink = C.ink, db = dbText(volume), full = () => { engine.feel(); st.set({ tab: 'tracks', panel: '', mixer: true, regionId: '' }); };
+  const pan = <Pan track={t} ink={ink} back={back} />;
   const dots = <Dots label={`Options for ${t.name}`} color={ink} size={18} onPress={() => setMenu(t.id)} />, icon = <TrackIcon track={t} index={index} on playing={v.mode !== 'stopped'} rest={ink} />;
   return standing ? (
     <Animated.View {...hands} accessibilityLabel={`Mixer strip of ${t.name}`} style={[s.stand, { backgroundColor: back, transform: [{ translateX: come.interpolate({ inputRange: [0, 1], outputRange: [-STANDING, 0] }) }] }]}>
@@ -203,8 +208,8 @@ export function TrackStrip({ standing }: { standing: boolean }) {
 }
 
 function Fader({ track, ink }: { track: Track; ink: string }) {
-  const [live, setLive] = useState<number | null>(null), st = studio(), db = live ?? track.gainDb;
-  return <><Slider label={`${track.name} volume`} value={toSlider(track.gainDb)} text={`${dbText(db)} dB`} color={ink} rest={toSlider(0)} track={ink === C.ink ? 'rgba(4,16,2,0.35)' : 'rgba(255,255,255,0.22)'} onChange={(x) => { const n = fromSlider(x); setLive(n); st.liveGain(track.id, n); }} onDone={(x) => { setLive(null); st.mix(track.id, { gainDb: fromSlider(x) }); }} />
+  const own = useLined(track, 'gainDb', track.gainDb), [live, setLive] = useState<number | null>(null), st = studio(), db = live ?? own;
+  return <><Slider label={`${track.name} volume`} value={toSlider(own)} text={`${dbText(db)} dB`} color={ink} rest={toSlider(0)} track={ink === C.ink ? 'rgba(4,16,2,0.35)' : 'rgba(255,255,255,0.22)'} onChange={(x) => { const n = fromSlider(x); setLive(n); st.liveGain(track.id, n); }} onDone={(x) => { setLive(null); st.mix(track.id, { gainDb: fromSlider(x) }); }} />
     <Txt style={{ width: 34, fontSize: 11, textAlign: 'right', color: ink, opacity: 0.7, fontVariant: ['tabular-nums'] }}>{dbText(db)}</Txt></>;
 }
 function Master() {

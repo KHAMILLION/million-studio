@@ -62,6 +62,10 @@ struct TuneSettings {
 bool parseTune(const std::string& text, TuneSettings& out);
 /** Reads `from,to,note;` triples. A note below 0 keeps the sound as it was sung. */
 bool parseEdits(const std::string& text, std::vector<NoteEdit>& out);
+// The settings at one place of the recording, for knobs that move through the song.
+struct TuneMove { int64_t frame = 0; float speedMs = 20, amount = 1, humanize = 0, vibrato = 0, tone = 0, hold = 0, others = 1; };  // others: the volume of the other voices
+/** Reads `frame,speed,amount,humanize,vibrato,tone,hold,others;` rows, in order. */
+bool parseMoves(const std::string& text, std::vector<TuneMove>& out);
 
 struct TunedNote {
   int64_t from = 0, to = 0;  // frames of the recording
@@ -75,7 +79,7 @@ struct TunedNote {
 // song plays. It is never changed afterwards, so threads may share it.
 class TunePlan {
  public:
-  TunePlan(std::shared_ptr<const PitchTrack> pitch, const TuneSettings& s, std::vector<NoteEdit> edits);
+  TunePlan(std::shared_ptr<const PitchTrack> pitch, const TuneSettings& s, std::vector<NoteEdit> edits, const std::vector<TuneMove>& moves = {});
   const PitchTrack& pitch() const { return *pitch_; }
   const std::vector<TunedNote>& notes() const { return notes_; }
   const std::vector<float>& sung() const { return in_; }      // MIDI for each look, 0 is no pitch
@@ -85,17 +89,21 @@ class TunePlan {
   friend class TuneReader;
   struct Grain { double at; int32_t mark; float gain, before, after; };  // how fast the swing is read on both sides of its mark
   struct Part { std::vector<Grain> grains; float gain, pan; };
-  void lay(const std::vector<float>& midi, const std::vector<char>& still, float gain, float pan, double delay, float air, double tone);
+  void lay(const std::vector<float>& midi, const std::vector<char>& still, float gain, float pan, double delay, float air, double tone, bool other);
   std::shared_ptr<const PitchTrack> pitch_;
   std::vector<float> in_, out_;
   std::vector<TunedNote> notes_;
   std::vector<Part> parts_;
+  std::vector<TuneMove> moves_;  // one for each look, or none
   double holdFrames_ = 0;
   int late_ = 0;
   bool hum_ = false, lock_ = false;
 };
 
-/** The plan for a recording. Empty when the pitch was never looked for, or `tune` is empty. */
+/**
+ * The plan for a recording. Empty when the pitch was never looked for, or
+ * `tune` is empty. `edits` may go on with `|` and the rows of parseMoves().
+ */
 std::shared_ptr<const TunePlan> planFor(const std::string& pitch, const std::string& tune, const std::string& edits);
 
 // Reads a recording as a plan wants it to sound. Any part, in any order.

@@ -12,12 +12,16 @@ import * as F from './effects';
 import { engine, LEVELS, suggestedLevel, type DeviceInfo, type Level } from './engine';
 import type { LaterId } from './later';
 import { forget, placeName, placeOf, ROOT, step, type Place } from './trail';
+import * as L from './lanes';
+import * as R from './routes';
+import * as P from './sections';
 import * as T from './tune';
-import { createProject, dbToGain, engineEffects, toEngineSong, type Finish, type Project, type Asset, type SongKey, type TakeGroup, type Track, type Tune } from './format';
+import { createProject, dbToGain, engineEffects, engineRoute, toEngineSong, type Finish, type Project, type Asset, type SongKey, type TakeGroup, type Track, type Tune } from './format';
 import { masterChain, mixSign, setFinish } from './master';
 import { player } from './player';
 import { glideCurve, HARD, landing, magnet, restingLine, type Glide } from './scroll';
 import * as S from './storage';
+import { C, TRACK_COLORS } from './ui/theme';
 
 // Everything the studio does, apart from how it looks. The screens show what
 // is here and call these functions. Sound is made only by the C++ engine: this
@@ -27,6 +31,8 @@ export type Tab = 'tracks' | 'lyrics' | 'advanced' | 'settings';
 export type Page = '' | 'recording' | 'engine' | LaterId; // what is open in a tab
 /** In the effects: the chain, the list to add from, or nothing but the presets. */
 export type Rack = '' | 'chain' | 'add';
+/** One line of a voice that is sung again: only what lies between the two places is recorded. */
+export interface Fix { trackId: string; start: number; end: number }
 export type Inner = '' | 'advanced' | 'notes'; // how deep in pitch correction
 export type Panel = '' | 'voice' | 'effects' | 'pitch' | 'takes' | 'master' | 'tuner';
 export type Mode = 'stopped' | 'playing' | 'recording';
@@ -56,6 +62,9 @@ export interface View {
   unit: string; // the effect that is open in the chain
   mixer: boolean;
   strip: boolean; // the mixer strip of the chosen track, beside or under what is open
+  lines: Record<string, string>; // which line of automation is open under a track
+  writing: boolean; // knobs that move while the song plays write their line
+  fix: Fix | null;
   round: number; // which take is being sung while a part comes round, 0 when none does
   trackId: string;
   regionId: string;
@@ -76,7 +85,7 @@ const LONG_ENOUGH = 200; // MB that must be free before recording
 export class Studio {
   readonly phone: DeviceInfo = engine.deviceInfo();
   view: View = {
-    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', message: '', good: false, copied: null, spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', inner: '', rack: '', unit: '', mixer: false, strip: false, round: 0, trackId: '', regionId: '', snap: true, zoom: 48,
+    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', message: '', good: false, copied: null, spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', inner: '', rack: '', unit: '', mixer: false, strip: false, lines: {}, writing: false, fix: null, round: 0, trackId: '', regionId: '', snap: true, zoom: 48,
     click: false, canUndo: false, canRedo: false, lastTake: '', settings: {},
   };
   clock: Clock = { position: 0, output: 0, input: 0, mode: 'stopped', at: 0, glide: null, hand: false, mark: 0, touched: 0 };
@@ -88,7 +97,7 @@ export class Studio {
   private past: Project[] = [];
   private future: Project[] = [];
   private timer: ReturnType<typeof setInterval> | null = null;
-  private take: { id: string; file: string; trackId: string; from: number; round: number } | null = null;
+  private take: { id: string; file: string; trackId: string; from: number; round: number; part: { start: number; end: number } | null } | null = null;
   private open = false;
   private changes: string[] = []; // what was done since the last kept version
   private newest: Project | null = null; // the real song, while an earlier version is open and unchanged
@@ -167,7 +176,7 @@ export class Studio {
     this.past = []; this.future = []; this.livePeaks = []; this.changes = []; this.newest = null; this.toolBase = null; this.settle(); this.scrubbing = false; this.saved = project;
     const track = project.tracks.find((t) => t.id === at.trackId) ?? project.tracks.find((t) => t.role === 'voice') ?? project.tracks[0];
     this.trail = []; this.left = false;
-    this.set({ tab: 'tracks', panel: '', mixer: false, regionId: '', lastTake: '', strip: false, round: 0, canUndo: false, canRedo: false, tool: null, version: '', message: '', action: null, copied: null, spot: false, metered: '', ...at, project, trackId: track?.id ?? '' });
+    this.set({ tab: 'tracks', panel: '', mixer: false, regionId: '', lastTake: '', strip: false, lines: {}, writing: false, fix: null, round: 0, canUndo: false, canRedo: false, tool: null, version: '', message: '', action: null, copied: null, spot: false, metered: '', ...at, project, trackId: track?.id ?? '' });
     this.trail = [];
     this.applyMeter();
     this.tick({ position, mark: position, output: 0, input: 0, mode: 'stopped' });
@@ -297,6 +306,7 @@ export class Studio {
   edit = (next: Project | null | undefined, what: string, o: { sound?: boolean; undo?: boolean } = {}): void => {
     const before = this.view.project;
     if (!next || next === before) return;
+    next = R.settleRoutes(next);
     if (this.view.mode === 'recording' && o.sound !== false) { this.say('Stop recording first.'); return; }
     if (o.undo !== false) { this.past = [...this.past.slice(-59), before]; this.future = []; }
     if (what && !this.changes.includes(what)) this.changes.push(what);
@@ -309,6 +319,7 @@ export class Studio {
       project, canUndo: this.past.length > 0, canRedo: this.future.length > 0, regionId: regionId && E.findRegion(project, regionId) ? regionId : '',
       trackId: project.tracks.some((t) => t.id === trackId) ? trackId : project.tracks[0]?.id ?? '',
     });
+    if (this.view.fix && !project.tracks.some((t) => t.id === this.view.fix!.trackId)) this.set({ fix: null });
     this.applyMeter();
     if (this.view.rack === 'chain' && this.view.unit && !this.track()?.effects.some((e) => e.id === this.view.unit)) this.set({ unit: this.track()?.effects[0]?.id ?? '', ...(this.track()?.effects.length ? {} : { rack: '' as const }) });
     void this.save();
@@ -327,10 +338,12 @@ export class Studio {
   private index = (id: string) => this.view.project.tracks.findIndex((t) => t.id === id);
 
   // Mixer moves are heard at once; the song is saved when the finger lifts.
-  liveGain = (id: string, db: number): void => { engine.setTrackGain(this.index(id), dbToGain(db)); };
-  livePan = (id: string, pan: number): void => { engine.setTrackPan(this.index(id), pan); };
+  liveGain = (id: string, db: number): void => { if (this.move(id, 'gainDb', db, true)) return; engine.setTrackGain(this.index(id), dbToGain(db)); };
+  livePan = (id: string, pan: number): void => { if (this.move(id, 'pan', pan, true)) return; engine.setTrackPan(this.index(id), pan); };
   mix = (id: string, change: Partial<Pick<Track, 'gainDb' | 'pan' | 'mute' | 'solo'>>): void => {
     const i = this.index(id);
+    if (change.gainDb !== undefined && this.move(id, 'gainDb', change.gainDb, false)) return;
+    if (change.pan !== undefined && this.move(id, 'pan', change.pan, false)) return;
     if (change.gainDb !== undefined) engine.setTrackGain(i, dbToGain(change.gainDb));
     if (change.pan !== undefined) engine.setTrackPan(i, change.pan);
     if (change.mute !== undefined && this.take?.trackId !== id) engine.setTrackMute(i, change.mute);
@@ -340,6 +353,152 @@ export class Studio {
   liveMaster = (db: number): void => { engine.setMasterGain(dbToGain(db)); };
   master = (gainDb: number): void => { this.liveMaster(gainDb); this.edit({ ...this.view.project, master: { ...this.view.project.master, gainDb } }, 'Changed the mix', { sound: false }); };
 
+  // ---- Automation ----
+  private grab1: { key: string; base: Project; points: ReturnType<typeof L.pointsOf>; from: number } | null = null; // a line that goes with its knob
+  private moves: { key: string; id: string; g: L.Target; base: Project; old: ReturnType<typeof L.pointsOf>; list: { frame: number; value: number }[]; what: string } | null = null;
+  /** Where the song is right now, between two looks at the engine. */
+  private now = (): number => { const c = this.clock; return Math.round(c.position + (c.mode === 'stopped' ? 0 : Math.min(160, Date.now() - c.at) * 48)); };
+  /**
+   * A knob is turned. Without a line, or while nothing is written, this is not
+   * for here and the answer is false. While writing, the line takes every
+   * movement. Otherwise a knob with a line takes the whole line along.
+   */
+  private move(id: string, target: string, value: number, live: boolean): boolean {
+    const key = `${id}/${target}`, p = this.view.project, t = p.tracks.find((x) => x.id === id), g = L.targetOf(p, t, target);
+    if (!t || !g) return false;
+    if (this.moves?.key === key || (this.view.writing && this.view.mode === 'playing')) { this.write(id, t, g, value, live); return true; }
+    const points = L.pointsOf(t, target);
+    if (!points.length) return false;
+    if (this.grab1?.key !== key) this.grab1 = { key, base: p, points, from: L.drawnOn(points, this.now(), g) };
+    const next = L.setPoints(p, id, target, L.shiftLine(this.grab1.points, g, this.grab1.from, value));
+    this.hearLines(next, id, target);
+    if (live) return true;
+    this.grab1 = null;
+    this.edit(next, 'Changed a line', { sound: false });
+    return true;
+  }
+  private write(id: string, t: Track, g: L.Target, value: number, live: boolean): void {
+    const key = `${id}/${g.id}`, i = this.index(id), at = this.now();
+    if (this.moves && this.moves.key !== key) this.closeMoves();
+    if (!this.moves) {
+      if (!live) { this.moves = { key, id, g, base: this.view.project, old: L.pointsOf(t, g.id), list: [{ frame: at, value }], what: g.name }; this.closeMoves(); return; }
+      this.moves = { key, id, g, base: this.view.project, old: L.pointsOf(t, g.id), list: [], what: g.name };
+      engine.holdKnob(i, this.engineKnob(t, g.id));
+    }
+    const m = this.moves, last = m.list[m.list.length - 1];
+    // The song went back to the start of its loop: what was written so far stays, and a new movement begins.
+    if (last && at < last.frame - 2400) { this.moves = null; const done = L.setPoints(this.view.project, id, g.id, L.writeMoves(m.old, m.list, g)); this.put(done, false); this.moves = { ...m, old: L.pointsOf(done.tracks.find((x) => x.id === id), g.id), list: [] }; }
+    this.moves!.list.push({ frame: at, value });
+    if (g.id === 'gainDb') engine.setTrackGain(i, dbToGain(value)); else if (g.id === 'pan') engine.setTrackPan(i, value);
+    else if (g.id.startsWith('sends/')) this.sendRoute(R.setSend(this.view.project, id, g.id.slice(6), value), id);
+    if (!live) this.closeMoves();
+  }
+  /** The finger let go: the movement becomes part of the line, as one step for Undo. */
+  private closeMoves(): void {
+    const m = this.moves;
+    this.moves = null;
+    if (!m || !m.list.length) return;
+    const t = this.view.project.tracks.find((x) => x.id === m.id);
+    if (!t) return;
+    const next = L.setPoints(this.view.project, m.id, m.g.id, L.writeMoves(m.old, m.list, m.g));
+    this.past = [...this.past.slice(-59), m.base]; this.future = [];
+    this.edit(next, `Automated ${m.what.toLowerCase()}`, { sound: false, undo: false });
+    this.hearLines(next, m.id, m.g.id);
+    engine.holdKnob(this.index(m.id), '');
+  }
+  private engineKnob(t: Track, target: string): string {
+    const [what, id, key] = target.split('/');
+    return what === 'gainDb' ? 'gain' : what === 'pan' ? 'pan' : what === 'sends' ? `send:${(t.sends ?? []).findIndex((s) => s.to === id)}` : what === 'effects' ? `fx:${t.effects.findIndex((e) => e.id === id)}:${key}` : '';
+  }
+  /** Gives the playing song the lines of a track. */
+  private hearLines(p: Project, id: string, target = ''): void {
+    if (this.view.mode === 'stopped') return;
+    const t = p.tracks.find((x) => x.id === id);
+    if (!t) return;
+    if (target.startsWith('tune/')) this.heardTune(p, [id]); else engine.setLanes(this.index(id), L.engineLanes(p, t));
+  }
+  /** Puts points on a line. `live` while the finger moves: heard, but not saved yet. */
+  line = (id: string, target: string, points: ReturnType<typeof L.pointsOf>, what: string, live = false): void => {
+    const next = L.setPoints(this.view.project, id, target, points);
+    if (!live || !target.startsWith('tune/')) this.hearLines(next, id, target);
+    if (!live) this.edit(next, what, { sound: false });
+  };
+  /** Opens a line under its track, in the song. '' closes it. */
+  openLine = (id: string, target: string): void => {
+    const { [id]: _old, ...lines } = this.view.lines;
+    const from = placeOf(this.view), way = this.trail;
+    this.set({ tab: 'tracks', panel: '', mixer: false, regionId: '', trackId: id, lines: target ? { ...lines, [id]: target } : lines });
+    // Back goes to the knob the line was opened from.
+    if (placeName(from) !== placeName(ROOT)) this.trail = [...way, from];
+  };
+  /** The line under a track without leaving where one is. */
+  showLine = (id: string, target: string): void => { const { [id]: _old, ...lines } = this.view.lines; this.set({ lines: target ? { ...lines, [id]: target } : lines }); };
+  toggleWriting = (): void => { engine.feel('press'); if (this.view.writing) this.closeMoves(); this.set({ writing: !this.view.writing }); };
+
+  // ---- Routing ----
+  private sendRoute(p: Project, id: string): void { const t = p.tracks.find((x) => x.id === id), i = p.tracks.findIndex((x) => x.id === id); if (this.view.mode === 'stopped' || !t || i < 0) return; const r = engineRoute(p, t); engine.setRoute(i, r.out, r.sends); }
+  /** Another way for a track, heard at once. */
+  route = (next: Project, id: string, what = 'Changed the routing'): void => { const same = next.tracks.length === this.view.project.tracks.length; if (same) this.sendRoute(next, id); this.edit(next, what, { sound: !same }); if (same) this.hearLines(this.view.project, id); };
+  liveSend = (id: string, to: string, db: number): void => { if (!this.move(id, `sends/${to}`, db, true)) this.sendRoute(R.setSend(this.view.project, id, to, db), id); };
+  send = (id: string, to: string, db: number | null): void => { if (db !== null && this.move(id, `sends/${to}`, db, false)) return; this.route(R.setSend(this.view.project, id, to, db), id); };
+  /** A colour no track has yet, so the ways on the map can be told apart. */
+  private freeColor = (): string | undefined => { const used = new Set(this.view.project.tracks.map((t) => (t.color ?? C.brand).toLowerCase())); return [...TRACK_COLORS].reverse().find(([, hex]) => !used.has(hex.toLowerCase()))?.[1]; };
+  newGroup = (id = ''): void => { const r = R.addGroup(this.view.project, id || undefined, this.freeColor()); if (!r) { this.say(`${R.MOST_GROUPS} groups are the most`); return; } engine.feel('press'); this.edit(r.project, 'Added a group'); };
+  newShared = (unit: F.UnitId, id = ''): void => { const r = R.addShared(this.view.project, unit, id || undefined, this.freeColor()); if (!r) { this.say(`${R.MOST_SENDS} shared effects are the most`); return; } engine.feel('press'); this.edit(r.project, 'Added a shared effect'); };
+  /** A compressor or a gate listens to another track. */
+  listenTo = (id: string, effect: string, to: string): void => {
+    const next = R.setListen(this.view.project, id, effect, to), t = next.tracks.find((x) => x.id === id);
+    if (this.view.mode !== 'stopped' && t) engine.setKey(this.index(id), t.effects.findIndex((e) => e.id === effect), to ? this.index(to) : -1);
+    this.edit(next, 'Changed the routing', { sound: false });
+  };
+
+  // ---- Song parts ----
+  /** Marks a part at the line, or where the finger was. With snap on, it begins with a bar. */
+  addPart = (name: string, at = this.clock.position): void => {
+    const p = this.view.project, bar = E.framesPerBar(p), frame = this.view.snap ? Math.round(Math.round(at / bar) * bar) : at;
+    engine.feel('press');
+    this.edit(P.addPart(p, frame, P.partName(p, name)).project, 'Marked a part', { sound: false });
+  };
+  parts = (next: Project, what: string): void => this.edit(next, what, { sound: false });
+  loopPart = (id: string): void => { const x = P.partsOf(this.view.project).find((q) => q.id === id); if (x) { this.loop({ on: true, start: x.startFrame, end: P.partEnd(this.view.project, x) }); if (this.view.mode === 'stopped') this.seek(x.startFrame); } };
+
+  // ---- One line sung again ----
+  private linesOf = new Map<string, { from: number; to: number }[]>(); // the lines in a sound, once they were looked for
+  private async linesAt(trackId: string): Promise<{ start: number; end: number }[]> {
+    const p = this.view.project, t = p.tracks.find((x) => x.id === trackId), uri = S.assetUri(p), out: { start: number; end: number }[] = [];
+    for (const r of t ? E.regions(p, t) : []) for (const c of r.clips) {
+      const a = p.assets.find((x) => x.id === c.asset);
+      if (!a) continue;
+      let lines = this.linesOf.get(a.id);
+      if (!lines) { const text = await engine.peaks(uri(a), 960).catch(() => ''), shape = Array.from({ length: text.length >> 1 }, (_, i) => parseInt(text.slice(2 * i, 2 * i + 2), 16)); lines = E.linesIn(shape, 960); this.linesOf.set(a.id, lines); }
+      for (const l of lines) { const start = Math.max(c.startFrame, l.from - c.sourceStartFrame + c.startFrame), end = Math.min(c.startFrame + c.lengthFrames, l.to - c.sourceStartFrame + c.startFrame); if (end - start > 7200) out.push({ start: Math.round(start), end: Math.round(end) }); }
+    }
+    return out.sort((a, b) => a.start - b.start);
+  }
+  /** Marks the line that is sung at the playhead, ready to be sung again. */
+  openFix = async (regionId = this.view.regionId): Promise<void> => {
+    const f = E.findRegion(this.view.project, regionId), track = f?.track ?? this.track();
+    if (!track || this.view.mode === 'recording') return;
+    const lines = await this.linesAt(track.id), here = this.clock.position, inside = lines.filter((l) => !f || (l.end > f.region.start && l.start < f.region.end)), one = inside.find((l) => here >= l.start && here < l.end) ?? inside.find((l) => l.start >= here) ?? inside[inside.length - 1];
+    const bar = E.framesPerBar(this.view.project), start = one?.start ?? Math.max(0, f ? Math.max(f.region.start, Math.min(here, f.region.end - bar)) : here), end = one?.end ?? start + bar;
+    this.set({ fix: { trackId: track.id, start: Math.round(start), end: Math.round(end) }, trackId: track.id, regionId: '', tab: 'tracks', panel: '', mixer: false });
+    if (this.view.mode === 'stopped') this.seek(start);
+  };
+  setFix = (start: number, end: number): void => { const f = this.view.fix; if (f) this.set({ fix: { ...f, start: Math.max(0, Math.round(start)), end: Math.max(Math.round(start) + 4800, Math.round(end)) } }); };
+  /** The line before or behind this one. */
+  stepFix = async (way: number): Promise<void> => {
+    const f = this.view.fix;
+    if (!f) return;
+    const lines = await this.linesAt(f.trackId), to = way > 0 ? lines.find((l) => l.start > f.start + 2400) : [...lines].reverse().find((l) => l.start < f.start - 2400);
+    if (!to) return;
+    engine.feel();
+    this.set({ fix: { ...f, start: to.start, end: to.end } });
+    if (this.view.mode === 'stopped') this.seek(to.start);
+  };
+  closeFix = (): void => this.set({ fix: null });
+  /** Plays the line with a little before and after it. */
+  hearFix = (): void => { const f = this.view.fix; if (!f) return; if (this.view.mode === 'playing') { void this.stop(); return; } void this.hearPart(Math.max(0, f.start - 48000), f.end + 36000, true); };
+
   // ---- Effects ----
   private fxTypes = new Map<string, string>(); // what the engine has on each track
   private fxWork: Promise<unknown> = Promise.resolve();
@@ -347,16 +506,23 @@ export class Studio {
   private turnFx(p: Project, id: string): void {
     const i = this.index(id), t = p.tracks.find((x) => x.id === id);
     if (this.view.mode === 'stopped' || !t || i < 0) return;
-    const chain = engineEffects(t), types = chain.map((e) => e.type).join();
+    const chain = engineEffects(t, p), types = chain.map((e) => e.type).join(), lanes = L.engineLanes(L.tidyLanes(p), L.tidyLanes(p).tracks.find((x) => x.id === id) ?? t);
     if (this.fxTypes.get(id) === types) { chain.forEach((e, k) => { engine.setEffectParams(i, k, e.params); engine.setEffectEnabled(i, k, e.enabled); }); return; }
     this.fxTypes.set(id, types);
     // One after the other, or an older chain could arrive last.
-    this.fxWork = this.fxWork.then(() => engine.setEffects(i, chain)).then((ok) => { if (!ok && this.view.mode === 'playing') void this.reload(); this.watchUnit(); }).catch(() => {});
+    this.fxWork = this.fxWork.then(() => engine.setEffects(i, chain, lanes)).then((ok) => { if (!ok && this.view.mode === 'playing') void this.reload(); this.watchUnit(); }).catch(() => {});
   }
   /** Changes the effects of a track. `live` while the finger moves: heard, but not saved yet. */
   fx = (next: Project, what: string, live = false, id = this.view.trackId): void => {
     this.turnFx(next, id);
     if (!live) this.edit(next, what, { sound: false });
+  };
+  /** One knob of an effect. With a line on it, or while moves are written, the line takes it. */
+  fxKnob = (id: string, effect: string, key: string, value: number, live: boolean): boolean => {
+    const t = this.view.project.tracks.find((x) => x.id === id), i = this.index(id), at = t?.effects.findIndex((e) => e.id === effect) ?? -1;
+    if (!this.move(id, `effects/${effect}/${key}`, value, live)) return false;
+    if (this.moves && at >= 0) engine.setEffectParams(i, at, { [key]: value });
+    return true;
   };
   switchFx = (id: string, on: boolean): void => {
     const p = this.view.project, t = p.tracks[this.index(id)];
@@ -541,7 +707,9 @@ export class Studio {
   }
   /** Turns a knob of the chosen track. `live` while the finger moves: heard, but not saved yet. */
   tune = (change: Partial<Tune>, live = false): void => {
-    const id = this.view.trackId, next = T.changeTune(this.view.project, id, change);
+    const id = this.view.trackId;
+    for (const key of ['level', 'amount', 'humanize', 'vibrato', 'tone', 'voicesDb'] as const) if (change[key] !== undefined && this.move(id, `tune/${key}`, change[key]!, live)) return;
+    const next = T.changeTune(this.view.project, id, change);
     if (!live) this.edit(next, 'Tuned the voice', { sound: false });
     if (!live || this.known.has(id)) this.heardTune(next, [id]);
   };
@@ -632,17 +800,17 @@ export class Studio {
   private partEnd = 0;
   private partBack = 0;
   /** Plays a short part once and puts the line back where it was. */
-  private hearPart = async (from: number, to: number): Promise<void> => {
+  private hearPart = async (from: number, to: number, alone = false): Promise<void> => {
     const back = this.clock.position;
     this.tick({ position: Math.max(0, from) });
-    await this.play();
+    await this.play(alone);
     if (this.view.mode === 'playing') { this.partEnd = Math.min(to, E.songLength(this.view.project) - 7200); this.partBack = back; } else this.tick({ position: back });
   };
   /** Each harmony becomes a track of its own. */
   splitVoices = (): void => {
     const { project, count } = T.splitVoices(this.view.project, this.view.trackId), most = LEVELS[this.level()].tracks;
     if (!count) return;
-    if (project.tracks.length > most) { this.say(`There is room for ${most} tracks`); return; }
+    if (R.soundTracks(project).length > most) { this.say(`There is room for ${most} tracks`); return; }
     this.edit(project, 'Split the harmonies');
   };
 
@@ -651,7 +819,7 @@ export class Studio {
   room = (): boolean => !this.full();
   private full(): boolean {
     const most = LEVELS[this.level()].tracks;
-    if (this.view.project.tracks.length < most) return false;
+    if (R.soundTracks(this.view.project).length < most) return false;
     this.say(`This phone is set to ${most} tracks. Settings, Audio Engine, Balanced allows 24.`);
     return true;
   }
@@ -688,11 +856,12 @@ export class Studio {
   };
 
   // ---- Sound ----
-  private song(p: Project, recordOn = '') {
-    const { song, skipped } = toEngineSong(p, S.assetUri(p));
+  private song(all: Project, recordOn = '') {
+    // A line that is sung again is silent only where it is sung.
+    const f = recordOn ? this.view.fix : null, p = f ? E.silentPart(all, f.trackId, f.start, f.end) : all, { song, skipped } = toEngineSong(p, S.assetUri(p));
     song.click = this.clickVolume();
     // While a new take of a part is sung, the earlier ones on that track are quiet.
-    p.tracks.forEach((t, i) => { if (t.id === recordOn) song.tracks[i].mute = true; });
+    if (!f) p.tracks.forEach((t, i) => { if (t.id === recordOn) song.tracks[i].mute = true; });
     if (skipped.length) this.say(`Not heard yet in this version: ${skipped.join(', ')}. It stays in your song.`);
     return song;
   }
@@ -731,14 +900,15 @@ export class Studio {
   }
   private again = false;
 
-  play = () => this.run('', async () => {
+  /** `straight`: past the loop, for a part that is heard once. */
+  play = (straight = false) => this.run('', async () => {
     const length = E.songLength(this.view.project);
     if (!length) { this.say('Nothing to play yet'); return; }
     this.settle();
-    const loop = E.loopOf(this.view.project);
+    const loop = straight ? { on: false, start: 0, end: 0 } : E.loopOf(this.view.project);
     let from = this.clock.position >= length - 2400 ? 0 : this.clock.position;
     if (loop.on && (from < loop.start || from >= loop.end)) from = loop.start;
-    this.sendLoop();
+    if (straight) engine.setLoop(0, 0); else this.sendLoop();
     await this.load();
     await engine.play(from);
     this.begin('playing');
@@ -765,23 +935,25 @@ export class Studio {
     if (now.headphones === 'bluetooth' && !this.warned) { if (!await ask({ title: 'Bluetooth earphones', text: 'The beat reaches them late, so your voice will not sit on it. Wired earphones do not have this problem.', yes: 'Record anyway', no: 'Cancel' })) return; this.warned = true; }
     if (now.freeStorageMb < LONG_ENOUGH) throw new Error(`Less than ${LONG_ENOUGH} MB of storage is free. Please make room first.`);
     this.settle(); this.closeTool(); this.promote(); await this.keeping;
-    let p = this.view.project, track = this.track();
+    const fix = this.view.fix;
+    let p = this.view.project, track = fix ? p.tracks.find((t) => t.id === fix.trackId) : this.track();
     if (!track || track.role === 'beat' || track.type !== 'audio') track = p.tracks.find((t) => t.role !== 'beat' && t.type === 'audio');
     if (!track) { if (this.full()) return; track = E.voiceTrack(p); p = E.addTrack(p, track); this.put(p, false); }
-    this.set({ trackId: track.id, panel: 'voice', tab: 'tracks', mixer: false, regionId: '', lastTake: '' });
+    this.set({ trackId: track.id, panel: fix ? '' : 'voice', tab: 'tracks', mixer: false, regionId: '', lastTake: '' });
     this.livePeaks = [];
     // With the loop on, the part comes round until Stop, and every round is a take.
-    const l = E.loopOf(p), round = l.on ? l.end - l.start : 0, from = round ? l.start : Math.max(0, Math.round(this.clock.position)), target = S.newAudioFile(p);
+    // For one line, the song begins a little earlier, so the singer can come in.
+    const l = E.loopOf(p), round = l.on && !fix ? l.end - l.start : 0, lead = Math.max(96000, Math.round(E.framesPerBar(p))), from = fix ? Math.max(0, fix.start - lead) : round ? l.start : Math.max(0, Math.round(this.clock.position)), target = S.newAudioFile(p);
     const chosen = track.input ?? this.view.settings.input, input = chosen && engine.inputs().find((x) => x.kind === chosen);
     engine.setInputDevice(input ? input.id : 0);
     if (chosen && !input) this.say(chosen === 'phone' ? 'The phone microphone was not found. Another one is used.' : 'That microphone is not plugged in. Another one is used.');
     await this.load(track.id);
     // From here on the take is safe: if the app dies, this note brings it back.
-    await S.beginTake(p, { id: target.id, file: target.file, startFrame: from, trackId: track.id, delayMs: now.headphones === 'none' ? this.view.settings.speakerDelayMs : undefined, ...(round ? { round } : {}) });
+    await S.beginTake(p, { id: target.id, file: target.file, startFrame: from, trackId: track.id, delayMs: now.headphones === 'none' ? this.view.settings.speakerDelayMs : undefined, ...(round ? { round } : {}), ...(fix ? { part: { start: fix.start, end: fix.end } } : {}) });
     await this.writeSession();
     if (round) engine.setLoop(l.start, l.end);
-    try { await engine.record(target.uri, from, this.view.settings.countInBars ?? 1, round > 0); } catch (e) { S.endTake(p); throw e; }
-    this.take = { id: target.id, file: target.file, trackId: track.id, from, round };
+    try { await engine.record(target.uri, from, fix && fix.start - from >= 48000 ? 0 : this.view.settings.countInBars ?? 1, round > 0); } catch (e) { S.endTake(p); throw e; }
+    this.take = { id: target.id, file: target.file, trackId: track.id, from, round, part: fix ? { start: fix.start, end: fix.end } : null };
     this.set({ round: round ? 1 : 0 });
     this.tick({ position: from, mark: from });
     this.begin('recording');
@@ -810,7 +982,9 @@ export class Studio {
       if (counting !== this.view.counting) this.set({ counting });
       const last = this.livePeaks[this.livePeaks.length - 1];
       if (last && s.position < last.frame - 480) { this.livePeaks = []; this.set({ round: this.view.round + 1 }); }
-      if (!left || left < 0) this.livePeaks.push({ frame: s.position, peak: s.inputPeak });
+      if ((!left || left < 0) && (!this.take.part || (s.position >= this.take.part.start && s.position < this.take.part.end))) this.livePeaks.push({ frame: s.position, peak: s.inputPeak });
+      // Half a second more than the line, for the delay of the microphone.
+      if (this.take.part && s.position >= this.take.part.end + 24000) { void this.stop(); return; }
     }
     this.tick({ ...(this.grabbed || this.clock.glide ? {} : { position: s.position }), output: s.outputPeak, input: s.inputPeak });
     this.pulse();
@@ -842,15 +1016,16 @@ export class Studio {
     const own = this.view.settings.speakerDelayMs, wired = engine.deviceInfo().headphones !== 'none', reported = result.delayMs >= 0 ? result.delayMs : undefined;
     const delay = (wired ? reported ?? own : own ?? reported) ?? 0;
     const count = p.assets.filter((a) => a.kind === 'recording').length + 1;
-    const next = take.round ? E.addRounds(p, { id: take.id, file: take.file, kind: 'recording', name: '', channels: 1, frames: result.frames, sampleRate: 48000 }, { start: result.startFrame, length: take.round }, delay, count, take.trackId) : E.addTake(p, { id: take.id, file: take.file, kind: 'recording', name: `Take ${count}`, channels: 1, frames: result.frames, sampleRate: 48000 }, result.startFrame, delay, take.trackId);
-    this.edit(next, 'Recorded a take');
+    const next = take.part ? E.addFix(p, { id: take.id, file: take.file, kind: 'recording', name: `Take ${count}`, channels: 1, frames: result.frames, sampleRate: 48000 }, result.startFrame, take.part, delay, take.trackId) : take.round ? E.addRounds(p, { id: take.id, file: take.file, kind: 'recording', name: '', channels: 1, frames: result.frames, sampleRate: 48000 }, { start: result.startFrame, length: take.round }, delay, count, take.trackId) : E.addTake(p, { id: take.id, file: take.file, kind: 'recording', name: `Take ${count}`, channels: 1, frames: result.frames, sampleRate: 48000 }, result.startFrame, delay, take.trackId);
+    this.edit(next, take.part ? 'Sang a line again' : 'Recorded a take');
     await this.save();
     S.endTake(p);
     void S.findNotes(next).catch(() => {}); // a tuned track is ready before it is played
     const beat = p.tracks.some((t) => t.role !== 'voice' && t.clips.length);
     if (!beat && (!p.key || !p.tracks.some((t) => t.clips.length))) void this.newKey(next, next.assets.find((a) => a.id === take.id)!, true);
     const region = E.regions(next, next.tracks.find((t) => t.id === take.trackId)!).find((r) => r.group.takes.some((k) => k.asset === take.id));
-    this.set({ lastTake: region?.id ?? '', regionId: region?.id ?? '' });
+    if (take.part) { const again = result.startFrame + result.frames - (delay * 48) >= take.part.start + 4800; this.say(again ? 'New line in place' : 'Stopped before the line', again ? { label: 'Undo', run: this.undo } : null, again); }
+    else this.set({ lastTake: region?.id ?? '', regionId: region?.id ?? '' });
     // Ready to listen to what was just sung.
     this.tick({ position: result.startFrame, mark: result.startFrame });
     this.noteSession();

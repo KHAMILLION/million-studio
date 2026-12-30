@@ -9,6 +9,7 @@
 // new key always reaches every tuned track.
 
 import { newId, type Asset, type AudioClip, type Project, type SongKey, type Track, type Tune, type TuneEdit } from './format.ts';
+import { ownEffects } from './lanes.ts';
 
 export const NOTES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 /** As they stand in the key picker. */
@@ -151,13 +152,16 @@ function voicesOf(x: Tune): { lead: number; tone: number; layers: Layer[] } {
   const more = x.voices.filter((v) => HARMONIES[v]).map((v, i): Layer => [HARMONIES[v].interval, 0.45, v === 'down8' ? 0 : (i % 2 ? 1 : -1) * (v === 'double' ? 0.7 : 0.55), v === 'double' ? 18 : 8 + 5 * i, v === 'double' ? 9 : i % 2 ? 4 : -4, 0]);
   return { lead: style.lead, tone: style.tone, layers: [...style.layers, ...more].slice(0, 6).map(([interval, gain, ...rest]) => [interval, gain * mix * edge, ...rest]) };
 }
+/** The knobs of a voice as the engine counts them. */
+export function numbersOf(x: Tune): { speed: number; amount: number; humanize: number; vibrato: number; tone: number; hold: number; hum: boolean; lead: number; layers: Layer[] } {
+  const style = styleOf(x), m = style.machine, { lead, tone, layers } = voicesOf(x);
+  return { speed: m ? 0 : Math.max(style.slow ?? 0, speedOf(x.level)), amount: x.amount * (m ? 1 : reachOf(x.level)), humanize: x.humanize, vibrato: x.vibrato, tone: Math.max(-12, Math.min(12, tone + x.tone)), hold: m ? m.hold[0] + (m.hold[1] - m.hold[0]) * x.level : 0, hum: !!m?.hum, lead, layers };
+}
 export function tuneText(p: Project, t: Track): string {
-  const x = t.tune;
-  if (!x?.on) return '';
-  const style = styleOf(x), m = style.machine, notes = notesOf(p.key).reduce((b, n) => b | (1 << n), 0), { lead, tone, layers } = voicesOf(x);
-  const speed = m ? 0 : Math.max(style.slow ?? 0, speedOf(x.level)), amount = x.amount * (m ? 1 : reachOf(x.level));
-  return `speed=${num(speed)};amount=${num(amount)};humanize=${num(x.humanize)};vibrato=${num(x.vibrato)};tone=${num(Math.max(-12, Math.min(12, tone + x.tone)))};notes=${notes};cents=${num(p.key?.cents ?? 0)};`
-    + (m ? `hold=${num(m.hold[0] + (m.hold[1] - m.hold[0]) * x.level)};${m.hum ? 'hum=1;' : ''}` : '') + (lead !== 1 ? `lead=${num(lead)};` : '') + layers.map((l) => `voice=${l.map(num).join(',')};`).join('');
+  if (!t.tune?.on) return '';
+  const { speed, amount, humanize, vibrato, tone, hold, hum, lead, layers } = numbersOf(t.tune), notes = notesOf(p.key).reduce((b, n) => b | (1 << n), 0);
+  return `speed=${num(speed)};amount=${num(amount)};humanize=${num(humanize)};vibrato=${num(vibrato)};tone=${num(tone)};notes=${notes};cents=${num(p.key?.cents ?? 0)};`
+    + (hold ? `hold=${num(hold)};${hum ? 'hum=1;' : ''}` : '') + (lead !== 1 ? `lead=${num(lead)};` : '') + layers.map((l) => `voice=${l.map(num).join(',')};`).join('');
 }
 export const editsText = (t: Track, a: Asset): string => editsFor(t, a).map((e) => `${e.from},${e.to},${e.note ?? -1};`).join('');
 /** Where the found notes of a sound are kept, beside its other worked-out files. The number goes up when the engine listens in a new way. */
@@ -184,7 +188,7 @@ export function splitVoices(p: Project, trackId: string): { project: Project; co
   const tune = t.tune, { lead, layers } = voicesOf(tune), own = styleOf(tune).layers.length, dB = (gain: number) => Math.max(-60, Math.round(10 * (t.gainDb + 20 * Math.log10(Math.max(1e-3, gain)))) / 10);
   const made = layers.map(([interval, gain, pan], i): Track => ({
     ...t, id: newId('t'), name: `${t.name}, ${singer(interval)}`, gainDb: dB(gain), pan: Math.max(-1, Math.min(1, t.pan + pan)), solo: false,
-    effects: t.effects.map((e) => ({ ...e, id: newId('fx') })), takeGroups: [], tune: { ...tune, voices: [], voicesDb: 0, only: i < own ? `layer${i}` : tune.voices[i - own] },
+    ...ownEffects(t), takeGroups: [], tune: { ...tune, voices: [], voicesDb: 0, only: i < own ? `layer${i}` : tune.voices[i - own] },
     clips: t.clips.map((c) => { const { group: _group, ...rest } = c as AudioClip; return { ...rest, id: newId('c') } as AudioClip; }),
   }));
   return { project: { ...p, tracks: [...p.tracks.slice(0, at), { ...t, gainDb: dB(lead), tune: { ...tune, voices: [], voicesDb: 0, only: 'lead' } }, ...made, ...p.tracks.slice(at + 1)] }, count: made.length };

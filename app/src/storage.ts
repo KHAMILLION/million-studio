@@ -5,9 +5,10 @@
 import { Directory, File, Paths } from 'expo-file-system';
 
 import type { Preset } from './effects';
-import { addRounds, addTake, songLength, unusedSounds } from './edit';
+import { addFix, addRounds, addTake, songLength, unusedSounds } from './edit';
 import { afterWrites, engine, type InputKind, type Level } from './engine';
 import { newId, parseProject, serialiseProject, type Asset, type Project } from './format';
+import { soundTracks } from './routes';
 import { sungUri, toListenTo } from './tune';
 
 // Where things live on the phone. Each project is one ordinary folder:
@@ -48,7 +49,7 @@ export async function saveProject(p: Project, quiet = false): Promise<void> {
 // While a take is being recorded, a small note lies beside the project. If the
 // app or the phone dies, the note is still there next time, and the take is
 // put back where it belongs.
-interface OpenTake { id: string; file: string; startFrame: number; trackId?: string; delayMs?: number; /** Length of the part that came round while it was recorded. */ round?: number }
+interface OpenTake { id: string; file: string; startFrame: number; trackId?: string; delayMs?: number; /** Length of the part that came round while it was recorded. */ round?: number; /** The line that was sung again. */ part?: { start: number; end: number } }
 const takeNote = (id: string) => new File(folder(id), 'recording.json');
 
 export async function beginTake(p: Project, take: OpenTake): Promise<void> {
@@ -70,7 +71,7 @@ export async function openProject(id: string): Promise<{ project: Project; warni
       if (wav.frames > 0) {
         const delay = take.delayMs ?? (await loadSettings()).speakerDelayMs ?? 0;
         const asset: Asset = { id: take.id, file: take.file, kind: 'recording', name: 'Rescued take', channels: wav.channels, frames: wav.frames, sampleRate: wav.sampleRate };
-        r.project = take.round ? addRounds(r.project, asset, { start: take.startFrame, length: take.round }, delay, r.project.assets.filter((a) => a.kind === 'recording').length + 1, take.trackId) : addTake(r.project, asset, take.startFrame, delay, take.trackId);
+        r.project = take.part && take.trackId && r.project.tracks.some((t) => t.id === take.trackId) ? addFix(r.project, asset, take.startFrame, take.part, delay, take.trackId) : take.round ? addRounds(r.project, asset, { start: take.startFrame, length: take.round }, delay, r.project.assets.filter((a) => a.kind === 'recording').length + 1, take.trackId) : addTake(r.project, asset, take.startFrame, delay, take.trackId);
         await saveProject(r.project);
         r.warnings.push('The app was closed while you were recording. Your take is saved and back in its place.');
       }
@@ -103,7 +104,7 @@ export async function listProjects(deleted = false): Promise<SongInfo[]> {
       if (deletedAt && Date.now() - Date.parse(deletedAt) > 30 * 86400e3) { d.delete(); continue; }
       if (!!deletedAt !== deleted) continue;
       const { project } = await readProject(id);
-      found.push({ id, title: project.title, modifiedAt: project.modifiedAt, frames: songLength(project), tracks: project.tracks.length, bpm: project.tempoMap[0].bpm, cover: coverUri(project), deletedAt });
+      found.push({ id, title: project.title, modifiedAt: project.modifiedAt, frames: songLength(project), tracks: soundTracks(project).length, bpm: project.tempoMap[0].bpm, cover: coverUri(project), deletedAt });
     } catch { /* an unreadable folder must not hide the others */ }
   }
   return found.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
