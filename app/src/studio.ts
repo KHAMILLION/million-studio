@@ -319,7 +319,9 @@ export class Studio {
   /** Undo never forgets a recording: its file stays listed, even when unused. */
   private keepSounds(p: Project): Project {
     const known = new Set(p.assets.map((a) => a.id));
-    return { ...p, assets: [...p.assets, ...this.view.project.assets.filter((a) => !known.has(a.id))] };
+    // The loop is not a step of its own, so it stays where it is, on the same bars.
+    const now = this.view.project, by = E.framesPerBeat(p) / E.framesPerBeat(now), l = E.loopOf(now), q = now.settings.loop ? E.setLoop(p, { ...l, start: l.start * by, end: l.end * by }) : p;
+    return { ...q, assets: [...p.assets, ...now.assets.filter((a) => !known.has(a.id))] };
   }
   track = (): Track | undefined => this.view.project.tracks.find((t) => t.id === this.view.trackId);
   private index = (id: string) => this.view.project.tracks.findIndex((t) => t.id === id);

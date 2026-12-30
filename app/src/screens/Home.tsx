@@ -81,7 +81,7 @@ export function Home() {
 export function Create() {
   const nav = useNav(), below = useBelow(), naming = useNaming(), { width } = useWindowDimensions(), wide = Math.floor((width - 32 - 28 - 10) / 2);
   const start = (then?: () => unknown) => naming.ask(async () => { nav.go({ name: 'studio' }); await then?.(); });
-  const way = (label: string, icon: IconName, go: () => void, later = false) => <Tap key={label} label={label} onPress={go} style={[s.way, { width: wide }]}><Icon name={icon} size={24} color={later ? C.soft : C.white} /><Txt style={[u.rowTitle, { fontSize: 14 }, later && { color: C.soft }]}>{label}</Txt>{later && <Later style={{ position: 'absolute', right: 10, top: 10 }} />}</Tap>;
+  const way = (label: string, icon: IconName, go: () => void, later = false) => <Tap key={label} label={label} onPress={go} style={[s.way, { width: wide }]}><Icon name={icon} size={24} color={later ? C.soft : C.white} /><Txt style={[u.rowTitle, { fontSize: 14, textAlign: 'center' }, later && { color: C.soft }]}>{label}</Txt>{later && <Later style={{ position: 'absolute', right: 10, top: 10 }} />}</Tap>;
   return (
     <View style={u.grow}>
       <KeptScroll id={'screen/create//'} contentContainerStyle={[s.page, { paddingBottom: below }]}>

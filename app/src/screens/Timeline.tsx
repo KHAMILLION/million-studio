@@ -82,13 +82,14 @@ function Mark({ scale }: { scale: number }) {
 function Playhead({ left, needed }: { left: number; needed: boolean }) {
   const light = useRef(new Animated.Value(1)).current, need = useRef(needed); need.current = needed;
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null, bright = true;
+    let timer: ReturnType<typeof setTimeout> | null = null, wait = 0, bright = true;
     const go = (on: boolean) => { if (on === bright) return; bright = on; Animated.timing(light, { toValue: on ? 1 : 0.28, duration: on ? 110 : 600, useNativeDriver: true }).start(); };
     const look = (c: Clock) => {
       const now = need.current || c.hand || !!c.glide || c.mode === 'recording';
       if (now) { if (timer) clearTimeout(timer); timer = null; go(true); return; }
       if (Date.now() - c.touched < 120) { if (timer) clearTimeout(timer); timer = null; go(true); }
-      if (bright && !timer) timer = setTimeout(() => { timer = null; go(false); }, c.mode === 'playing' ? 700 : 2000);
+      const soon = c.mode === 'playing' ? 700 : 2000;
+      if (bright && (!timer || soon < wait)) { if (timer) clearTimeout(timer); wait = soon; timer = setTimeout(() => { timer = null; go(false); }, soon); }
     };
     const stop = studio().onTick(look);
     return () => { stop(); if (timer) clearTimeout(timer); };
@@ -268,8 +269,8 @@ export function Tracks() {
         if (gap && (mode === '' || mode === 'scrub')) { cancel(); mode = 'pinch'; setAcross(true); studio().letGo(); spread = gap; zoom0 = now.v.zoom; return; }
         if (mode === 'pinch') { if (gap && Date.now() - zoomed > 28) { zoomed = Date.now(); studio().set({ zoom: Math.max(6, Math.min(400, (zoom0 * gap) / spread)) }); } return; }
         // A chosen clip goes with the finger at once, in every direction.
-        if (mode === '' && ready && region && Math.hypot(g.dx, g.dy) > 6) { cancel(); mode = 'drag'; engine.feel('lift'); setHeld({ id: region.id, start: region.start, end: region.end, row }); }
-        if (mode === '' && Math.abs(g.dx) > 5 && Math.abs(g.dx) > Math.abs(g.dy)) {
+        if (mode === '' && ready && region && Math.hypot(g.dx, g.dy) > 5) { cancel(); mode = 'drag'; engine.feel('lift'); setHeld({ id: region.id, start: region.start, end: region.end, row }); }
+        if (mode === '' && !ready && Math.abs(g.dx) > 5 && Math.abs(g.dx) > Math.abs(g.dy)) {
           cancel();
           // To the right from the left side, or at the very start of the song where there is nothing to go back to, brings in the mixer.
           mode = g.dx > 0 && now.v.mode !== 'recording' && !now.v.tool && !now.v.regionId && (x0 < 28 || from <= 0) ? 'mixer' : 'scrub';
