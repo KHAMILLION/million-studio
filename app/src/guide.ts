@@ -24,6 +24,19 @@ export const PROMPTS = [
 ];
 export const SONG_SHAPES = ['Intro, Verse, Chorus, Verse, Chorus, Bridge, Chorus', 'Hook, Verse, Hook, Verse, Hook', 'Verse, Pre-chorus, Chorus, Verse, Pre-chorus, Chorus, Outro'];
 
+/**
+ * For how many beats a line is sung. A singer fits a line into half a bar, a
+ * bar or more, so it gets the shortest of these in which its syllables can be
+ * said without rushing.
+ */
+export function beatsOf(count: number, bpm: number, perBar = 4): number {
+  if (!count) return 0;
+  for (const beats of [perBar / 2, perBar, perBar * 2, perBar * 4]) if (count / ((beats * 60) / bpm) <= 4.4) return beats;
+  return perBar * 4;
+}
+/** How long each line takes, in seconds. An empty one is a short breath. */
+export const secondsOf = (line: string, bpm: number, perBar = 4): number => ((beatsOf(syllables(line), bpm, perBar) || 1) * 60) / bpm;
+
 /** Counts syllables well enough to compare two lines. English is guessed from
  * its spelling; other words are counted by their vowels. */
 export function syllables(line: string): number {

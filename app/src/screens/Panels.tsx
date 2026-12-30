@@ -2,16 +2,19 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { deleteTake, keepChosen, pickTake, regions, setTrack, takeAt } from '../edit';
 import { engine, type Input, type InputKind } from '../engine';
+import { beatsPerBar, type LyricSection } from '../format';
+import { secondsOf } from '../guide';
 import { studio, useStudio } from '../studio';
 import { Icon, type IconName } from '../ui/icons';
 import { TrackIcon } from '../ui/TrackIcon';
 import { Bare, Button, Dots, Menu, Tap, Txt, u } from '../ui/parts';
+import { useKept } from '../ui/keep';
 import { useClosePanel } from '../ui/slide';
 import { C, shade } from '../ui/theme';
 import { RATE } from '../ui/time';
@@ -83,17 +86,52 @@ function MicChoice() {
   const mic = useMicMenu(), short = { [INPUT_NAMES.auto]: 'Auto', [INPUT_NAMES.phone]: 'Phone', [INPUT_NAMES.earphones]: 'Earphones', [INPUT_NAMES.usb]: 'USB' }[mic.name];
   return <><Tap label={`Microphone: ${mic.name}`} onPress={mic.show} style={s.mic}><Icon name={mic.name === INPUT_NAMES.earphones ? 'phones' : 'mic'} size={16} /><Txt style={{ fontSize: 14, fontWeight: '600', color: mic.missing ? '#FFC24A' : C.white }}>{short}</Txt></Tap>{mic.menu}</>;
 }
+/**
+ * The words beside the microphone. With `auto` they flow by themselves, each
+ * line for as long as its syllables need at the tempo of the song. A finger on
+ * them holds them, and moves them where it likes; from there they go on.
+ */
+function Words({ list, auto, bpm, perBar, waiting, singing }: { list: LyricSection[]; auto: boolean; bpm: number; perBar: number; waiting: boolean; singing: boolean }) {
+  const box = useRef<ScrollViewInstance>(null), [high, setHigh] = useState(200), y = useRef(0), held = useRef(false), end = useRef(0), blocks = useRef(new Map<string, number>()), lines = useRef(new Map<string, { y: number; h: number }>()), act = useRef({ list, bpm, perBar, waiting, high }); act.current = { list, bpm, perBar, waiting, high };
+  // The line that is sung stands a little above the middle.
+  const lead = Math.round(high * 0.34);
+  useEffect(() => { if (singing && auto && y.current >= end.current - 4) { y.current = 0; box.current?.scrollTo({ y: 0, animated: false }); } }, [singing]);
+  useEffect(() => {
+    if (!auto) return;
+    let last = Date.now();
+    const timer = setInterval(() => {
+      const now = Date.now(), dt = Math.min(200, now - last) / 1000, a = act.current; last = now;
+      if (held.current || a.waiting) return;
+      // How fast the line goes by that stands at the reading place.
+      let speed = 0;
+      for (const l of a.list) l.text.trim().split('\n').forEach((text, i) => { const at = lines.current.get(`${l.id}/${i}`), top = (blocks.current.get(l.id) ?? 0) + (at?.y ?? 0); if (at && y.current >= top - 1 - (i ? 0 : 60) && y.current < top + at.h) speed = at.h / secondsOf(text, a.bpm, a.perBar); });
+      const next = Math.min(end.current, y.current + (speed || 40) * dt);
+      if (next > y.current) { y.current = next; box.current?.scrollTo({ y: next, animated: false }); }
+    }, 33);
+    return () => clearInterval(timer);
+  }, [auto]);
+  return (
+    <ScrollView ref={box} showsVerticalScrollIndicator={false} nestedScrollEnabled scrollEventThrottle={16} onLayout={(e) => setHigh(e.nativeEvent.layout.height)} onContentSizeChange={(_, h) => { end.current = Math.max(0, h - act.current.high); }}
+      onTouchStart={() => { held.current = true; }} onTouchEnd={() => { held.current = false; }} onTouchCancel={() => { held.current = false; }} onScrollBeginDrag={() => { held.current = true; }} onScrollEndDrag={() => { held.current = false; }} onMomentumScrollBegin={() => { held.current = true; }} onMomentumScrollEnd={() => { held.current = false; }}
+      onScroll={(e) => { if (held.current || !auto) y.current = e.nativeEvent.contentOffset.y; }}>
+      {auto && <View style={{ height: lead }} />}
+      {list.map((l) => <View key={l.id} onLayout={(e) => { blocks.current.set(l.id, e.nativeEvent.layout.y - (auto ? lead : 0)); }} style={{ marginBottom: 14 }}>{l.name ? <View style={[s.wordKind, { backgroundColor: shade(l.kind).bg }]}><Txt style={{ fontSize: 12, fontWeight: '700', color: shade(l.kind).ink }}>{l.name}</Txt></View> : null}{l.text.trim().split('\n').map((text, i) => <View key={i} onLayout={(e) => { lines.current.set(`${l.id}/${i}`, { y: e.nativeEvent.layout.y, h: e.nativeEvent.layout.height }); }}><Txt style={s.word}>{text || ' '}</Txt></View>)}</View>)}
+      {auto && <View style={{ height: Math.max(0, high - lead - 40) }} />}
+    </ScrollView>
+  );
+}
 export function VoicePanel() {
   const lane = useLane();
   const v = useStudio(), track = v.project.tracks.find((t) => t.id === v.trackId), recording = v.mode === 'recording';
   const last = track && v.lastTake ? regions(v.project, track).find((r) => r.id === v.lastTake) : undefined;
-  const words = v.project.lyrics.filter((l) => l.text.trim());
+  const words = v.project.lyrics.filter((l) => l.text.trim()), [auto, setAuto] = useKept('studio/voice/auto', false);
+  const flow = words.length > 0 && <Tap label="Auto scroll" on={auto} onPress={() => { engine.feel(); setAuto(!auto); }} style={s.flow}><Icon name="flow" size={18} color={auto ? C.brand : C.white} /><Txt lines={1} style={{ fontSize: 9, fontWeight: '700', color: auto ? C.brand : C.soft }}>Auto scroll</Txt></Tap>;
   return (
     <View style={u.grow}>
-      <PanelTop title={track?.name ?? 'Voice'} right={recording ? null : <><Bare icon="fork" label="Tuner" onPress={() => studio().set({ panel: 'tuner' })} /><MicChoice /></>} />
+      <PanelTop title={track?.name ?? 'Voice'} right={recording ? flow : <><Bare icon="fork" label="Tuner" onPress={() => studio().set({ panel: 'tuner' })} />{flow}<MicChoice /></>} />
       <View style={s.words}>
         {last && !recording ? <Txt style={s.saved}>{last.takes > 1 ? `Take ${last.takes} saved` : 'Take saved'}</Txt>
-          : words.length ? <ScrollView showsVerticalScrollIndicator={false} nestedScrollEnabled>{words.map((l) => <View key={l.id} style={{ marginBottom: 14 }}>{l.name ? <View style={[s.wordKind, { backgroundColor: shade(l.kind).bg }]}><Txt style={{ fontSize: 12, fontWeight: '700', color: shade(l.kind).ink }}>{l.name}</Txt></View> : null}<Txt style={s.word}>{l.text.trim()}</Txt></View>)}</ScrollView>
+          : words.length ? <Words list={words} auto={auto} bpm={v.project.tempoMap[0].bpm} perBar={beatsPerBar(v.project)} waiting={v.counting > 0} singing={recording} />
           : <Txt style={s.saved}>{recording ? 'Recording' : 'Ready to record'}</Txt>}
         {v.round > 0 && <View style={s.round}><Icon name="loop" size={15} color={C.ink} /><Txt style={{ fontWeight: '700', color: C.ink }}>{`Take ${v.round}`}</Txt></View>}
       </View>
@@ -144,9 +182,9 @@ export function TakesPanel() {
 }
 
 const s = StyleSheet.create({
-  grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: 6, backgroundColor: 'rgba(255,255,255,0.3)' }, top: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 6, height: 48 }, pad: { paddingHorizontal: 20 }, between: { flexDirection: 'row', justifyContent: 'space-between' },
+  grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: 6, backgroundColor: 'rgba(255,255,255,0.3)' }, top: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 14, paddingRight: 6, height: 48 }, pad: { paddingHorizontal: 20 }, between: { flexDirection: 'row', justifyContent: 'space-between' },
   words: { flex: 1, overflow: 'hidden', paddingHorizontal: 20, paddingTop: 6 }, saved: { fontSize: 22, fontWeight: '700' }, savedNote: { color: C.soft, marginTop: 6, lineHeight: 21 }, wordKind: { alignSelf: 'flex-start', borderRadius: 10, paddingHorizontal: 9, paddingVertical: 2, marginBottom: 6 }, word: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
-  mic: { height: 38, borderRadius: 19, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: C.glass },
+  flow: { width: 52, height: 44, alignItems: 'center', justifyContent: 'center', gap: 2 }, mic: { height: 36, borderRadius: 18, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: C.glass },
   round: { position: 'absolute', right: 20, top: 8, height: 32, borderRadius: 16, paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.brand },
   live: { position: 'absolute', right: 0, top: 0, bottom: 0, backgroundColor: C.brand, borderTopRightRadius: 14, borderBottomRightRadius: 14 }, under: { minHeight: 74, justifyContent: 'center' }, level: { flexDirection: 'row', gap: 3, marginTop: 9 }, levelBit: { flex: 1, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.18)' },
   count: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' }, countText: { fontSize: 84, fontWeight: '800', color: C.brand }, none: { color: C.soft, padding: 20, lineHeight: 22 },

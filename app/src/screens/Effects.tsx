@@ -40,7 +40,7 @@ const Blend = memo(function Blend({ track }: { track: Track }) {
 });
 
 /** What can be done with a preset, from its dots and by holding it. */
-function usePresetMenu() {
+function usePresetMenu(saved?: () => void) {
   const st = studio(), v = useStudio(), [open, setOpen] = useState<Preset | 'chain' | null>(null), [name, setName] = useState<{ text: string; id: string } | null>(null), track = st.track();
   const items = (): MenuItem[] | null => {
     if (!open) return null;
@@ -57,7 +57,7 @@ function usePresetMenu() {
   };
   return {
     show: (x: Preset | 'chain') => setOpen(x), save: () => setName({ text: st.presetById(track?.preset?.id)?.name ?? 'My chain', id: '' }),
-    menu: <><Menu pop title={open && open !== 'chain' ? open.name : undefined} onClose={() => setOpen(null)} items={items()} /><AskName title={name?.id ? 'Rename preset' : 'Name your preset'} action="Save" value={name?.text ?? null} onClose={() => setName(null)} onDone={(x) => { if (name?.id) st.changeChain(name.id, { name: x }); else void st.saveChain(x); }} /></>,
+    menu: <><Menu pop title={open && open !== 'chain' ? open.name : undefined} onClose={() => setOpen(null)} items={items()} /><AskName title={name?.id ? 'Rename preset' : 'Name your preset'} action="Save" value={name?.text ?? null} onClose={() => setName(null)} onDone={(x) => { if (name?.id) st.changeChain(name.id, { name: x }); else void st.saveChain(x).then(saved); }} /></>,
   };
 }
 
@@ -94,7 +94,7 @@ export function EffectsPanel() {
       <View style={s.now}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           {has && <PresetCover name={chosen?.cover ?? 'lead'} size={48} radius={12} />}
-          <View style={u.grow}><Txt lines={1} style={{ fontWeight: '700', fontSize: 16 }}>{name}</Txt><Txt lines={1} style={u.note}>{!has ? 'As it was recorded' : !on ? 'Off' : track.preset?.edited || !chosen ? 'Your own settings' : chosen.about}</Txt></View>
+          <View style={u.grow}><View style={{ flexDirection: 'row', alignItems: 'center', height: 24 }}><Txt lines={1} style={{ fontWeight: '700', fontSize: 16, flexShrink: 1 }}>{name}</Txt>{has && chosen && !track.preset?.edited && <Tap label={st.loves(chosen.id) ? `${chosen.name} is a favourite` : `Make ${chosen.name} a favourite`} on={st.loves(chosen.id)} onPress={() => st.love(chosen.id)} style={s.starred}><Icon name={st.loves(chosen.id) ? 'starred' : 'star'} size={19} color={st.loves(chosen.id) ? C.brand : C.white} /></Tap>}</View><Txt lines={1} style={u.note}>{!has ? 'As it was recorded' : !on ? 'Off' : track.preset?.edited || !chosen ? 'Your own settings' : chosen.about}</Txt></View>
           {has && <Tap label="Edit effects" onPress={() => st.set({ rack: 'chain', unit: track.effects[0].id })} style={s.edit}><Icon name="tune" size={19} /></Tap>}
           {has && <View style={{ marginHorizontal: -8 }}><Dots label="Options for these effects" onPress={() => menu.show('chain')} /></View>}
         </View>
@@ -161,13 +161,15 @@ function Value({ knob, value, text, onTurn, onDone, small, track, effect }: { tr
 }
 
 export function Rack() {
-  const v = useStudio(), st = studio(), track = st.track(), { width, height } = useWindowDimensions(), menu = usePresetMenu(), [help, setHelp] = useState(false), [more, setMore] = useState(false);
+  const v = useStudio(), st = studio(), track = st.track(), { width, height } = useWindowDimensions(), after = useRef(false), menu = usePresetMenu(() => { if (after.current) { after.current = false; st.back(); } }), [help, setHelp] = useState(false), [more, setMore] = useState(false);
   // While a finger turns something, the picture and the sliders below follow each other. Twenty times a second is enough for the eye; the engine hears every step.
   const [live, setLive] = useState<Effect['params'] | null>(null), drawn = useRef(0);
   const at = track?.effects.findIndex((e) => e.id === v.unit) ?? -1, e = track?.effects[at], unit = e && unitOf(e.type), lined = useLinedParams(track, e);
   useEffect(() => { st.watchUnit(); }, [v.unit, v.project.tracks, v.mode]);
   useEffect(() => () => engine.watchEffect(-2, -1), []);
   useEffect(() => { setMore(false); setLive(null); }, [v.unit]);
+  const out = async () => { const way = await st.leavingRack(); after.current = way === 'name'; if (way === 'name') menu.save(); else if (way === 'go') st.back(); }, leave = useRef(out); leave.current = out;
+  useEffect(() => { st.rackOut = () => void leave.current(); return () => { st.rackOut = null; }; }, [st]);
   if (v.rack === 'add') return <AddEffect />;
   if (!track || !e || !unit) return <View style={u.grow}><Top title="Effects" onBack={st.back} /><Txt style={s.none}>{e ? 'This effect was made by a newer version.' : 'No effects yet.'}</Txt></View>;
   const bpm = v.project.tempoMap[0].bpm, chosen = st.presetById(track.preset?.id), W = Math.min(width - 12, Math.round((height * 0.375) / TALL)), knobs = unit.knobs.filter((n) => more || !n.more), small = knobs.length > 4;
@@ -182,7 +184,7 @@ export function Rack() {
   const text = (n: Knob) => (x: number) => { const beat = n.key === 'timeMs' ? noteName(bpm, x) : ''; return beat || n.show(x); };
   return (
     <View style={u.grow}>
-      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><PresetCover name={chosen?.cover ?? 'lead'} size={30} radius={9} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 16, fontWeight: '700' }}>{`${chosen?.name ?? 'My chain'}${track.preset?.edited ? ', edited' : ''}`}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{track.name}</Txt></View><Tap label="Save as my preset" onPress={menu.save} style={s.chip}><Txt style={s.chipText}>Save</Txt></Tap><View style={{ marginRight: -8 }}><Dots label="Options for these effects" onPress={() => menu.show('chain')} /></View></View>
+      <View style={s.top}><Bare icon="back" label="Back" onPress={out} /><PresetCover name={chosen?.cover ?? 'lead'} size={30} radius={9} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 16, fontWeight: '700' }}>{`${chosen?.name ?? 'My chain'}${track.preset?.edited ? ', edited' : ''}`}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{track.name}</Txt></View><Tap label="Save as my preset" onPress={() => { after.current = false; menu.save(); }} style={s.chip}><Txt style={s.chipText}>Save</Txt></Tap><View style={{ marginRight: -8 }}><Dots label="Options for these effects" onPress={() => menu.show('chain')} /></View></View>
       <View style={{ paddingHorizontal: 16 }}><Blend track={track} /></View>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 12, gap: 8 }}><Strip track={track} unit={v.unit} /><Tap label="Add effect" disabled={track.effects.length >= MOST_UNITS} onPress={() => st.set({ rack: 'add' })} style={s.add}><Icon name="plus" size={21} /></Tap></View>
       <Pages at={at} count={track.effects.length} onGo={(i) => st.set({ unit: track.effects[i]?.id ?? v.unit })}>
@@ -253,7 +255,7 @@ function AddEffect() {
 }
 
 const s = StyleSheet.create({
-  listens: { height: 34, borderRadius: 17, paddingHorizontal: 14, maxWidth: 300, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.chip },
+  starred: { width: 36, height: 34, alignItems: 'center', justifyContent: 'center' }, listens: { height: 34, borderRadius: 17, paddingHorizontal: 14, maxWidth: 300, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.chip },
   none: { color: C.soft, padding: 20, lineHeight: 22 }, empty: { color: C.soft, paddingVertical: 28, textAlign: 'center', width: '100%' },
   tabs: { paddingHorizontal: 14, gap: 20, paddingBottom: 10 }, tab: { height: 38, justifyContent: 'center', borderBottomWidth: 2, borderColor: 'transparent' }, tabText: { fontSize: 15, fontWeight: '600', color: C.soft },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 11, rowGap: 13, paddingHorizontal: 14, paddingBottom: 12 }, ring: { position: 'absolute', left: 0, top: 0, borderRadius: 16, borderWidth: 3, borderColor: C.white }, loved: { position: 'absolute', right: 7, top: 7, width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.6)' }, own: { borderRadius: 16, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' }, tileName: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.86)', marginTop: 7 },

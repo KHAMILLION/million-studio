@@ -41,8 +41,8 @@ test('who changed decides which way a song goes', () => {
   assert.deepEqual([verdict('a', 'a', undefined), verdict('a', undefined, undefined), verdict('a', undefined, 'a'), verdict(undefined, 'b', undefined), verdict('b', 'a', 'a'), verdict('a', 'b', 'a'), verdict('b', 'c', 'a'), verdict('b', 'c', undefined)], ['same', 'send', 'send', 'fetch', 'send', 'fetch', 'both', 'both']); assert.notEqual(signOf('ab'), signOf('ba'));
 });
 test('songs go up once, the project file last, and only what is new after that', async () => {
-  const { d, a } = await start(); assert.deepEqual(d.sends, ['beat.wav', 'voice.wav', 'project.json', 'project.json']); assert.deepEqual(d.names(), ['One', 'Two']); assert.equal([...d.files.values()].filter((f) => f.mark.kind === 'root').length, 1);
-  d.sends = []; await a.run(d); assert.deepEqual(d.sends, []); a.write('s1', { title: 'One more', words: 'la la', sounds: ['audio/beat.wav', 'audio/voice.wav', 'audio/new.wav'] }); const r = await a.run(d); assert.deepEqual(d.sends, ['new.wav', 'project.json']); assert.equal(r.sent, 1); assert.deepEqual(d.names(), ['One more', 'Two']);
+  const { d, a } = await start(); assert.deepEqual(d.sends, ['beat.wav', 'voice.wav', 'One.million', 'Two.million']); assert.deepEqual(d.names(), ['One', 'Two']); assert.equal([...d.files.values()].filter((f) => f.mark.kind === 'root').length, 1);
+  d.sends = []; await a.run(d); assert.deepEqual(d.sends, []); a.write('s1', { title: 'One more', words: 'la la', sounds: ['audio/beat.wav', 'audio/voice.wav', 'audio/new.wav'] }); const r = await a.run(d); assert.deepEqual(d.sends, ['new.wav', 'One more.million']); assert.equal(r.sent, 1); assert.deepEqual(d.names(), ['One more', 'Two']);
 });
 test('after installing again every song comes back whole, also when the phone remembers nothing or only its notes', async () => {
   const { d, a } = await start(); for (const memory of [{ base: {}, gone: [] }, a.memory]) { const b = new FakePhone(); b.memory = structuredClone(memory); const r = await b.run(d); assert.equal(r.fetched, 2); assert.deepEqual(b.titles(), ['One', 'Two']); assert.equal(b.read('s1/audio/voice.wav'), a.read('s1/audio/voice.wav')); d.sends = []; await b.run(d); assert.deepEqual(d.sends, []); }
@@ -53,7 +53,7 @@ test('a change on one phone reaches the other, and a change on both keeps both',
   await b.run(d); await a.run(d); assert.deepEqual(a.titles(), ['One', 'One (other phone)', 'Two']); assert.equal(a.song('s1').words, 'b again'); d.sends = []; await a.run(d); await b.run(d); assert.deepEqual(d.sends, []);
 });
 test('a lost connection leaves Drive whole, and the next round goes on', async () => {
-  const d = new FakeDrive(), a = new FakePhone(); a.write('s1', { title: 'One', words: 'la', sounds: ['audio/1.wav', 'audio/2.wav', 'audio/3.wav'] }); d.failAt = 2; await assert.rejects(a.run(d), /reset/); const b = new FakePhone(); await b.run(d); assert.deepEqual(b.titles(), [], 'half a song never comes'); await a.run(d); assert.deepEqual(d.sends, ['1.wav', '2.wav', '3.wav', 'project.json']); await b.run(d); assert.deepEqual(b.titles(), ['One']);
+  const d = new FakeDrive(), a = new FakePhone(); a.write('s1', { title: 'One', words: 'la', sounds: ['audio/1.wav', 'audio/2.wav', 'audio/3.wav'] }); d.failAt = 2; await assert.rejects(a.run(d), /reset/); const b = new FakePhone(); await b.run(d); assert.deepEqual(b.titles(), [], 'half a song never comes'); await a.run(d); assert.deepEqual(d.sends, ['1.wav', '2.wav', '3.wav', 'One.million']); await b.run(d); assert.deepEqual(b.titles(), ['One']);
 });
 test('mobile data and flight mode are respected', async () => {
   const { d, a } = await start(); for (const net of ['wifi', 'offline'] as const) { a.net = net; a.write('s3', { title: 'Three', words: '', sounds: [] }); await assert.rejects(a.run(d), (e) => e instanceof Wait && e.why === net); } assert.deepEqual(d.names(), ['One', 'Two']);

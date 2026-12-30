@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Animated, Easing, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { studio } from '../studio';
+import { useComing } from './come';
 import { C } from './theme';
 
 // Things that follow the finger: panels slide down and away, the mixer slides
@@ -19,8 +20,9 @@ export const useClosePanel = () => useContext(PanelContext);
 
 /** A panel over the tracks. Pull it down from any place that does not scroll. */
 export function SlidePanel({ children, under }: { children: ReactNode; under: ReactNode }) {
-  const { height } = useWindowDimensions(), y = useRef(new Animated.Value(height * 0.4)).current, [behind, setBehind] = useState(false);
-  useEffect(() => { go(y, 0); }, [y]);
+  const { height } = useWindowDimensions(), y = useRef(new Animated.Value(0)).current, come = useComing(320), [behind, setBehind] = useState(true);
+  // The tracks stay visible under it until it has arrived.
+  useEffect(() => { const t = setTimeout(() => setBehind(false), 340); return () => clearTimeout(t); }, []);
   const close = useCallback(() => { setBehind(true); go(y, height, () => studio().set({ panel: '' })); }, [y, height]);
   const hands = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) => g.dy > 10 && g.dy > Math.abs(g.dx) * 1.5,
@@ -34,7 +36,7 @@ export function SlidePanel({ children, under }: { children: ReactNode; under: Re
   return (
     <PanelContext.Provider value={close}>
       {behind && <View style={StyleSheet.absoluteFill} pointerEvents="none">{under}</View>}
-      <Animated.View {...hands} style={[s.panel, { transform: [{ translateY: y }] }]}>{children}</Animated.View>
+      <Animated.View {...hands} style={[s.panel, { opacity: come, transform: [{ translateY: Animated.add(y, come.interpolate({ inputRange: [0, 1], outputRange: [-70, 0] })) }] }]}>{children}</Animated.View>
     </PanelContext.Provider>
   );
 }

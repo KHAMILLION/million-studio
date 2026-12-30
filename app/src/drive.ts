@@ -28,7 +28,7 @@ const drive = (account: string): Drive => ({
   },
   folder: async (name, parent, mark) => (JSON.parse(await engine.cloudCall(account, 'POST', '/drive/v3/files?fields=id', JSON.stringify({ name, mimeType: FOLDER, ...(parent ? { parents: [parent] } : {}), appProperties: { app: 'million-studio', ...mark } }))) as { id: string }).id,
   rename: async (id, name) => { await engine.cloudCall(account, 'PATCH', `/drive/v3/files/${id}?fields=id`, JSON.stringify({ name })); },
-  send: async (uri, id, name, parent, mark) => { await engine.cloudSend(account, uri, name.endsWith('.json') ? 'application/json' : name.endsWith('.jpg') ? 'image/jpeg' : 'audio/wav', id, JSON.stringify({ name, ...(id ? {} : { parents: [parent] }), appProperties: { app: 'million-studio', ...mark } })); },
+  send: async (uri, id, name, parent, mark) => { await engine.cloudSend(account, uri, name.endsWith('.million') ? 'application/octet-stream' : name.endsWith('.json') ? 'application/json' : name.endsWith('.jpg') ? 'image/jpeg' : 'audio/wav', id, JSON.stringify({ name, ...(id ? {} : { parents: [parent] }), appProperties: { app: 'million-studio', ...mark } })); },
   get: (id, uri, md5) => engine.cloudGet(account, id, uri, md5),
   trash: async (id) => { await engine.cloudCall(account, 'PATCH', `/drive/v3/files/${id}?fields=id`, JSON.stringify({ trashed: true })); },
 });

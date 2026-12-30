@@ -34,11 +34,20 @@ class MillionEngineModule : Module() {
   private val audio: AudioManager
     get() = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
-  @Volatile private var interrupted = false
+  private var interrupted: Boolean
+    get() = Playback.interrupted
+    set(on) { Playback.interrupted = on }
   private var focus: AudioFocusRequest? = null
 
   override fun definition() = ModuleDefinition {
     Name("MillionEngine")
+    Events("onPlayer")
+
+    // The card of the player, outside the app and on the lock screen.
+    OnCreate { PlayerService.pressed = { what, at -> sendEvent("onPlayer", mapOf("what" to what, "at" to at.toDouble())) } }
+    Function("showPlayer") { words: String -> PlayerService.show(context, words) }
+    Function("hidePlayer") { PlayerService.hide(context) }
+    Function("keepScreenOn") { on: Boolean -> keepScreenOn(on) }
 
     Function("deviceInfo") { deviceInfo() }
     Function("status") { JSONObject(Native.status()).put("interrupted", interrupted).toString() }
@@ -201,7 +210,7 @@ class MillionEngineModule : Module() {
 
     // Coming back from another app, Android may show its bars again.
     OnActivityEntersForeground { blackWindow(); if (fullScreen) setFullScreen(true) }
-    OnDestroy { Native.stop(); end() }
+    OnDestroy { PlayerService.pressed = null; runCatching { PlayerService.hide(context) }; Native.stop(); end() }
   }
 
   /** Asks other apps to be quiet, and notices when a call takes over. */

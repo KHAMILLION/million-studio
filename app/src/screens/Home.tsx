@@ -17,7 +17,7 @@ import * as S from '../storage';
 import { studio } from '../studio';
 import { Cover } from '../ui/Cover';
 import { Icon, type IconName } from '../ui/icons';
-import { anchorAt, AskName, Button, Dots, Heading, Later, Menu, Round, Tap, Txt, u } from '../ui/parts';
+import { anchorAt, AskName, Button, Dots, Heading, Later, Menu, Round, Sheet, Tap, Txt, u } from '../ui/parts';
 import { KeptScroll, useKept } from '../ui/keep';
 import { Sideways } from '../ui/swipe';
 import { C } from '../ui/theme';
@@ -196,7 +196,7 @@ export function SongPage({ id }: { id: string }) {
           <VersionRow songId={id} seed={p.id} cover={cover} version="" title={dayText(p.modifiedAt)} note="Saved on this phone" frames={frames} onOpen={() => open.studio(id)} onMenu={() => setMenu('now')} />
         </View>
         <View style={[s.pad, { marginTop: 24 }]}><View style={{ flexDirection: 'row' }}><View style={u.grow}><Heading>Version history</Heading></View><Tap label="Save version" onPress={() => setRename('now')}><Txt style={{ fontWeight: '600', color: C.brand, marginTop: 3 }}>Save version</Txt></Tap></View>
-          {!versions.length && <Txt style={{ color: C.soft, lineHeight: 21 }}>A version is kept each time you leave the studio after a change, so you can always go back.</Txt>}
+          {!versions.length && <Txt style={{ color: C.soft, lineHeight: 21 }}>A version is kept each time you save, so you can always go back.</Txt>}
           {versions.map((x) => <VersionRow key={x.name} songId={id} seed={p.id} cover={cover} version={x.name} title={nameOf(x)} note={[x.title ? momentText(x.at) : '', x.note].filter(Boolean).join('. ')} frames={x.frames} onOpen={() => open.studio(id, x.name)} onMenu={() => { setOld(x); setMenu('old'); }} />)}
         </View>
       </KeptScroll>
@@ -206,7 +206,7 @@ export function SongPage({ id }: { id: string }) {
         ...(cover ? [{ label: 'Remove cover', icon: 'x' as const, onPress: later(async () => { await S.changeCover((await S.openProject(id)).project); player().refresh(id, { cover: '' }); }) }] : []),
         { label: 'Export', icon: 'down', disabled: !frames, onPress: () => open.export(id) },
         { label: 'Make a copy', icon: 'dup', onPress: () => studio().run('Copying', async () => { const copy = await S.copyProject(id); nav.go({ name: 'song', id: copy }); }) },
-        { label: 'Back up to a file', icon: 'folder', onPress: () => backup.make([id], p.title) },
+        { label: 'Save as a .million file', icon: 'folder', onPress: () => backup.make([id], p.title) },
         { label: 'Delete song', icon: 'trash', danger: true, line: true, onPress: erase },
       ] : null} />
       <Menu pop title="Current version" onClose={() => setMenu('')} items={menu === 'now' ? [
@@ -236,25 +236,22 @@ function PlayButton({ id, disabled }: { id: string; disabled: boolean }) {
 
 /** A new track. It joins the song, and whoever tapped + is back where they were. */
 export function NewTrack() {
-  const nav = useNav();
+  const nav = useNav(), shut = () => nav.close('newTrack');
   const item = (icon: IconName, title: string, go: () => void, look: 'main' | 'later' | '' = '') => (
     <Pressable key={title} accessibilityRole="button" accessibilityLabel={title} onPress={go} style={({ pressed }) => [s.kind, pressed && u.pressed]}>
       <View style={[s.kindIcon, look === 'main' && { backgroundColor: C.brand }]}><Icon name={icon} size={23} color={look === 'main' ? C.ink : look ? C.soft : C.white} /></View><Txt style={[u.grow, { fontSize: 16, fontWeight: '600', color: look === 'later' ? C.soft : C.white }]}>{title}</Txt>{look === 'later' && <Later />}
     </Pressable>
   );
-  const bring = (role: 'beat' | 'other') => () => { nav.back(); void studio().importFile(role); }, soon = (id: LaterId) => () => nav.go({ name: 'later', id });
-  const voice = () => { studio().addVoice(); nav.back(); };
-  const effect = () => { const st = studio(); if (!st.track()) { st.addVoice(); } nav.back(); st.set({ tab: 'tracks', panel: 'effects', rack: 'add', mixer: false }); };
+  const bring = (role: 'beat' | 'other') => () => { shut(); void studio().importFile(role); }, soon = (id: LaterId) => () => nav.go({ name: 'later', id });
+  const voice = () => { studio().addVoice(); shut(); };
+  const effect = () => { const st = studio(); if (!st.track()) { st.addVoice(); } shut(); st.set({ tab: 'tracks', panel: 'effects', rack: 'add', mixer: false }); };
   return (
-    <View style={[u.grow, { paddingTop: 14 }]}>
-      <View style={s.newSheet}><View style={s.grab} />
-        <View style={s.newHead}><Txt style={[u.grow, { fontSize: 24, fontWeight: '800' }]}>New track</Txt><Tap label="Close" onPress={nav.back} style={u.bare}><Icon name="x" size={21} /></Tap></View>
-        <ScrollView showsVerticalScrollIndicator={false}>
+    <Sheet title="New track" close onClose={shut}>
+      <View style={{ paddingHorizontal: 22 }}>
           {item('mic', 'Record vocals', voice, 'main')}{item('note', 'Import audio', bring('beat'))}{item('image', 'Sound from a video', bring('beat'))}{item('tune', 'Effect for this track', effect)}
           {item('pads', 'Drum machine', soon('drums'), 'later')}{item('keys', 'Instrument', soon('instrument'), 'later')}{item('folder', 'Sound library', soon('library'), 'later')}
-        </ScrollView>
       </View>
-    </View>
+    </Sheet>
   );
 }
 
@@ -268,6 +265,5 @@ const s = StyleSheet.create({
   sort: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 20, marginTop: 14, marginBottom: 6 }, empty: { color: C.soft, paddingHorizontal: 20, paddingVertical: 24, lineHeight: 21 }, song: { flexDirection: 'row', alignItems: 'center', minHeight: 76, paddingLeft: 20, paddingRight: 12 }, songMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14 }, barTitle: { fontSize: 19, fontWeight: '700' }, top: { flexDirection: 'row', alignItems: 'center', gap: 18, paddingHorizontal: 20, marginTop: 18 }, songTitle: { fontSize: 24, fontWeight: '800' }, fact: { color: C.soft, marginTop: 4 },
   version: { flexDirection: 'row', alignItems: 'center', minHeight: 70, marginRight: -10 }, versionText: { flex: 1, minHeight: 60, justifyContent: 'center', paddingLeft: 14 }, playOn: { ...StyleSheet.absoluteFill, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.5)' }, badge: { position: 'absolute', right: 6, bottom: 6, width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.65)' },
-  newSheet: { flex: 1, backgroundColor: C.card, borderTopLeftRadius: 30, borderTopRightRadius: 30, paddingHorizontal: 22 }, grab: { alignSelf: 'center', width: 52, height: 5, borderRadius: 3, marginTop: 10, backgroundColor: 'rgba(255,255,255,0.28)' }, newHead: { flexDirection: 'row', alignItems: 'center', marginTop: 18, marginBottom: 6 },
   kind: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 68 }, kindIcon: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#222522', alignItems: 'center', justifyContent: 'center' },
 });

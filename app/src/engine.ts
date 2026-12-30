@@ -178,6 +178,12 @@ export const engine = {
   cloudGet: (account: string, id: string, uri: string, md5: string): Promise<void> => native.cloudGet(account, id, uri, md5),
   cloudShare: (): number => native.cloudShare(),
   cloudStop: (): void => native.cloudStop(),
+  /** The card outside the app while a finished song plays. Times in milliseconds. */
+  showPlayer: (card: { title: string; artist: string; cover: string; length: number; position: number; playing: boolean; before: boolean; after: boolean }): void => native.showPlayer(JSON.stringify(card)),
+  hidePlayer: (): void => native.hidePlayer(),
+  /** What was pressed on that card, or what happened while the app was away. */
+  onPlayer: (f: (what: string, at: number) => void): void => { native.addListener('onPlayer', (e: { what: string; at: number }) => f(e.what, e.at)); },
+  keepScreenOn: (on: boolean): void => native.keepScreenOn(on),
   network: (): 'none' | 'wifi' | 'mobile' => native.network(),
   /** Every file in a folder with its size, without what the app can work out again. */
   filesIn: async (uri: string): Promise<Record<string, number>> => JSON.parse(await native.filesIn(uri)),

@@ -133,6 +133,7 @@ export class Studio {
     if ('tab' in change && !('page' in change)) change = { ...change, page: '' };
     if (('tab' in change || 'panel' in change || ('trackId' in change && change.trackId !== this.view.trackId)) && !('rack' in change)) change = { ...change, rack: '', unit: '' };
     if (('tab' in change || 'panel' in change || ('trackId' in change && change.trackId !== this.view.trackId)) && !('inner' in change)) change = { ...change, inner: '' };
+    if (change.rack && !this.view.rack) { const t = this.view.project.tracks.find((x) => x.id === (change.trackId ?? this.view.trackId)); this.entry = t ? { id: t.id, track: t } : null; }
     const from = placeOf(this.view);
     if (this.view.strip && !('strip' in change)) { const n = { ...this.view, ...change }; if (n.mixer || (n.tab === 'tracks' && !['voice', 'effects', 'pitch'].includes(n.panel))) change = { ...change, strip: false }; }
     // Several clips are chosen only for as long as nothing else is.
@@ -600,6 +601,22 @@ export class Studio {
     this.keepMine(t);
     this.fx(F.applyPreset(p, t.id, x), `Effect: ${x.name}`);
   };
+  private entry: { id: string; track: Track } | null = null; // the effects as they were when their page was opened
+  /** Set by the page of the effects, so the phone's Back asks the same as its arrow. */
+  rackOut: (() => void) | null = null;
+  /** On the way out of the effects. A preset that was changed asks what to do with that. 'name': it wants a name first. */
+  leavingRack = async (): Promise<'go' | 'stay' | 'name'> => {
+    const t = this.track(), e = this.entry, x = this.presetById(t?.preset?.id);
+    if (!t || !x || !t.preset?.edited || e?.id !== t.id || JSON.stringify(e.track.effects) === JSON.stringify(t.effects)) return 'go';
+    const ways = [...(x.own ? [{ label: `Save to ${x.name}` }] : []), { label: x.own ? 'Save as a new preset' : 'Save as my preset' }, { label: 'Keep it in this song only' }, { label: 'Discard changes', danger: true }];
+    const way = await choose('Save changes to the preset?', `You changed ${x.name}.`, ways), i = x.own ? way : way < 0 ? way : way + 1;
+    if (i < 0) return 'stay';
+    if (i === 0) { this.changeChain(x.id, { effects: F.keepChain(t, x.name, x.cover).effects }); this.edit(this.withTrack(t.id, { preset: { id: x.id } }), '', { sound: false, undo: false }); this.say(`${x.name} is updated`, null, true); }
+    if (i === 1) return 'name';
+    if (i === 3) { this.fx(this.withTrack(t.id, { effects: e.track.effects, preset: e.track.preset, effectsOff: e.track.effectsOff, automation: e.track.automation }), 'Discarded changes'); this.say('No changes saved'); }
+    return 'go';
+  };
+  private withTrack = (id: string, change: Partial<Track>): Project => ({ ...this.view.project, tracks: this.view.project.tracks.map((o) => (o.id === id ? { ...o, ...change } : o)) });
   private fresh = false; // the next effect that is added begins a new chain
   /** Starts a preset of one's own: the first effect is picked, and only then the old ones make room. */
   startOwn = (): void => { if (!this.track()) return; this.set({ rack: 'add', unit: '' }); this.fresh = true; };
@@ -1312,7 +1329,7 @@ export class Studio {
 }
 
 const VERBS: Record<string, string> = {
-  Added: 'add', Automated: 'automate', Cleared: 'clear', Deleted: 'delete', Duplicated: 'duplicate', Gave: 'give', Marked: 'mark', Mastered: 'master', Matched: 'match', Merged: 'merge', Moved: 'move', Normalized: 'normalize', Pasted: 'paste', Picked: 'pick', Removed: 'remove',
+  Added: 'add', Automated: 'automate', Cleared: 'clear', Deleted: 'delete', Duplicated: 'duplicate', Gave: 'give', Marked: 'mark', Mastered: 'master', Matched: 'match', Merged: 'merge', Moved: 'move', Normalized: 'normalize', Pasted: 'paste', Discarded: 'discard', Picked: 'pick', Removed: 'remove',
   Renamed: 'rename', Reset: 'reset', Reversed: 'reverse', Sang: 'sing', Shifted: 'shift', Tidied: 'tidy', Took: 'take', Transposed: 'transpose', Trimmed: 'trim', Tuned: 'tune', Wrote: 'write', Put: 'put', Turned: 'turn',
 };
 /** "Pasted a clip" becomes "paste clip", for "Undid paste clip". */
@@ -1325,7 +1342,7 @@ export function deed(what: string): string {
 }
 /** "Recorded a take, changed the mix": what a version is remembered by. */
 export function summary(changes: string[]): string {
-  const list = [...new Set(changes.filter(Boolean))].slice(-3).reverse();
+  const list = [...new Set(changes.filter((x) => x && x !== 'Discarded changes'))].slice(-3).reverse();
   return list.length ? list.map((x, i) => (i ? x[0].toLowerCase() + x.slice(1) : x)).join(', ') : 'Small changes';
 }
 

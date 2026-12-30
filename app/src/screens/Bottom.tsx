@@ -10,6 +10,7 @@ import { useNav, type Screen } from '../nav';
 import { player, usePlayer } from '../player';
 import { studio } from '../studio';
 import { engine } from '../engine';
+import { useComing } from '../ui/come';
 import { Cover } from '../ui/Cover';
 import { Icon } from '../ui/icons';
 import { Bare, Dots, Later, Menu, Slider, Tap, Txt, u } from '../ui/parts';
@@ -67,10 +68,10 @@ export function FullPlayer() {
   return now.full && now.id ? <Full /> : null;
 }
 function Full() {
-  const now = usePlayer(), nav = useNav(), edge = useSafeAreaInsets(), { width, height } = useWindowDimensions(), y = useRef(new Animated.Value(height)).current, [menu, setMenu] = useState(false), scrolled = useRef(0);
+  const now = usePlayer(), nav = useNav(), edge = useSafeAreaInsets(), { width, height } = useWindowDimensions(), y = useRef(new Animated.Value(0)).current, come = useComing(340), [menu, setMenu] = useState(false), scrolled = useRef(0);
   const go = (to: number, done?: () => void) => Animated.timing(y, { toValue: to, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(({ finished }) => { if (finished) done?.(); });
   const away = useRef(() => {}); away.current = () => go(height, () => player().setFull(false));
-  useEffect(() => { go(0); const sub = BackHandler.addEventListener('hardwareBackPress', () => { away.current(); return true; }); return () => sub.remove(); }, []);
+  useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', () => { away.current(); return true; }); return () => sub.remove(); }, []);
   // Only the top line and the cover pull the player down. Everywhere else a finger scrolls the page, wherever it lands.
   const hands = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) => g.dy > 10 && g.dy > Math.abs(g.dx) * 1.4 && scrolled.current <= 0, onPanResponderTerminationRequest: () => false,
@@ -80,7 +81,7 @@ function Full() {
   const playing = now.state !== 'paused', size = Math.min(width - 56, height * 0.42);
   const leave = (to: 'studio' | 'export') => async () => { const { id, version } = now; await player().close(); if (version ? await studio().openVersion(id, version) : await studio().openSong(id)) nav.go({ name: to }); };
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, { elevation: 20, backgroundColor: C.black, paddingTop: edge.top, paddingBottom: edge.bottom, transform: [{ translateY: y }] }]}>
+    <Animated.View style={[StyleSheet.absoluteFill, { elevation: 20, backgroundColor: C.black, paddingTop: edge.top, paddingBottom: edge.bottom, opacity: come, transform: [{ translateY: Animated.add(y, come.interpolate({ inputRange: [0, 1], outputRange: [-80, 0] })) }] }]}>
       <View {...hands} style={s.fullTop}><Bare icon="chev" size={24} label="Make the player small" onPress={() => away.current()} /><Txt style={s.from}>{now.version ? 'Earlier version' : 'Your songs'}</Txt><Dots label="Options for this song" onPress={() => setMenu(true)} /></View>
       <ScrollView showsVerticalScrollIndicator={false} scrollEventThrottle={32} onScroll={(e) => { scrolled.current = e.nativeEvent.contentOffset.y; }} contentContainerStyle={{ paddingHorizontal: 28, paddingBottom: 40 }}>
         <View {...hands} style={{ alignItems: 'center', marginTop: Math.max(8, height * 0.03) }}><Cover seed={now.seed} uri={now.cover} size={size} /></View>

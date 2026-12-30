@@ -20,6 +20,7 @@ import { Bare, Button, Dots, Menu, MenuButton, Round, Tap, Txt, u } from '../ui/
 import { Pills } from '../ui/swipe';
 import { C, shade } from '../ui/theme';
 import { useKeyboard } from '../ui/keyboard';
+import { Come } from '../ui/come';
 import { closeMixer, SlideMixer, SlidePanel } from '../ui/slide';
 import { Advanced } from './Advanced';
 import { MasteringPanel, TunerPanel } from './Master';
@@ -53,7 +54,7 @@ export function StudioScreen() {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       const now = st.view;
       const to = st.behind();
-      if (now.mode === 'recording') void st.stop(); else if (now.tool) st.closeTool(); else if (now.strip) st.set({ strip: false });
+      if (now.mode === 'recording') void st.stop(); else if (now.tool) st.closeTool(); else if (now.strip) st.set({ strip: false }); else if (now.rack === 'chain' && now.tab === 'tracks' && st.rackOut) st.rackOut();
       else if (to && now.mixer && !now.panel && placeName(to) === placeName(ROOT)) closeMixer(wide.current);
       else if (to) st.back(); else if (now.regionId || now.many.length) st.set({ regionId: '', many: [] }); else void goBack.current();
       return true;
@@ -64,7 +65,7 @@ export function StudioScreen() {
   // A dot says that there is something behind the sign already: a recording, effects that are on, a tuned voice.
   const active: Record<string, boolean> = { voice: track?.role === 'voice' && track.clips.length > 0, effects: !!track && fxOn(track), pitch: !!track && tuned(track) };
   // The effects of a track, one by one, have the whole screen. The controls stay where the thumb is.
-  if (v.tab === 'tracks' && v.panel === 'effects' && v.rack) return <View style={[u.grow, { paddingTop: edge.top ? 0 : 6, paddingBottom: edge.bottom || keys ? 0 : 6 }]}><View style={[u.grow, { overflow: 'hidden' }]}><Rack /></View>{!keys && v.writing && <Writing />}{!keys && v.strip && <TrackStrip standing={false} />}{!keys && <Transport />}</View>;
+  if (v.tab === 'tracks' && v.panel === 'effects' && v.rack) return <Come key="rack" from={60} style={u.grow}><View style={[u.grow, { paddingTop: edge.top ? 0 : 6, paddingBottom: edge.bottom || keys ? 0 : 6 }]}><View style={[u.grow, { overflow: 'hidden' }]}><Rack /></View>{!keys && v.writing && <Writing />}{!keys && v.strip && <TrackStrip standing={false} />}{!keys && <Transport />}</View></Come>;
   const standing = stands(v), beside = standing && v.panel !== 'voice';
   return (
     <View style={[u.grow, { paddingTop: edge.top ? 0 : 8, paddingBottom: edge.bottom || keys ? 0 : 6 }]}>
@@ -75,7 +76,7 @@ export function StudioScreen() {
       </View>
       {(v.tab === 'tracks' || v.tab === 'lyrics' || (v.tab === 'advanced' && v.page === 'automation')) && <Ruler />}
       <View style={[u.grow, { overflow: 'hidden' }]}>
-        {v.tab === 'lyrics' ? <Lyrics /> : v.tab === 'settings' ? <StudioSettings /> : v.tab === 'advanced' ? <Advanced />
+        {v.tab !== 'tracks' ? <Come key={v.tab} from={26} style={u.grow}>{v.tab === 'lyrics' ? <Lyrics /> : v.tab === 'settings' ? <StudioSettings /> : <Advanced />}</Come>
           : v.panel ? <SlidePanel under={<Tracks />}><View style={[u.grow, beside && { marginLeft: STANDING }]}>{v.panel === 'voice' ? <VoicePanel /> : v.panel === 'effects' ? <EffectsPanel /> : v.panel === 'pitch' ? <PitchPanel /> : v.panel === 'master' ? <MasteringPanel /> : v.panel === 'tuner' ? <TunerPanel /> : <TakesPanel />}</View></SlidePanel>
           : <><Tracks />{v.mixer && <SlideMixer><Mixer /></SlideMixer>}</>}
         {standing && <TrackStrip standing />}

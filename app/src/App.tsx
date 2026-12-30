@@ -20,6 +20,7 @@ import { runSelfTest, voiceSong } from './selftest';
 import { clearSession, lastSession, saveSession } from './storage';
 import { studio, useStudio } from './studio';
 import { forget, goTo, screenName } from './trail';
+import { Come } from './ui/come';
 import { Logo, OPENING_SIZE } from './ui/Logo';
 import { Asking } from './ui/Asking';
 import { Icon } from './ui/icons';
@@ -33,7 +34,7 @@ export default function App() {
   const [stack, setStack] = useState<Screen[]>([]), [opening, setOpening] = useState('');
   const [shownAt] = useState(() => Date.now());
   const nav = useMemo(() => ({
-    go: (s: Screen) => { if (s.name !== 'studio') forget(screenName(s)); setStack((x) => goTo(x, s)); }, back: () => setStack((x) => (x.length > 1 ? x.slice(0, -1) : x)), start: (...s: Screen[]) => setStack(s),
+    go: (s: Screen) => { if (s.name !== 'studio') forget(screenName(s)); setStack((x) => goTo(x, s)); }, back: () => setStack((x) => (x.length > 1 ? x.slice(0, -1) : x)), close: (name: Screen['name']) => setStack((x) => (x.length > 1 && x[x.length - 1].name === name ? x.slice(0, -1) : x)), start: (...s: Screen[]) => setStack(s),
     out: (id: string) => setStack((x) => (x.length > 1 ? x.slice(0, -1) : [{ name: 'songs' }, { name: 'song', id }])),
   }), []);
 
@@ -67,7 +68,7 @@ export default function App() {
   }, [nav, shownAt]);
 
   // The studio answers the back key by itself: it closes what is open first, and keeps the song when it closes.
-  const inside = stack[stack.length - 1]?.name === 'studio', back = useCallback(() => { if (inside || stack.length < 2) return false; nav.back(); return true; }, [inside, stack.length, nav]);
+  const inside = ['studio', 'newTrack'].includes(stack[stack.length - 1]?.name ?? ''), back = useCallback(() => { if (inside || stack.length < 2) return false; nav.back(); return true; }, [inside, stack.length, nav]);
   useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', back); return () => sub.remove(); }, [back]);
 
   const top = stack[stack.length - 1], home = !!top && ['home', 'create', 'songs', 'song', 'account', 'settings'].includes(top.name), place = HOME.findIndex((x) => x === top?.name), listening = home || top?.name === 'guide' || top?.name === 'licences';
@@ -82,8 +83,9 @@ export default function App() {
         <StatusBar barStyle="light-content" />
         <NavContext.Provider value={nav}>
           <View style={{ flex: 1 }}>
-          {!top ? null : place >= 0 ? <Pages at={place} count={HOME.length} onGo={(i) => nav.go({ name: HOME[i] })}>{top.name === 'home' ? <Home /> : top.name === 'create' ? <Create /> : top.name === 'songs' ? <Songs /> : top.name === 'account' ? <Account /> : <Settings onEdge={() => nav.go({ name: 'account' })} />}</Pages> : top.name === 'song' ? <SongPage id={top.id} /> : top.name === 'newTrack' ? <NewTrack /> : top.name === 'studio' ? <StudioScreen />
-            : top.name === 'export' ? <Export parts={top.name === 'export' ? top.parts : undefined} /> : top.name === 'phoneTest' ? <PhoneTest /> : top.name === 'guide' ? <Guide kind={top.kind} /> : top.name === 'later' ? <LaterScreen key={top.id} id={top.id} /> : <Licences />}
+          {!top ? null : place >= 0 ? <Pages at={place} count={HOME.length} onGo={(i) => nav.go({ name: HOME[i] })}>{top.name === 'home' ? <Home /> : top.name === 'create' ? <Create /> : top.name === 'songs' ? <Songs /> : top.name === 'account' ? <Account /> : <Settings onEdge={() => nav.go({ name: 'account' })} />}</Pages> : top.name === 'studio' || top.name === 'newTrack' ? <Come key="studio" style={{ flex: 1 }}><StudioScreen /></Come>
+            : <Come key={screenName(top)} style={{ flex: 1 }}>{top.name === 'song' ? <SongPage id={top.id} /> : top.name === 'export' ? <Export parts={top.name === 'export' ? top.parts : undefined} /> : top.name === 'phoneTest' ? <PhoneTest /> : top.name === 'guide' ? <Guide kind={top.kind} /> : top.name === 'later' ? <LaterScreen key={top.id} id={top.id} /> : <Licences />}</Come>}
+          {top?.name === 'newTrack' && <NewTrack />}
           {home && !keys && <Bottom on={top.name} />}
           {top && <Notice low={top.name === 'studio' ? 128 : home ? 84 : 24} />}
           </View>
@@ -102,7 +104,7 @@ export default function App() {
 function Notice({ low }: { low: number }) {
   const { message, busy, action, tool, good } = useStudio(), mini = !!usePlayer().id && low === 84;
   if (!message && !busy) return null;
-  return <View pointerEvents="box-none" style={[s.notice, { bottom: low + (tool ? 60 : 0) + (mini ? 70 : 0) }]}><View style={s.noticeBox} accessibilityLiveRegion="polite">{busy ? <ActivityIndicator size="small" color={C.brand} /> : null}{good && !busy ? <Icon name="check" size={17} color={C.brand} /> : null}<Txt style={[{ flexShrink: 1, lineHeight: 20 }, good && !busy && { color: C.brand, fontWeight: '700' }]}>{busy ? `${busy}...` : message}</Txt>{action && !busy ? <Tap label={action.label} onPress={() => { studio().hush(); action.run(); }} style={s.noticeAction}><Txt style={{ color: C.brand, fontWeight: '700' }}>{action.label}</Txt></Tap> : null}</View></View>;
+  return <View pointerEvents="box-none" style={[s.notice, { bottom: low + (tool ? 60 : 0) + (mini ? 70 : 0) }]}><Come from={18} style={s.noticeBox}>{busy ? <ActivityIndicator size="small" color={C.brand} /> : null}{good && !busy ? <Icon name="check" size={17} color={C.brand} /> : null}<Txt style={[{ flexShrink: 1, lineHeight: 20 }, good && !busy && { color: C.brand, fontWeight: '700' }]}>{busy ? `${busy}...` : message}</Txt>{action && !busy ? <Tap label={action.label} onPress={() => { studio().hush(); action.run(); }} style={s.noticeAction}><Txt style={{ color: C.brand, fontWeight: '700' }}>{action.label}</Txt></Tap> : null}</Come></View>;
 }
 
 // Lets the automatic build test start without a finger on the screen.

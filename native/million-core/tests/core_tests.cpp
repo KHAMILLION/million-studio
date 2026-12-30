@@ -757,7 +757,7 @@ TEST(tuneStyles, "Tuning: every style sounds clearly different from plain tuning
   CHECK(count == 7);
 }
 TEST(silentEnd, "Arrangement: a clip that goes on behind its sound is silent there, and the song is as long as the clip") {
-  sung("short", sing({57}, 0.0));
+  sung("short", sing(phrase(57, {0})));
   for (const bool tune : {false, true}) {
     const size_t own = loadWav(tmp("short.wav")).size(); auto song = oneClip(tmp("short.wav"), 192000); if (tune) { song.tracks[0].tune = "speed=0;" + scale(0, kMajorScale); song.tracks[0].clips[0].pitch = tmp("short.pitch"); }
     CHECK(Engine::exportWav(song, tmp("se.wav"), 32).ok); const auto y = loadWav(tmp("se.wav")); CHECK(y.size() / 2 == 192000); double most = 0, late = 0;

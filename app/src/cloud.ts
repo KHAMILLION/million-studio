@@ -7,7 +7,7 @@
 //
 // In Drive there is one folder "Million Studio", and in it one folder for each
 // song with the same files as on the phone. Recordings never change, so each is
-// sent once. The small project file goes last, so the song in Drive is always
+// sent once. The small project file, "Song name.million", goes last, so the song in Drive is always
 // whole. Nothing is ever overwritten that was not seen here before: when a song
 // was changed in two places, both are kept.
 
@@ -57,6 +57,8 @@ export class Wait extends Error { why: 'offline' | 'wifi'; constructor(why: 'off
 export interface Progress { song: string; title: string; way: 'up' | 'down'; done: number; all: number }
 export interface Outcome { sent: number; fetched: number; copies: string[]; skipped: string[] }
 const ROOT = 'Million Studio';
+/** The project file has the name of its song and our own ending. */
+const safe = (title: string): string => title.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Song';
 /** Drive marks may only be short. A long path is kept by its sign, and its name says the rest. */
 const short = (path: string): string => (path.length <= 90 ? path : `#${signOf(path)}`);
 const inside = (path: string): boolean => !!path && !/^[/\\]|^[a-z]+:|\\|(^|\/)\.\.?(\/|$)|\0/i.test(path);
@@ -88,7 +90,7 @@ export async function sync(drive: Drive, phone: Phone, memory: Memory, keep: (m:
     may(); tell({ song: s.id, title: s.title, way: 'up', done, all: work.length + 1 });
     // The song may have changed while its sounds were sent. What it is now goes up, and the sounds that came since go with the next round.
     const now = await phone.snapshot(s.id);
-    await drive.send(now.uri, heads.get(s.id)?.id ?? '', 'project.json', folder.id, { kind: 'project', song: s.id, sign: now.sign, deleted: s.deleted ? '1' : '' });
+    await drive.send(now.uri, heads.get(s.id)?.id ?? '', `${safe(s.title)}.million`, folder.id, { kind: 'project', song: s.id, sign: now.sign, deleted: s.deleted ? '1' : '' });
     m.base[s.id] = now.sign; out.sent++;
     await keep(m);
   };

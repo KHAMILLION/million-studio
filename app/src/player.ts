@@ -3,7 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useSyncExternalStore } from 'react';
-import { AppState } from 'react-native';
 
 import { songLength } from './edit';
 import { engine, suggestedLevel } from './engine';
@@ -43,7 +42,21 @@ export class Player {
   private ticket = 0;
   private turning = false;
 
-  constructor() { AppState.addEventListener('change', (s) => { if (s === 'background') void this.pause(); }); }
+  constructor() {
+    // The app's own clock stands still while it is away, so the end of a song and the buttons of the card come from Android.
+    engine.onPlayer((what, at) => {
+      if (!this.view.id) return;
+      if (what === 'play') void this.resume(); else if (what === 'pause' || what === 'lost') void this.pause(); else if (what === 'closed') void this.close();
+      else if (what === 'next') void this.step(1); else if (what === 'prev') void this.step(-1); else if (what === 'seek') void this.seek(at * 48); else if (what === 'ended') this.ended();
+    });
+  }
+  /** Keeps the card outside the app the same as the player. */
+  private card(): void {
+    const v = this.view;
+    if (!v.id || v.state === 'loading') return;
+    engine.showPlayer({ title: v.title, artist: this.artist, cover: v.cover, length: Math.round(v.length / 48), position: Math.round(this.position / 48), playing: v.state === 'playing', before: v.before, after: v.after });
+  }
+  private artist = '';
 
   subscribe = (f: () => void) => { this.watchers.add(f); return () => { this.watchers.delete(f); }; };
   onTick = (f: (frame: number) => void) => { this.ticks.add(f); f(this.position); return () => { this.ticks.delete(f); }; };
@@ -84,7 +97,8 @@ export class Player {
   private async begin(mine: number): Promise<void> {
     const p = this.project;
     if (!p || mine !== this.ticket) return;
-    const level = (await S.loadSettings()).level ?? suggestedLevel(engine.deviceInfo());
+    const settings = await S.loadSettings(), level = settings.level ?? suggestedLevel(engine.deviceInfo());
+    this.artist = settings.me?.name || 'Million Studio';
     await engine.setLevel(level);
     engine.setLoop(0, 0);
     await S.findNotes(p).catch(() => {});
@@ -93,21 +107,25 @@ export class Player {
     await engine.play(this.position);
     if (this.timer) clearInterval(this.timer);
     this.timer = setInterval(this.look, 120);
+    // Only the studio keeps the screen awake. A song plays on in the dark.
+    engine.keepScreenOn(false);
     this.set({ state: 'playing', message: '' });
+    this.card();
   }
+  private ended(): void { if (this.turning || !this.timer) return; this.turning = true; void (this.view.repeat ? this.seek(0) : this.pause(true)).finally(() => { this.turning = false; }); }
   private look = (): void => {
     const s = engine.status();
     if (!this.held) this.at(s.position);
     // A song starts again, or stops when Repeat is off. It never moves on to another one by itself.
-    if (s.state === 'ended') { if (this.turning) return; this.turning = true; void (this.view.repeat ? this.seek(0) : this.pause(true)).finally(() => { this.turning = false; }); }
+    if (s.state === 'ended') this.ended();
     else if (s.state === 'deviceLost' || s.interrupted) void this.pause();
   };
   private quiet(): void { if (this.timer) clearInterval(this.timer); this.timer = null; }
   private async halt(): Promise<void> { if (!this.timer) return; this.quiet(); await engine.stop(); }
 
-  pause = (toStart = false): Promise<unknown> => (this.view.id && this.view.state !== 'paused' ? this.queue(async () => { await this.halt(); this.set({ state: 'paused' }); if (toStart) this.at(0); }) : Promise.resolve());
+  pause = (toStart = false): Promise<unknown> => (this.view.id && this.view.state !== 'paused' ? this.queue(async () => { const at = this.timer ? engine.status().position : this.position; await this.halt(); this.at(toStart ? 0 : at); this.set({ state: 'paused' }); this.card(); }) : Promise.resolve());
   resume = (): Promise<unknown> => { const mine = ++this.ticket; return this.queue(() => this.begin(mine)); };
-  seek = (frame: number): Promise<unknown> => { this.held = false; this.at(Math.round(frame)); return this.queue(async () => { if (this.timer) await engine.play(this.position); }); };
+  seek = (frame: number): Promise<unknown> => { this.held = false; this.at(Math.round(frame)); return this.queue(async () => { if (this.timer) { await engine.play(this.position); engine.keepScreenOn(false); } this.card(); }); };
   hold = (frame: number): void => { this.held = true; this.at(frame); };
   /** The song after or before this one. Going back first goes to the start, as music players do. */
   step = (by: 1 | -1): Promise<unknown> => {
@@ -118,9 +136,9 @@ export class Player {
   setFull = (full: boolean): void => { if (this.view.id) this.set({ full }); };
   setRepeat = (repeat: boolean): void => this.set({ repeat });
   /** Shows a new name or cover at once. */
-  refresh = (id: string, change: { title?: string; cover?: string }): void => { if (this.view.id === id) this.set(change); };
+  refresh = (id: string, change: { title?: string; cover?: string }): void => { if (this.view.id === id) { this.set(change); this.card(); } };
   /** Stops and gives the engine back. */
-  close = (): Promise<unknown> => { if (!this.view.id) return this.line; this.ticket++; const { repeat } = this.view; return this.queue(async () => { await this.halt(); this.project = null; this.view = { ...CLOSED, repeat }; this.watchers.forEach((f) => f()); }); };
+  close = (): Promise<unknown> => { if (!this.view.id) return this.line; this.ticket++; const { repeat } = this.view; return this.queue(async () => { await this.halt(); engine.hidePlayer(); this.project = null; this.view = { ...CLOSED, repeat }; this.watchers.forEach((f) => f()); }); };
 }
 
 let one: Player | null = null;
