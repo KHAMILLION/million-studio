@@ -14,7 +14,8 @@ MUST_PASS = {"Import an MP3 beat", "Import an M4A beat", "Take the sound out of 
              "Export the song as M4A and read it back", "Export the song as MP3 and read it back", "Count in, then record on the beat", "Find the tempo of a beat",
              "Change a clip: pitch, speed, reverse and noise", "Master the song, and hear a turned knob while it plays", "Every Milli effect, and another preset without a gap",
              "Make a cover and put it inside an MP3",
-             "Follow a finger while playing, and measure the level",
+             "Follow a finger while playing, and measure the level", "Export a part in 44.1 kHz, mono and normalised",
+             "Takes in rounds, and how loud each track is", "Put a song into one file and bring it back",
              "Tune a voice: find the notes, follow the key, sing in harmony"}
 
 
@@ -43,7 +44,7 @@ def main():
     adb("logcat", "-c", check=False)
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "millionstudio-poc://selftest", PACKAGE)
     result, log = None, ""
-    for _ in range(60):
+    for _ in range(84):
         time.sleep(5)
         log = adb("logcat", "-d", "-v", "raw", check=False)
         result = find_result(log)
@@ -131,16 +132,17 @@ def screenshots():
         done = tap(label, wait, last)
         if done: shot(name)
         return done
-    step("3-clip-menu", "More for this clip"); step("3-clip-gain", "Gain"); step("3-tracks", "Done")
-    step("4-effects", "Effects"); step("4-effects-on", "Clean lead"); step("4-effects-hook", "Hook"); tap("Wide hook"); step("4-chain", "Edit effects", 3); tap("Play", 3); shot("4-chain-playing"); tap("Stop")
+    step("3-clip-menu", "More for this clip"); step("3-clip-gain", "Gain"); step("3-tracks", "Done"); step("3-duplicated", "Duplicate clip")
+    step("4-effects", "Effects"); step("4-effects-on", "Clean lead"); step("4-effects-hook", "Hook"); tap("Wide hook"); step("4-chain", "Edit effects", 3); tap("Play", 3); shot("4-chain-playing"); tap("Stop"); step("4-chain-strip", "Mixer"); tap("Mixer", 1); step("4-knob-dots", "Options for Amount"); adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
     def across(y, x0, x1, hold=0): adb("shell", "input", "swipe", str(x0), str(y), str(x1), str(y), "250"); time.sleep(2)
     def down(y0, y1): adb("shell", "input", "swipe", "360", str(y0), "360", str(y1), "600"); time.sleep(2)
     across(640, 620, 120); shot("4-chain-next"); step("4-chain-comp", "Show Milli Comp"); tap("Add effect"); shot("4-add"); down(1100, 300); down(1100, 300); step("4-chain-heat", "Milli Heat", 3); step("4-chain-help", "What the controls do")
-    adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Remove Milli Heat"); step("4-front", "Back to effects"); tap("Wide hook"); shot("4-off-again"); step("4-tracks", "Close panel")
+    adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Remove Milli Heat"); step("4-front", "Back to effects"); tap("Wide hook"); shot("4-off-again"); step("4-strip", "Mixer"); step("4-strip-whole-mixer", "Open the whole mixer"); adb("shell", "input", "keyevent", "BACK"); time.sleep(2); shot("4-strip-back"); note("Back returns from the mixer to the effects", bounds("Edit effects") != (0, 300, 1080, 1500)); tap("Hook"); step("4-own-preset", "Make your own preset"); step("4-instruments", "Instruments"); tap("Back"); step("4-tracks", "Close panel")
     step("5-pitch", "Pitch"); step("5-pitch-on", "Pitch correction", 4); step("5-pitch-hard", "Hard Tune", 3); tap("Minor"); step("5-pitch-key-set", "Key of D")
     step("5-pitch-advanced", "Advanced tuning"); step("5-pitch-notes", "Edit notes"); tap("Back to advanced tuning"); tap("Back to pitch correction"); tap("Close panel")
-    step("5-mixer", "Mixer"); step("5-mixer-playing", "Play"); tap("Play")
-    step("6-lyrics-empty", "Lyrics"); step("6-lyrics", "Add Verse"); adb("shell", "input", "text", "City%slights"); time.sleep(1)
+    step("5-mixer", "Mixer"); step("5-mixer-playing", "Play"); tap("Play"); step("5-track-menu", "Options for Vocal"); step("5-track-colour", "Colour"); step("5-track-blue", "Blue"); tap("Options for Vocal"); step("5-track-more", "More"); adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
+    step("5-master", "Mastering"); tap("Mastering", 6, True); shot("5-master-on"); step("5-master-warm", "Warm"); tap("Close panel"); tap("Voice"); step("5-tuner", "Tuner", 3); tap("Close panel")
+    step("6-lyrics-empty", "Lyrics"); step("6-lyrics-plain", "Write here"); adb("shell", "input", "text", "Just%swords"); time.sleep(1); step("6-lyrics", "Add Verse"); adb("shell", "input", "text", "City%slights"); time.sleep(1)
     step("6-lyrics-second", "Add Chorus")
     note("The keyboard stays open for a new section", "mInputShown=true" in adb("shell", "dumpsys", "input_method", check=False))
     adb("shell", "input", "text", "Carry%sme"); time.sleep(1); shot("6-lyrics-typed")
@@ -148,13 +150,13 @@ def screenshots():
     adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
     # A finger that slides along the menu opens the place where it lets go.
     a, b = bounds("Lyrics"), bounds("Advanced"); adb("shell", "input", "swipe", str((a[0] + a[2]) // 2), str((a[1] + a[3]) // 2), str((b[0] + b[2]) // 2), str((a[1] + a[3]) // 2), "500"); time.sleep(2); shot("7-advanced")
-    note("Sliding along the menu opens Advanced", bounds("Advanced Studio") != (0, 300, 1080, 1500))
-    step("7-plugins", "Plugins and Instruments"); tap("Back to advanced"); down(1100, 500); step("7-sounds", "Sounds and Presets"); tap("Back to advanced"); step("7-tools", "Production Tools")
-    step("7-master", "Mastering"); tap("Mastering", 6, True); shot("7-master-on"); step("7-master-warm", "Warm"); tap("Back to advanced"); tap("Production Tools"); step("7-tuner", "Tuner", 3); tap("Back to advanced")
-    step("7-settings", "Settings"); across(1010, 460, 60); shot("7-settings-recording"); note("Swiping a page opens the next one", bounds("Delay fix") != (0, 300, 1080, 1500)); step("7-settings-engine", "Engine", 4); step("8-export", "Export")
-    if tap("MP3, 320 kbps") and tap("Export", 0.4, last=True): shot("8-exporting")
+    note("Sliding along the menu opens Advanced", bounds("Vocal Align") != (0, 300, 1080, 1500))
+    for x in ("Automation", "Routing", "Vocal Align", "Time FX", "Mix Snapshots"): step("7-" + x.lower().replace(" ", "-"), x); tap("Back")
+    step("7-settings", "Settings"); across(1010, 460, 60); shot("7-settings-recording"); note("Swiping a page opens the next one", bounds("Delay fix") != (0, 300, 1080, 1500)); step("7-settings-engine", "Audio Engine", 4); tap("Song"); down(1100, 200); down(1100, 200); shot("7-settings-loop"); step("8-export", "Export")
+    tap("Quality: 24-bit, 48 kHz, stereo"); down(1000, 400); shot("8-quality"); down(400, 1000)
+    if tap("MP3, Plays everywhere") and tap("Export", 0.4, last=True): shot("8-exporting")
     time.sleep(4)
-    step("9-back", "Back"); step("10-song", "Leave the studio", 0.5); time.sleep(2)
+    step("9-back", "Back"); step("10-home", "Leave the studio", 0.5); time.sleep(2); tap("Songs"); step("10-song", "Open Automatic test")
     step("10-song-playing", "Play")
     # Android cannot list the buttons while something moves, so the old list still says Play and the same place pauses it.
     tap("Play"); step("10-player", "Open the player. Automatic test")
@@ -182,7 +184,7 @@ def screenshots():
         note(f"And back from the lyrics, touched at {lyrics + 60}, to {where()}", where() == line)
     step("10-song-menu", "Options for this song")
     for _ in range(2): adb("shell", "input", "keyevent", "BACK"); time.sleep(1.5)
-    step("11-create", "Create")
+    step("11-create", "Create"); step("11-account", "Account"); step("11-backup", "Back up all songs", 5); adb("shell", "input", "keyevent", "BACK"); time.sleep(1); step("11-home", "Home"); tap("Continue", 3); step("11-new-track", "Add track", last=True); step("11-drums", "Drum machine")
 
 
 def pitch():
@@ -201,7 +203,7 @@ def pitch():
     adb("shell", "input", "swipe", str(340 + 20), str((y0 + y1) // 2), str(340 + 20), str((y0 + y1) // 2 - 110), "900")
     time.sleep(3)
     shot("12-pitch-moved")
-    note("A note can be moved by hand", tap("Reset all notes", 1))
+    note("A note can be moved by hand", tap("Options for the notes", 1) and tap("Reset all notes", 1))
 
 
 def note(name, ok):

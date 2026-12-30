@@ -1,4 +1,4 @@
-# Million Studio project format, version 0.9.0
+# Million Studio project format, version 0.10.0
 
 This document may be used by anyone, for any program, under CC BY 4.0. The reference implementation is `app/src/format.ts`.
 
@@ -138,3 +138,4 @@ Sound is placed in frames and notes in ticks. A vocal must stay exactly where it
 | 0.7.0 | `style` and `level` in `tune`, in place of `speed`. Older settings go to the nearest style |
 | 0.8.0 | `finish` in `master`: mastering. `preset` on a track: where its effects come from and how much of them |
 | 0.9.0 | Any effects in any order, six new ones, and one `blend` over all of them in place of `amount` in `preset`. A track with all four old effects switched off becomes a track without effects |
+| 0.10.0 | `color` ("#5AA9FF") and `input` ("phone", "earphones", "usb") on a track, and lyrics whose `kind` and `name` are empty. All may be left out |

@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 30 December 2026, version 0.9.0.
+Last updated: 30 December 2026, version 0.10.0.
 
 A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
 
@@ -26,8 +26,10 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 
 | Feature | Evidence |
 | --- | --- |
-| Playing 8 tracks in sync, recording on the beat, keeping time after storage stalls | Engine tests |
-| Looping a part of the song | No gap, no drift between tracks over many rounds. Recording ignores it |
+| Playing many tracks in sync (12, 24 or 32, by performance level), recording on the beat, keeping time after storage stalls | Engine tests |
+| Looping a part of the song | No gap, no drift between tracks over many rounds |
+| The whole song repeating at its end | The same loop, over the whole song |
+| Takes in rounds: with the loop on, the marked part comes round while recording, and every round is a take | Engine test, editing tests, preview. A round cut short is kept but not the one heard |
 | Finding the tempo of an import | 35 of 37 made beats exact, 2 at half or double. Right on test music, and none claimed for speech |
 | Choosing the microphone | Engine test for the request. Needs a real phone to prove |
 | Transpose and time-stretch of a clip | Pitch exact, beats stay in place within 15 ms, a voice keeps its character. A song of three minutes takes a computer a few seconds; a phone will need longer |
@@ -35,7 +37,11 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Reverse and Normalize | Exact to the sample |
 | Changing a clip again and again, also with takes, cuts and trims | 480 random steps never lose the place in the recording. It is always made from the first recording |
 | Gliding through the song and where it rests | Tests for every rule: equally light both ways, a hard swipe rests anywhere, a careful move clicks into a line |
-| Hearing the song as fast as a finger moves it | Engine test: forwards, backwards, silent when it rests, and playing goes on after it |
+| Hearing the song under a finger | Engine test: forwards the pitch stays exact at half, normal, three and eight times the speed. At normal speed 99% of it is the song itself without a jump, at three times it is made of whole pieces. Backwards it turns like tape |
+| The level of every track, for the signs that light up | Engine test |
+| Export in 16, 24 or 32 bit, 44.1 or 48 kHz, mono, a part of the song, normalised | Engine test, self test |
+| Songs in one file and back again | Self test on the virtual phone, storage in the preview |
+| Track colours, types and microphones, clips on a track of their own, duplicating, versions by hand | Editing tests, preview |
 | Level meter of one track or the whole song, with a red light for clipping | Matches the reference tone of EBU Tech 3341 |
 | Copying a clip and pasting it on any track, the switch for all effects of a track | Editing tests |
 | The song player, covers, versions that open, export and take a name | Storage tests, and the computer preview |
@@ -63,7 +69,7 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Loudness and peak measurement | Matches the reference values of ITU-R BS.1770 |
 | MP3 and WAV import | Five real kinds of MP3 match the original sound |
 | Takes in groups, picking takes by part, split, trim, copy, move, fades | Editing tests, and 10,000 random edits that always leave a song that can be saved |
-| Project format 0.9, with an upgrade from 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2 and 0.1 | Format tests |
+| Project format 0.10, with an upgrade from 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2 and 0.1 | Format tests |
 | Export progress across all files and steps, and cancelling | Engine tests, and the computer preview |
 | Last session, deleted songs, earlier versions | Storage tests |
 | The screens and gestures | A computer preview with a pretend engine: hold and drag, snap, trim, mixer order, undo, and being killed during a recording and while writing |
@@ -76,7 +82,7 @@ See the newest release for the result of its own run. A release is only made whe
 
 | Feature | What is missing |
 | --- | --- |
-| Everything new in 0.5.0 to 0.9.0 on a real phone | Not measured |
+| Everything new in 0.5.0 to 0.10.0 on a real phone | Not measured |
 | Clip changes, covers and tempo finding from 0.3.0 and 0.4.0 on a real phone | Not measured. The engine test covers them |
 | The song player | Pauses when the app goes to the background. Playing on needs a notification with controls, which is planned |
 | Cover in M4A files | Not there. MP3 has it |
@@ -91,6 +97,21 @@ See the newest release for the result of its own run. A release is only made whe
 | MIDI and automation | Saved and preserved, but not heard |
 
 ## 5. Planned, not started
+
+Everything here can be opened in the app. It is a picture of the screen, marked "Later", and does nothing yet.
+
+| What | Where it stands in the app |
+| --- | --- |
+| Automation, Routing, Vocal Align, Time Warp, Time FX, Modulators, Chord Track, Mix Snapshots, Mastering Suite, Slicer, Arranger | Advanced |
+| Drum machine, instruments, sound library | Create, New track, Add effect |
+| Piano roll, chord and pattern makers | Add effect, MIDI |
+| Hear yourself while singing, input level | Settings, Recording |
+| MIDI keyboard | Settings, Audio Engine |
+| Level history | Mixer, Whole song |
+
+These are only named, without a screen: signing in with Google and songs online, freeze, solo safe, macros, sharing a preset, moving several notes at once, lyrics that follow the song in the player.
+
+Next in order, once the owner says go: songs online in the user's own Google Drive, automation for volume, left and right and effects, routing, recording over one line only, and song parts on the ruler. After that Vocal Align and Time FX.
 
 Pitch correction for a singer who hears it while singing. It needs a shorter delay than most phones have.
 

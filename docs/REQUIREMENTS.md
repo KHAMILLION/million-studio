@@ -15,13 +15,13 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 9 | The interface has the same sections in the same places as BandLab, one thing per screen, never everything on one page. Icons, colours, names and artwork are our own | The owner's screenshots, checked screen by screen |
 | 10 | Pitch black, no gradients, one brand colour `#66FF00` used the way BandLab uses red. Bright, never washed out. Small controls, so the tracks get the screen | `app/src/ui/theme.ts` |
 | 11 | Takes of the same part lie in one group. One is heard, the others are kept and muted | `app/src/edit.ts`, `edit.test.ts` |
-| 12 | Press and hold moves a clip: from beat to beat with snap, freely without it. In the mixer it moves a track up or down | `app/src/screens` |
+| 12 | A chosen clip moves as soon as it is dragged, in time and between tracks; any other is lifted by holding it. From beat to beat with snap, freely without it. In the mixer it moves a track up or down | `app/src/screens` |
 | 13 | A lyrics page with a writing guide | `app/src/guide.ts` |
 | 14 | Export in several industry formats, plus stems. No video | Engine tests, self test |
 | 15 | If Android closes the app, it opens again where the user stopped, even in the middle of a recording and without saving | `storage.test.ts`, and a test that kills the app on a virtual phone |
 | 16 | The owner's logo in green, centred on black with no box, shows each time the app opens, and during an export above a flowing wave that is the progress bar | `app/src/ui/Logo.tsx`, `Working.tsx` |
 | 17 | Panels slide down with a finger, and the mixer opens and closes with a swipe | `app/src/ui/slide.tsx` |
-| 18 | The bar above the tracks loops a part of the song | Engine test, self test |
+| 18 | The bar above the tracks loops a part of the song. Without it the whole song repeats | Engine test, self test |
 | 19 | The user picks the microphone: phone, earphones or USB | Engine test, by hand |
 | 20 | A new song is named first, and takes its tempo from the first imported file | `tempo.cpp` and its tests |
 | 21 | Settings use names from professional audio software, with radio buttons where one of several is chosen | Review |
@@ -37,12 +37,12 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 30 | A song or version repeats at its end. The player never moves on by itself | `player.ts`, the gesture checks |
 | 31 | Mixer: an FX switch as big as M and S that slides on and off and opens the effects by a tap, names by double tap, the value above a turned pan knob, track signs that select, a plus under them | `screens/Mixer.tsx`, the gesture checks |
 | 32 | A live level meter for the chosen track or the whole song, with a red light for clipping | `ui/Meter.tsx`, engine test |
-| 33 | While playing, the song is heard as fast as the finger moves it | `Session::follow`, engine test |
+| 33 | While playing, the song is heard under the finger. Forwards at its real pitch, backwards like tape | `Session::follow`, engine test |
 | 34 | Waves stay still while zooming and show the quietest sounds. The small lines and the loop sign stay when zoomed out | `ui/wave.tsx`, `Timeline.tsx`, the preview |
 | 35 | Lyrics: a new section keeps the keyboard open, a tap on its label changes it, no guide button, no white Android bar | The virtual phone |
 | 36 | A finger scrolls the player wherever it lands. Its page also shows the lyrics and the details of the version | The virtual phone |
 | 37 | A new song name does not move the song up in the list | Storage test |
-| 38 | Copy turns into paste. An empty place on a track offers paste | The gesture checks |
+| 38 | Copy (C) turns into paste (P). An empty place on a track offers paste. Duplicate stands beside them | The gesture checks |
 | 39 | No beginner notes for obvious things, short messages, and a green Autosaved when leaving the studio | The gesture checks |
 | 40 | Pitch correction with styles, retune speed, strength, humanize, vibrato, voice tone and harmonies | `native/million-core/src/tune.cpp`, engine tests, the self test on the phone |
 | 41 | One key for the whole song in the studio settings. Changing it moves every tuned track to the new key, also while playing | `app/src/tune.ts`, `Engine::setTune`, the gesture checks |
@@ -56,7 +56,7 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 49 | Volume sliders reach 0.1 dB. A slow finger moves them finely, and nothing holds on at 0 dB | `gentle` in `app/src/scroll.ts`, the gesture checks |
 | 50 | Move a song over from BandLab | Taken out again on 30 December 2026: not needed |
 | 51 | Effects stay simple: a preset and one Blend slider as in BandLab, everything else behind Advanced. Heard while the finger moves | `screens/Effects.tsx`, `Engine::setEffectParams` |
-| 52 | A fourth tab, Advanced: everything behind the sound in one place, with one search. Nothing in it is needed for ordinary work | `screens/Advanced.tsx` |
+| 52 | A fourth tab, Advanced: only tools for professionals. Nothing that is already somewhere else in the studio | `screens/Advanced.tsx` |
 | 53 | Mastering with one knob and a few colours that really differ | `app/src/master.ts`, `app/tests/master.txt`, engine test "every colour and amount" |
 | 54 | Singers with a ready beat come first. Drums and instruments come later, under the + button, with sounds of our own | Order of work, 29 December 2026 |
 | 55 | Private, for the owner and friends, until it is fully ready | Release plan |
@@ -64,9 +64,19 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 57 | Presets have a picture. Tapping one while the song plays is how it is tried | `EffectsPanel`, `Engine::setEffects` |
 | 58 | A chain changed by hand is never lost: it is kept in My presets before another one takes its place | `choosePreset` in `app/src/studio.ts` |
 | 59 | The usual names on the controls (Threshold, Ratio). What they do is explained only after a tap on the small i | `app/src/effects.ts` |
-| 60 | Settings on three short pages, Song, Recording and Engine. Outside the studio the last two are the same pages | `screens/Settings.tsx` |
+| 60 | Settings on three short pages, Song, Recording and Audio Engine. Outside the studio the last two are the same pages | `screens/Settings.tsx` |
 | 61 | The app does what a finger expects, and says nothing about it: a second tap turns a choice off, menus can be slid along, pages can be swiped, two taps bring a knob back, holding opens the same menu as the dots. The visible button always stays, a gesture means the same everywhere, and nothing hidden can delete anything | `ui/swipe.tsx`, the gesture checks |
-| 62 | Not shown before it works: automation, MIDI, routing, other companies' plugins | Release plan |
+| 62 | Changed on 30 December 2026: everything planned has its screen and its place already, marked "Later", so the owner can see what is not built yet | `app/src/later.ts`, `screens/Later.tsx` |
+| 63 | Back always returns to the exact screen before, with its search and place | `app/src/trail.ts` and its tests |
+| 64 | The app opens on Home. Create stays in the middle of the menu | `App.tsx`, `screens/Home.tsx` |
+| 65 | + always adds another track and leaves the user where they were | `NewTrack`, the gesture checks |
+| 66 | The sign of a track lights up with its own sound, in its colour. Muted, it stays dark | `ui/TrackIcon.tsx`, engine test |
+| 67 | Every effect, preset and panel is there for every kind of track | `screens/Effects.tsx` |
+| 68 | The button left of Record goes back to where the user last was, at once. Two taps go to the beginning. A green mark shows the place | `toMark`, the gesture checks |
+| 69 | The line in the middle steps back while nothing needs it | `Playhead` in `Timeline.tsx` |
+| 70 | From Effects, Pitch and Voice the mixer button opens one strip on the left, elsewhere flat above the buttons. Its arrow opens the whole mixer | `TrackStrip` in `Mixer.tsx`, the gesture checks |
+| 71 | Every screen shows one main thing, the rest is behind a tap. When it gets crowded, something moves, nothing is squeezed | Review |
+| 72 | Nothing in the app is built or changed before the owner writes "go" | Way of working |
 
 Also standing: the first release works offline and has no accounts; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 
