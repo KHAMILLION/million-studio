@@ -12,7 +12,7 @@ import { studio } from './studio';
 
 // Being signed in, and keeping the songs in Drive up to date. It works by
 // itself: when a song is left, when the app opens, and every few minutes. It
-// never runs while something is recorded or played.
+// never begins while something plays, and lets go when the microphone is on.
 
 export interface CloudView { account: string; state: 'out' | 'idle' | 'working' | 'offline' | 'wifi' | 'problem'; text: string; share: number; at: string; mobile: boolean }
 const FIELDS = 'nextPageToken,files(id,name,size,md5Checksum,appProperties)', FOLDER = 'application/vnd.google-apps.folder';
@@ -92,7 +92,7 @@ class Cloud {
     } catch (e) {
       const words = e instanceof Error ? e.message : String(e);
       if (e instanceof Wait) this.set({ state: e.why, text: '' });
-      else if (/Stopped/.test(words)) this.set({ state: 'idle', text: '' });
+      else if (/Stopped/.test(words)) { const a = this.allowed(); this.set({ state: a === 'yes' ? 'idle' : a, text: '' }); }
       else this.set({ state: this.allowed() === 'offline' ? 'offline' : 'problem', text: explain(words) });
     } finally { clearInterval(timer); this.set({ share: 0 }); }
   }

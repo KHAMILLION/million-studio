@@ -393,6 +393,8 @@ export class Studio {
     this.moves!.list.push({ frame: at, value });
     if (g.id === 'gainDb') engine.setTrackGain(i, dbToGain(value)); else if (g.id === 'pan') engine.setTrackPan(i, value);
     else if (g.id.startsWith('sends/')) this.sendRoute(R.setSend(this.view.project, id, g.id.slice(6), value), id);
+    // Autotune has no knob inside the engine, so it is worked out anew without its line.
+    else if (g.id.startsWith('tune/')) this.heardTune(T.changeTune(L.setPoints(this.view.project, id, g.id, []), id, { [g.id.slice(5)]: value }), [id]);
     if (!live) this.closeMoves();
   }
   /** The finger let go: the movement becomes part of the line, as one step for Undo. */
@@ -509,7 +511,7 @@ export class Studio {
     const i = this.index(id), t = p.tracks.find((x) => x.id === id);
     if (this.view.mode === 'stopped' || !t || i < 0) return;
     const chain = engineEffects(t, p), types = chain.map((e) => e.type).join(), lanes = L.engineLanes(L.tidyLanes(p), L.tidyLanes(p).tracks.find((x) => x.id === id) ?? t);
-    if (this.fxTypes.get(id) === types) { chain.forEach((e, k) => { engine.setEffectParams(i, k, e.params); engine.setEffectEnabled(i, k, e.enabled); }); return; }
+    if (this.fxTypes.get(id) === types) { chain.forEach((e, k) => { engine.setEffectParams(i, k, e.params); engine.setEffectEnabled(i, k, e.enabled); engine.setKey(i, k, e.key ?? -1); }); engine.setLanes(i, lanes); return; }
     this.fxTypes.set(id, types);
     // One after the other, or an older chain could arrive last.
     this.fxWork = this.fxWork.then(() => engine.setEffects(i, chain, lanes)).then((ok) => { if (!ok && this.view.mode === 'playing') void this.reload(); this.watchUnit(); }).catch(() => {});

@@ -972,7 +972,7 @@ TEST(lanes, "Lines: volume, side, a share, one setting and a switch follow their
 TEST(lanesLive, "Lines: playing sounds like the export, also in a loop; a new line, a finger on the knob and letting go are heard at once") {
   saveWav(tmp("fv.wav"), flat(0.25f, 12), 1); auto song = oneClip(tmp("fv.wav"), 48000 * 12); song.tracks[0].lanes = {{"gain", line("0,-20,0;96000,0,0;480000,0,0;")}};
   auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); SimDevice* d = sim.get(); Engine e(std::move(sim)); CHECK(e.setSong(song).ok); e.setLoop(48000, 96000); CHECK(e.play(48000).ok);
-  auto level = [&] { return db(double(d->captured[d->captured.size() - 2]) / 0.25); };
+  auto level = [&] { return db(double(d->captured[size_t(d->played.load()) * 2 - 1200]) / 0.25); };
   auto pass = [&](double s) { const int64_t until = d->played + int64_t(s * 48000); waitUntil([&] { return d->played > until; }); };
   pass(3.2); e.stop(); const auto y = d->captured; size_t s0 = 0; while (y[s0] == 0) s0 += 2;
   for (double t : {0.1, 0.5, 0.9, 1.1, 1.5, 2.5, 2.9}) NEAR(db(double(y[s0 + size_t(t * 48000) * 2]) / 0.25), -10 + 10 * std::fmod(t, 1.0), 0.2);
