@@ -42,9 +42,13 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   const check = async (name: string, body: () => Promise<{ pass: boolean; detail: string }>) => {
     options.onStep?.(name);
-    try { checks.push({ name, ...(await body()) }); }
+    // Read by the automatic test when something never comes to an end.
+    console.log(`MILLION_CHECK ${name}`);
+    const begun = Date.now(), limit = 120000 + options.seconds * 2000;
+    try { checks.push({ name, ...(await Promise.race([body(), wait(limit).then(() => { throw new Error('This did not come to an end'); })])) }); }
     catch (e) { checks.push({ name, pass: false, detail: e instanceof Error ? e.message : String(e) }); }
     finally { await engine.stop(); }
+    console.log(`MILLION_CHECK done after ${((Date.now() - begun) / 1000).toFixed(1)} s: ${checks[checks.length - 1].pass}, ${checks[checks.length - 1].detail}`);
   };
   const load = (p: Project) => engine.setSong(toEngineSong(p, assetUri(p)).song);
   const playFor = async (seconds: number, during?: () => void): Promise<Status> => {

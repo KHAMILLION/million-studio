@@ -45,7 +45,7 @@ def main():
     adb("logcat", "-c", check=False)
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "millionstudio-poc://selftest", PACKAGE)
     result, log = None, ""
-    for _ in range(84):
+    for _ in range(170):
         time.sleep(5)
         log = adb("logcat", "-d", "-v", "raw", check=False)
         result = find_result(log)
@@ -53,7 +53,8 @@ def main():
             break
     open("build/emulator-log.txt", "w").write(log)
     if not result:
-        print("\n".join(log.splitlines()[-150:]))
+        mine = [l for l in log.splitlines() if re.search(r"MILLION|studio\.million|ReactNative|Exception|\bat [a-z]+\.|Error", l)]
+        print("\n".join(mine[:120] + ["..."] + mine[-120:]))
         print("\nThe self test did not finish.")
         return 1
     json.dump(result, open("build/emulator-result.json", "w"), indent=2)
