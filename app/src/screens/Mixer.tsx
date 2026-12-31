@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, PanResponder, ScrollView, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, Easing, PanResponder, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { moveTrack, setTrack } from '../edit';
 import { fxOn } from '../effects';
@@ -21,6 +21,7 @@ import { useLined } from '../ui/lined';
 import { TrackIcon } from '../ui/TrackIcon';
 import { C, colorOfTrack, tint } from '../ui/theme';
 import { TrackMenu } from './TrackMenu';
+import { KeptScroll } from '../ui/keep';
 
 // The mixer: one strip for each track, and the whole song below them.
 
@@ -31,7 +32,7 @@ export function Mixer() {
   const tracks = v.project.tracks, to = drag ? Math.max(0, Math.min(tracks.length - 1, drag.from + Math.round(drag.dy / STRIP))) : -1, wide = width - SIDE, metered = tracks.find((t) => t.id === v.metered);
   return (
     <View style={s.mixer}>
-      <ScrollView scrollEnabled={!drag} showsVerticalScrollIndicator={false} style={u.grow}>
+      <KeptScroll id={`song/${v.project.id}/mixer/`} scrollEnabled={!drag} showsVerticalScrollIndicator={false} style={u.grow}>
         <View style={{ height: tracks.length * STRIP + 66 }}>
           {tracks.map((t, i) => {
             const mine = drag?.from === i, on = t.id === v.trackId, ink = on ? C.ink : C.white, back = on ? colorOfTrack(t) : '#232723';
@@ -53,7 +54,7 @@ export function Mixer() {
           })}
           <View style={[s.side, { top: tracks.length * STRIP, height: 62 }]}><Tap label="Add track" onPress={() => nav.go({ name: 'newTrack' })} style={s.add}><Icon name="plus" size={21} /></Tap></View>
         </View>
-      </ScrollView>
+      </KeptScroll>
       <View style={s.foot}>
         <View style={s.master}><Tap label="Show the level of the whole song" on={!metered} onPress={() => { engine.feel(); st.meter(''); }} style={[s.whole, !metered && { backgroundColor: C.brandDark }]}><Txt style={{ fontSize: 13, fontWeight: '600', color: metered ? C.white : C.brand }}>Whole song</Txt></Tap><Master />
           <Tap label="Mastering" on={finished} onPress={() => { engine.feel(); st.set({ panel: 'master', mixer: false }); }} style={[s.wand, finished && { backgroundColor: C.brand }]}><Icon name="wand" size={18} color={finished ? C.ink : C.white} /></Tap>
@@ -145,6 +146,9 @@ function FxSwitch({ name, on, tone, onOpen, onSwitch }: { name: string; on: bool
 
 const STAND = 78, LEFT = 14; // as far from the edge as the way out of the studio
 export const STANDING = LEFT + STAND + 6;
+const PANEL_TOP = 60; // the heading of a panel stays where it is, above the strip
+/** What makes room for the strip: everything in a panel but its heading. */
+export function Beside({ children }: { children: ReactNode }) { const v = useStudio(); return <View style={[u.grow, stands(v) && v.panel !== 'voice' && { marginLeft: STANDING }]}>{children}</View>; }
 /** Does the strip stand on the left right now? Then what is beside it has less room. */
 export const stands = (v: ReturnType<typeof useStudio>): boolean => v.strip && v.tab === 'tracks' && !v.rack && !v.inner && ['voice', 'effects', 'pitch'].includes(v.panel);
 /** The width a panel has. The voice panel lets the strip lie over it. */
@@ -233,6 +237,6 @@ const s = StyleSheet.create({
   side: { position: 'absolute', right: 0, width: SIDE, height: STRIP - 2, alignItems: 'center', justifyContent: 'center' }, sideButton: { width: 46, height: 56, borderRadius: 14, alignItems: 'center', justifyContent: 'center' }, add: { width: 46, height: 46, borderRadius: 14, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
   foot: { borderTopWidth: 1, borderColor: C.line, backgroundColor: C.black }, master: { height: 48, paddingLeft: 12, paddingRight: 16, flexDirection: 'row', alignItems: 'center', gap: 8 }, whole: { height: 30, borderRadius: 15, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: C.glass },
   wand: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' },
-  stands: { position: 'absolute', left: LEFT, top: 0, bottom: 0, justifyContent: 'center', zIndex: 4 }, stand: { width: STAND, maxHeight: '100%', borderRadius: 14, alignItems: 'center', paddingBottom: 2, elevation: 8 }, arrow: { width: 44, height: 30, alignItems: 'center', justifyContent: 'center' },
+  stands: { position: 'absolute', left: LEFT, top: PANEL_TOP, bottom: 0, zIndex: 4 }, stand: { width: STAND, maxHeight: '100%', borderRadius: 14, alignItems: 'center', paddingBottom: 2, elevation: 8 }, arrow: { width: 44, height: 30, alignItems: 'center', justifyContent: 'center' },
   lying: { height: 86, marginHorizontal: 6, marginBottom: 4, borderRadius: 14, flexDirection: 'row', alignItems: 'center', paddingBottom: 4 },
 });

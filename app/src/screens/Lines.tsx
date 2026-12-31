@@ -3,10 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Animated, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
-import { gridSteps, snapFrame } from '../edit';
+import { snapLine } from '../edit';
 import { engine } from '../engine';
 import type { AutomationPoint, Track } from '../format';
 import { addPoint, drawnOn, movePoint, pointsOf, setPoints, targetOf, targetsOf, type Target } from '../lanes';
@@ -17,6 +17,8 @@ import { Bare, Menu, MenuButton, Tap, Txt, u, type MenuItem } from '../ui/parts'
 import { Playhead, useSongMotion } from '../ui/song';
 import { C, colorOfTrack, tint } from '../ui/theme';
 import { RATE } from '../ui/time';
+import { placeName } from '../trail';
+import { KeptScroll } from '../ui/keep';
 
 // Automation: a line under a track that moves one of its knobs. A tap puts a
 // point, a finger moves it, two taps take it away. Anywhere else a finger moves
@@ -39,7 +41,7 @@ export const LaneView = memo(function LaneView({ track, target, m, scale, top = 
   const hands = useMemo(() => {
     let mode: '' | 'point' | 'scrub' | 'done' = '', picked = -1, x0 = 0, y0 = 0, from = 0, begin = 0, gliding = false, tapped = 0, tappedAt = -1, last = 0, now: AutomationPoint[] = [], moved: AutomationPoint[] | null = null, sent = 0;
     const finger = new Finger(), high = LANE - 2 * PAD;
-    const snap = (f: number) => { const { v: n, scale: k } = act.current, to = n.snap ? snapFrame(n.project, f, gridSteps(n.project, k)) : Math.max(0, f); if (n.snap && to !== last) { if (last) engine.feel(); last = to; } return to; };
+    const snap = (f: number) => { const { v: n, scale: k } = act.current, to = n.snap ? snapLine(n.project, f, k) : Math.max(0, f); if (n.snap && to !== last) { if (last) engine.feel(); last = to; } return to; };
     const xOf = (f: number) => (f - from) * act.current.scale + act.current.middle, yOf = (q: AutomationPoint) => PAD + (1 - act.current.g!.place(q.value)) * high;
     const put = (list: AutomationPoint[], what: string) => st.line(act.current.track.id, act.current.target, list, what);
     const over = () => { onBusy(false); setLive(null); mode = 'done'; };
@@ -75,7 +77,7 @@ export const LaneView = memo(function LaneView({ track, target, m, scale, top = 
           else if (picked >= 0) tappedAt = picked;
           else {
             const at = from + (x0 - a.middle) / a.scale;
-            if (at >= -8 / a.scale) { const n = addPoint(now, a.v.snap ? snapFrame(a.v.project, at, gridSteps(a.v.project, a.scale)) : at, a.g.value(1 - (y0 - PAD) / high), a.g.step); engine.feel('press'); put(n.points, 'Added a point'); tappedAt = n.at; }
+            if (at >= -8 / a.scale) { const n = addPoint(now, a.v.snap ? snapLine(a.v.project, at, a.scale) : at, a.g.value(1 - (y0 - PAD) / high), a.g.step); engine.feel('press'); put(n.points, 'Added a point'); tappedAt = n.at; }
           }
         }
         moved = null; over();
@@ -135,13 +137,13 @@ export function AutomationPage() {
     <View style={u.grow}>
       <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Automation</Txt><MenuButton label="Add a line" onPress={() => setAdding(true)} style={u.bare}><Icon name="plus" /></MenuButton></View>
       <View style={u.grow}>
-        <ScrollView scrollEnabled={!busy} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
+        <KeptScroll id={placeName(v)} scrollEnabled={!busy} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
           {rows.map(({ t, g }) => <View key={`${t.id}/${g.id}`} style={{ marginBottom: 10 }}>
             <View style={s.head}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colorOfTrack(t) }} /><Txt lines={1} style={{ fontSize: 13, fontWeight: '600' }}>{t.name}</Txt><Txt lines={1} style={{ fontSize: 13, color: C.soft, flexShrink: 1 }}>{g.group}</Txt></View>
             <View style={{ height: LANE }}><LaneView track={t} target={g.id} m={m} scale={scale} onBusy={setBusy} /><PageChip track={t} g={g} /></View>
           </View>)}
           {!rows.length && <Txt style={s.none}>No lines yet</Txt>}
-        </ScrollView>
+        </KeptScroll>
         {rows.length > 0 && <Playhead left={width / 2} needed={false} />}
       </View>
       <Tap label={v.writing ? 'Stop writing my moves' : 'Record my moves'} on={v.writing} disabled={v.mode === 'recording'} onPress={st.toggleWriting} style={[s.write, v.writing && { backgroundColor: C.brand }]}><View style={{ width: 12, height: 12, borderRadius: v.writing ? 3 : 6, backgroundColor: v.writing ? C.ink : C.brand }} /><Txt style={{ fontWeight: '700', color: v.writing ? C.ink : C.white }}>{v.writing ? 'Recording my moves' : 'Record my moves'}</Txt></Tap>

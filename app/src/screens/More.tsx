@@ -18,7 +18,7 @@ import { unfinished } from '../master';
 import { findNotes, assetUri, coverUri, deleteFile, exportFile, type ExportType } from '../storage';
 import { studio, useStudio } from '../studio';
 import { Icon } from '../ui/icons';
-import { useKept } from '../ui/keep';
+import { KeptScroll, useKept } from '../ui/keep';
 import { Button, Card, Heading, Line, Round, Tap, Toggle, Txt, u } from '../ui/parts';
 import { C } from '../ui/theme';
 import { Working } from '../ui/Working';
@@ -96,7 +96,7 @@ export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
   return (
     <View style={u.grow}>
       <Top title="Export" />
-      <ScrollView ref={list} contentContainerStyle={{ padding: 14, paddingBottom: 20 }}>
+      <KeptScroll id="screen/export//" list={list} contentContainerStyle={{ padding: 14, paddingBottom: 20 }}>
         {made.length > 0 && <><View style={s.in}><Heading>{made.length === 1 ? 'Your file' : `Your ${made.length} files`}</Heading></View>
           <Card>{made.map((f, i) => <View key={f.uri}>{i > 0 && <Line />}<View style={[u.row, { paddingRight: 8 }]}><Txt lines={2} style={[u.grow, { fontWeight: '600', fontSize: 14 }]}>{f.name}</Txt><Round icon="share" label={`Share ${f.name}`} onPress={() => { void Sharing.shareAsync(f.uri, { mimeType: MIME[f.type] }); }} /></View></View>)}</Card>
           <Button label={made.length === 1 ? 'Save to Music folder' : 'Save all to Music folder'} icon="down" kind="white" style={{ marginTop: 10 }} onPress={place} />{placed ? <Txt style={{ color: C.brand, textAlign: 'center', marginTop: 10 }}>{placed}</Txt> : null}<View style={s.gap} /></>}
@@ -115,7 +115,7 @@ export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
           </View>}</Card>
         <View style={[s.in, s.gap, { flexDirection: 'row' }]}><View style={u.grow}><Heading>Release check</Heading></View><Txt style={{ fontWeight: '700', color: verdict === 'Ready' ? C.brand : '#FFC24A' }}>{verdict}</Txt></View>
         <View style={s.in}>{check && <View style={s.pair}><View style={u.grow}><Txt style={u.note}>Loudness</Txt><Txt style={s.number}>{check.lufs.toFixed(1)} LUFS</Txt></View><View style={u.grow}><Txt style={u.note}>Highest peak</Txt><Txt style={s.number}>{check.peakDb.toFixed(1)} dB</Txt></View></View>}<Txt style={{ color: C.soft, lineHeight: 21 }}>{advice}</Txt>{!check && <Button label="Check loudness" disabled={!!v.busy || !minutes} style={{ alignSelf: 'flex-start', marginTop: 12 }} onPress={listen} />}</View>
-      </ScrollView>
+      </KeptScroll>
       <View style={{ padding: 14, paddingTop: 6 }}>
         <Txt style={{ textAlign: 'center', fontSize: 14, color: C.soft, marginBottom: 10 }}>{!minutes ? 'Record or import something first' : files.length ? `About ${size} MB` : 'Pick at least one'}</Txt>
         <Button label={files.length > 1 ? `Export ${files.length} files` : 'Export'} kind="main" disabled={!files.length || !minutes || !!v.busy} style={{ minHeight: 56, borderRadius: 28 }} onPress={go} />

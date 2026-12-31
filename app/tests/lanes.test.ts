@@ -10,7 +10,7 @@ import { addEffect, applyPreset, PRESETS, removeEffect, UNITS } from '../src/eff
 import { createProject, newTrack, parseProject, serialiseProject, toEngineSong, type Asset, type AutomationPoint, type Project } from '../src/format.ts';
 import { addPoint, engineLanes, movePoint, setPoints, shiftLine, targetOf, targetsOf, thin, tidyLanes, tuneMoves, valueOn, writeMoves } from '../src/lanes.ts';
 import { addGroup, addShared, canListen, feeding, groupsOf, setListen, setOut, setSend, settleRoutes, sharedOf, soundTracks } from '../src/routes.ts';
-import { addPart, loopPart, movePart, partEnd, partName, partsOf, removePart } from '../src/sections.ts';
+import { addPart, loopPart, movePart, partEnd, partName, partsOf, removePart, setPart } from '../src/sections.ts';
 import { changeTune } from '../src/tune.ts';
 
 const asset = (id: string, frames: number): Asset => ({ id, file: `audio/${id}.wav`, kind: 'import', name: id, channels: 1, frames, sampleRate: 48000 });
@@ -70,10 +70,23 @@ test('a compressor can listen to another track, and forgets it when that one is 
   let p = song(); const id = p.tracks[0].id, kick = newTrack('Kick'); p = addEffect({ ...p, tracks: [...p.tracks, kick] }, id, UNITS.find((u) => u.id === 'comp')!)!.project; p = setListen(p, id, p.tracks[0].effects[0].id, kick.id);
   assert.equal(toEngineSong(p, (a) => a.file).song.tracks[0].effects[0].key, 2); assert.equal(settleRoutes(p), p); again(p); assert.ok(canListen('million.gate') && !canListen('million.eq')); assert.equal(settleRoutes({ ...p, tracks: p.tracks.slice(0, 2) }).tracks[0].effects[0].key, undefined);
 });
-test('song parts: names count up, a part ends where the next begins, and they keep their bars with the tempo', () => {
-  let p = song(); const bar = 96000; for (const [i, n] of ['Intro', 'Verse', 'Chorus', 'Verse'].entries()) p = addPart(p, i * 8 * bar, partName(p, n)).project; assert.deepEqual(partsOf(p).map((x) => x.name), ['Intro', 'Verse', 'Chorus', 'Verse 2']); again(p);
-  assert.equal(partEnd(p, partsOf(p)[0]), 8 * bar); assert.equal(partEnd(p, partsOf(p)[3]), Math.max(48000 * 60, 28 * bar)); assert.deepEqual(loopOf(loopPart(p, partsOf(p)[1])), { on: true, start: 8 * bar, end: 16 * bar }); assert.equal(partsOf(setTempo(p, 60))[1].startFrame, 16 * bar);
-  assert.equal(partsOf(movePart(p, partsOf(p)[1].id, 1e9))[1].startFrame, 16 * bar - bar / 4); assert.equal(partsOf(addPart(p, 8 * bar + 5, 'Hook').project).length, 4); for (const x of partsOf(p)) p = removePart(p, x.id); assert.equal(p.parts, undefined);
+test('song parts: a new one stands beside the last, they move and stretch like clips, and keep their bars with the tempo', () => {
+  let p = song(); const bar = 96000, at = (q: typeof p) => partsOf(q).map((x) => [x.name, x.startFrame / bar, x.lengthFrames / bar]); p = addPart(p, bar, partName(p, 'Intro')).project;
+  // Wherever the line is, the next ones follow the last.
+  for (const n of ['Verse', 'Chorus', 'Verse']) p = addPart(p, 3 * bar, partName(p, n)).project;
+  assert.deepEqual(at(p), [['Intro', 1, 8], ['Verse', 9, 8], ['Chorus', 17, 8], ['Verse 2', 25, 8]]); again(p);
+  const [intro, verse, chorus] = partsOf(p);
+  assert.equal(partEnd(verse), 17 * bar); assert.deepEqual(loopOf(loopPart(p, verse)), { on: true, start: 9 * bar, end: 17 * bar }); assert.deepEqual(at(setTempo(p, 60))[1], ['Verse', 18, 16]);
+  // An end is pulled, and room stays behind. What is under a part makes room, on both sides if it has to.
+  assert.deepEqual(at(setPart(p, verse.id, verse.startFrame, 13 * bar))[1], ['Verse', 9, 4]);
+  assert.deepEqual(at(movePart(p, intro.id, 11 * bar)), [['Verse', 9, 2], ['Intro', 11, 8], ['Chorus', 19, 6], ['Verse 2', 25, 8]]);
+  const short = setPart(p, intro.id, bar, 3 * bar), inside = movePart(short, intro.id, 19 * bar); assert.deepEqual(at(inside).slice(1, 4), [['Chorus', 17, 2], ['Intro', 19, 2], ['Chorus', 21, 4]]); again(inside);
+  assert.equal(partsOf(setPart(p, chorus.id, 0, 99 * bar)).length, 1); assert.equal(partsOf(setPart(p, chorus.id, 17 * bar, 0)).find((x) => x.id === chorus.id)!.lengthFrames, bar / 4);
+  for (const x of partsOf(p)) p = removePart(p, x.id); assert.equal(p.parts, undefined);
+});
+test('a song of 0.12 gives its parts an end', () => {
+  const old = JSON.parse(serialiseProject(song())); old.formatVersion = '0.12.0'; old.parts = [{ id: 'a', name: 'Intro', startFrame: 0 }, { id: 'b', name: 'Verse', startFrame: 384000 }];
+  const now = parseProject(JSON.stringify(old)).project; assert.deepEqual(partsOf(now).map((x) => x.lengthFrames), [384000, 48000 * 60 - 384000]);
 });
 test('lines of a voice are found between its pauses', () => {
   const shape = [...Array(20).fill(0), ...Array(60).fill(120), ...Array(6).fill(2), ...Array(40).fill(90), ...Array(40).fill(1), ...Array(50).fill(140), ...Array(2).fill(0)], l = linesIn(shape, 960); assert.equal(l.length, 2);

@@ -51,8 +51,8 @@ export function Button({ label, icon, onPress, kind = 'glass', disabled, style, 
   const color = own ?? (kind === 'main' ? C.ink : kind === 'white' ? C.black : C.white);
   return <Tap label={label} onPress={onPress} disabled={disabled} style={[u.button, u[kind], style]}>{icon && <Icon name={icon} color={color} />}<Text style={[u.buttonText, { color }]} numberOfLines={1}>{label}</Text></Tap>;
 }
-export const Toggle = ({ label, value, onChange, disabled }: { label: string; value: boolean; onChange: (on: boolean) => void; disabled?: boolean }) => (
-  <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value, disabled: !!disabled }} disabled={disabled} hitSlop={10} onPress={() => onChange(!value)} style={[u.toggle, value && { backgroundColor: C.brand }, disabled && u.off]}>
+export const Toggle = ({ label, value, onChange, disabled, color = C.brand }: { color?: string; label: string; value: boolean; onChange: (on: boolean) => void; disabled?: boolean }) => (
+  <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value, disabled: !!disabled }} disabled={disabled} hitSlop={10} onPress={() => onChange(!value)} style={[u.toggle, value && { backgroundColor: color }, disabled && u.off]}>
     <View style={[u.knob, value ? { right: 3, backgroundColor: C.black } : { left: 3 }]} />
   </Pressable>
 );

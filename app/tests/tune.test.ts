@@ -93,3 +93,16 @@ test('reading the notes the engine found', () => {
   const r = T.readNotes({ notes: '0,28800,5965,6000,0;28800,57600,6165,6300,1;60000,70000,6165,6165,3;', sung: '0000174d', result: '00001770' });
   assert.deepEqual(r.notes[1], { from: 28800, to: 57600, sung: 61.65, note: 63, edited: true, kept: false }); assert.ok(r.notes[2].kept); assert.deepEqual([...r.sung], [0, 5965]); assert.deepEqual([...r.result], [0, 6000]);
 });
+
+test('a track can have a key of its own, and the key of the song brings all of them back together', () => {
+  let p = song(); const a = voice(p).id; p = T.setKey(T.changeTune(p, a, { style: 'hard' }), { root: 0, scale: 'major' });
+  const text = (q: Project, id: string) => /notes=(\d+)/.exec(T.tuneText(q, q.tracks.find((t) => t.id === id)!))![1];
+  const two = E.copyTrack(p, a), b = two.tracks.find((t) => t.role === 'voice' && t.id !== a)!.id, before = text(two, a);
+  const own = T.setKey(two, { root: 2, scale: 'major' }, b);
+  assert.equal(own.key!.root, 0); assert.equal(text(own, a), before); assert.notEqual(text(own, b), before); parseProject(serialiseProject(own));
+  // Found by itself, the key of the song leaves a track alone that has its own. Chosen in Settings, it is for all.
+  assert.equal(text(T.setKey(own, { root: 5, scale: 'major' }, 'free'), b), text(own, b));
+  const all = T.setKey(own, { root: 5, scale: 'major' }); assert.equal(text(all, a), text(all, b)); assert.ok(all.tracks.every((t) => !('key' in t)));
+  // The same key as the song is no key of its own.
+  assert.ok(!('key' in T.setKey(own, { root: 0, scale: 'major' }, b).tracks.find((t) => t.id === b)!));
+});

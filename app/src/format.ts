@@ -12,7 +12,7 @@ import { masterChain } from './master.ts';
 import { editsText, sungUri, tuneText } from './tune.ts';
 
 export const FORMAT = 'million-studio-project';
-export const FORMAT_VERSION = '0.12.0';
+export const FORMAT_VERSION = '0.13.0';
 export const SAMPLE_RATE = 48000;
 export const TICKS_PER_BEAT = 960;
 
@@ -86,12 +86,12 @@ export interface Tune {
 }
 /** Mastering. `lufs` is how loud the mix was without it, and `mix` the sign of that mix, see mixSign. */
 export interface Finish { on: boolean; color: string; amount: number; lufs: number; mix: string }
-/** The one key of the song. `scale` "own" takes the notes from the list, 0 is C. */
+/** The key of the song, or of one track. `scale` "own" takes the notes from the list, 0 is C. */
 export interface SongKey { root: number; scale: string; notes?: number[]; cents?: number }
 /** A part of a track that goes to a shared effect, after its own volume. */
 export interface Send { to: string; gainDb: number }
-/** A part of the song on the ruler. It goes on until the next one. */
-export interface SongPart { id: string; name: string; startFrame: number }
+/** A part of the song on the ruler. Parts never lie on each other, and there may be room between them. */
+export interface SongPart { id: string; name: string; startFrame: number; lengthFrames: number }
 export interface Track {
   id: string;
   type: 'audio' | 'midi' | 'group' | 'shared'; // the last two have no clips: others play into a group, or give a part to a shared effect
@@ -105,6 +105,7 @@ export interface Track {
   solo: boolean;
   instrument?: { type: string; params: Record<string, number> };
   effects: Effect[];
+  key?: SongKey; // the key this track is tuned to. Left out: the key of the song
   tune?: Tune;
   effectsOff?: boolean;
   preset?: { id: string; edited?: boolean }; // where the effects came from, and whether they were changed since
@@ -270,6 +271,17 @@ const MIGRATIONS: { from: string; to: string; run: (p: Json) => void }[] = [
   { from: '0.10.0', to: '0.11.0', run() {} },
   // 0.12 lets a clip go on in silence behind its sound.
   { from: '0.11.0', to: '0.12.0', run() {} },
+  // 0.13 gives a track a key of its own, which may be left out, and every part of the song an end. Before, a part went on until the next one.
+  {
+    from: '0.12.0', to: '0.13.0',
+    run(p) {
+      if (!Array.isArray(p.parts)) return;
+      const all = p.parts.filter((x: Json) => Number.isSafeInteger(x?.startFrame)).sort((a: Json, b: Json) => a.startFrame - b.startFrame), meter = p.timeSignatures?.[0], bar = (48000 * 60 * (meter?.numerator ?? 4)) / (p.tempoMap?.[0]?.bpm ?? 120);
+      const end = Math.max(0, ...(p.tracks ?? []).flatMap((t: Json) => (t.clips ?? []).map((c: Json) => (c.startFrame ?? 0) + (c.lengthFrames ?? 0))));
+      all.forEach((x: Json, i: number) => { x.lengthFrames ??= Math.max(1, Math.round((all[i + 1]?.startFrame ?? Math.max(end, x.startFrame + 4 * bar)) - x.startFrame)); });
+      p.parts = all;
+    },
+  },
 ];
 
 export function tickToFrame(tick: number, tempo: { tick: number; bpm: number }[], ticksPerBeat = TICKS_PER_BEAT, rate = SAMPLE_RATE): number {
@@ -322,11 +334,12 @@ function validate(p: Json): void {
   if (!tempo.length || tempo[0].tick !== 0) bad('tempoMap');
   tempo.forEach((t, i) => { int(t.tick, 'tempo tick', i ? tempo[i - 1].tick + 1 : 0); num(t.bpm, 'bpm', 1, 1000); });
   list(p.timeSignatures, 'timeSignatures');
-  if (p.key !== undefined) {
-    int(p.key?.root, 'key'); if (p.key.root > 11 || typeof p.key.scale !== 'string') bad('key');
-    if (p.key.notes !== undefined) for (const n of list(p.key.notes, 'key notes')) { int(n, 'key note'); if ((n as unknown as number) > 11) bad('key note'); }
-    if (p.key.cents !== undefined) num(p.key.cents, 'tuning', -100, 100);
-  }
+  const inKey = (k: Json) => {
+    int(k?.root, 'key'); if (k.root > 11 || typeof k.scale !== 'string') bad('key');
+    if (k.notes !== undefined) for (const n of list(k.notes, 'key notes')) { int(n, 'key note'); if ((n as unknown as number) > 11) bad('key note'); }
+    if (k.cents !== undefined) num(k.cents, 'tuning', -100, 100);
+  };
+  if (p.key !== undefined) inKey(p.key);
   const effects = (v: unknown, where: string) => {
     const ids = new Set<string>();
     for (const e of list(v, `${where} effects`)) {
@@ -365,13 +378,14 @@ function validate(p: Json): void {
     int(o.from, 'origin start'); int(o.length, 'origin length', 1); num(o.semitones, 'transpose', -24, 24); num(o.speed, 'speed', 0.25, 4); num(o.denoise, 'denoise', 0, 1);
   }
   for (const l of list(p.lyrics, 'lyrics')) if (typeof l.id !== 'string' || typeof l.kind !== 'string' || typeof l.name !== 'string' || typeof l.text !== 'string') bad('lyrics');
-  if (p.parts !== undefined) { const ids = new Set<string>(); let last = -1; for (const x of list(p.parts, 'song parts')) { unique(ids, x.id, 'song part'); if (typeof x.name !== 'string') bad('song part'); int(x.startFrame, 'song part', last + 1); last = x.startFrame; } }
+  if (p.parts !== undefined) { const ids = new Set<string>(); let last = -1; for (const x of list(p.parts, 'song parts')) { unique(ids, x.id, 'song part'); if (typeof x.name !== 'string') bad('song part'); int(x.startFrame, 'song part', last + 1); int(x.lengthFrames, 'song part', 1); last = x.startFrame + x.lengthFrames - 1; } }
   const trackIds = new Set<string>(), clipIds = new Set<string>();
   for (const t of list(p.tracks, 'tracks')) {
     unique(trackIds, t.id, 'track id');
     if (!['voice', 'beat', 'other'].includes(t.role)) bad('track role');
     if (typeof t.name !== 'string' || typeof t.mute !== 'boolean' || typeof t.solo !== 'boolean') bad('track');
     if (t.color !== undefined && (typeof t.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(t.color))) bad('track colour');
+    if (t.key !== undefined) inKey(t.key);
     if (t.input !== undefined && typeof t.input !== 'string') bad('track microphone');
     if (t.effectsOff !== undefined && typeof t.effectsOff !== 'boolean') bad('track effects switch');
     if (t.preset !== undefined) { if (typeof t.preset?.id !== 'string' || (t.preset.edited !== undefined && typeof t.preset.edited !== 'boolean')) bad('effect preset'); }

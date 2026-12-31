@@ -4,7 +4,7 @@
 
 import * as DocumentPicker from 'expo-document-picker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { ask } from '../ask';
 import { songLength } from '../edit';
@@ -29,10 +29,12 @@ import { dayText, lengthText, momentText } from '../ui/time';
 
 // Home, Create, Songs and one song's own page.
 
+/** The lists as they were seen last, so a screen that is opened again is whole from its first moment. */
+const seen = new Map<boolean, S.SongInfo[]>();
 function useSongs(deleted = false) {
-  const [songs, setSongs] = useState<S.SongInfo[] | null>(null);
-  const load = useCallback(async () => setSongs(await S.listProjects(deleted)), [deleted]);
-  useEffect(() => { setSongs(null); void load(); return cloud().onSongs(() => void load()); }, [load]);
+  const [songs, setSongs] = useState<S.SongInfo[] | null>(() => seen.get(deleted) ?? null);
+  const load = useCallback(async () => { const now = await S.listProjects(deleted); seen.set(deleted, now); setSongs(now); }, [deleted]);
+  useEffect(() => { setSongs(seen.get(deleted) ?? null); void load(); return cloud().onSongs(() => void load()); }, [load]);
   return { songs, load };
 }
 
@@ -69,14 +71,14 @@ export function Home() {
         </View>}
         {songs && <View style={s.quicks}>{quick('New song', 'plus', () => start(() => nav.go({ name: 'newTrack' })), !last)}{quick('Record', 'mic', () => start(() => { studio().addVoice(); studio().set({ panel: 'voice' }); }))}{quick('Import', 'note', () => start(() => studio().importFile()))}{quick('Lyrics', 'pen', () => start(() => studio().set({ tab: 'lyrics' })))}</View>}
         {songs && songs.length > 1 && <View><View style={[s.pad, { flexDirection: 'row', alignItems: 'flex-start' }]}><View style={u.grow}><Heading>Recent songs</Heading></View><Tap label="See all songs" onPress={() => nav.go({ name: 'songs' })}><Txt style={{ fontWeight: '600', color: C.brand, marginTop: 3 }}>See all</Txt></Tap></View>
-          <Sideways><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recent}>
+          <Sideways><KeptScroll id="screen/home//recent/" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recent}>
             {songs.slice(1, 9).map((x) => <Tap key={x.id} label={`Open ${x.title}`} onPress={() => nav.go({ name: 'song', id: x.id })} onLongPress={held.hold(x)} style={{ width: 124 }}><Cover seed={x.id} uri={x.cover} size={124} /><Txt style={[u.rowTitle, { marginTop: 8 }]} lines={1}>{x.title}</Txt><Txt style={u.note} lines={1}>{dayText(x.modifiedAt).split(',')[0]}</Txt></Tap>)}
-          </ScrollView></Sideways></View>}
+          </KeptScroll></Sideways></View>}
         <View style={s.pad}><Tap label={`Idea for today. ${idea}`} onPress={() => nav.go({ name: 'guide', kind: 'Ideas' })} style={s.idea}><Txt style={{ fontSize: 13, fontWeight: '800', color: C.ink, opacity: 0.7 }}>Idea for today</Txt><Txt style={{ fontSize: 20, lineHeight: 26, fontWeight: '800', color: C.ink, marginTop: 6 }}>{idea}</Txt></Tap></View>
         <View><View style={s.pad}><Heading>Learn</Heading></View>
-          <Sideways><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recent}>
+          <Sideways><KeptScroll id="screen/home//learn/" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recent}>
             {[...SECTIONS.filter((x) => ['Chorus', 'Verse', 'Bridge', 'Hook'].includes(x.kind)).reverse().map((x) => [x.kind, `Write a ${x.kind.toLowerCase()}`, x.job]), ['Shapes', 'Song shapes that work', 'The order big songs follow']].map(([kind, title, job]) => <Tap key={kind} label={title} onPress={() => nav.go({ name: 'guide', kind })} style={s.learn}><Txt style={{ fontSize: 16, fontWeight: '800' }}>{title}</Txt><Txt lines={3} style={{ fontSize: 13, lineHeight: 18, color: C.soft, marginTop: 6 }}>{job}</Txt></Tap>)}
-          </ScrollView></Sideways></View>
+          </KeptScroll></Sideways></View>
         <View style={s.pad}><Heading>On the way</Heading><View style={u.pair}>
           {([['Sound packs', 'folder', () => nav.go({ name: 'later', id: 'library' })], ['Friends', 'user', () => studio().say('Making songs with friends comes later')]] as const).map(([label, icon, go]) => <Tap key={label} label={label} onPress={go} style={s.soon}><Icon name={icon} size={22} color={C.soft} /><Txt lines={1} style={{ fontWeight: '700', color: C.soft }}>{label}</Txt><Later style={{ position: 'absolute', right: 10, top: 10 }} /></Tap>)}
         </View></View>

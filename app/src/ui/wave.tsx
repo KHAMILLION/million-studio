@@ -70,5 +70,6 @@ export const ClipWave = memo(function ClipWave({ project, clip, scale, height, c
   const shape = useShape(project, clip.asset), width = clip.lengthFrames * scale, tiles = [];
   if (shape) for (let x = Math.max(0, Math.floor(from / TILE) * TILE); x < Math.min(width, to); x += TILE)
     tiles.push(<Tile key={x} shape={shape} source={clip.sourceStartFrame} scale={scale} x={x} width={Math.min(TILE, width - x)} height={height} color={color} gain={Math.pow(10, clip.gainDb / 20)} />);
-  return <View style={{ width, height }} pointerEvents="none">{tiles}</View>;
+  // Never as wide as the clip: a very wide view is more than some phones can draw.
+  return <View style={{ width: 1, height }} pointerEvents="none">{tiles}</View>;
 }, (a, b) => a.project.id === b.project.id && a.clip.asset === b.clip.asset && a.clip.sourceStartFrame === b.clip.sourceStartFrame && a.clip.lengthFrames === b.clip.lengthFrames && a.clip.gainDb === b.clip.gainDb && a.scale === b.scale && a.height === b.height && a.color === b.color && a.from === b.from && a.to === b.to);

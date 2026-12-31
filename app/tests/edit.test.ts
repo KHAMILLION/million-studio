@@ -76,6 +76,8 @@ test('moving to another track takes everything along', () => {
 test('snap goes to the nearest beat and stays exact over a long song', () => {
   const p = E.setTempo(createProject('x'), 93); const beat = E.framesPerBeat(p);
   assert.equal(E.snapFrame(p, beat * 700.4), Math.round(beat * 700)); assert.equal(E.snapFrame(p, beat * 2.3, 4), Math.round(beat * 2.25)); assert.equal(E.snapFrame(p, -5), 0);
+  // What snaps lands on a line that can be seen: parts of a beat close up, whole bars from far away.
+  const bar = E.framesPerBar(p); assert.equal(E.gridLine(p, 200 / beat), beat / 4); assert.equal(E.gridLine(p, 30 / beat), beat); assert.equal(E.gridLine(p, 5 / beat), bar); assert.equal(E.gridLine(p, 1 / beat), bar * 4); assert.equal(E.snapLine(p, bar * 2.6, 5 / beat), Math.round(bar * 3));
 });
 test('instrumental, acapella and stems hold the right tracks', () => {
   const p = E.setTrack(song(), song().tracks[0].id, {}), parts = (q: Project) => toEngineSong(q, (a) => a.file).song.tracks.map((t) => !t.mute);

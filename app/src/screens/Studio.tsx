@@ -26,11 +26,12 @@ import { Advanced } from './Advanced';
 import { MasteringPanel, TunerPanel } from './Master';
 import { ClipTool } from './ClipTool';
 import { EffectsPanel, Rack } from './Effects';
-import { Mixer, STANDING, stands, TrackStrip } from './Mixer';
+import { Mixer, stands, TrackStrip } from './Mixer';
 import { PitchPanel } from './Pitch';
 import { TakesPanel, VoicePanel } from './Panels';
 import { StudioSettings } from './Settings';
 import { Ruler, Tracks } from './Timeline';
+import { KeptScroll } from '../ui/keep';
 
 // The studio: four tabs on top, the song in the middle, the controls below.
 
@@ -66,7 +67,7 @@ export function StudioScreen() {
   const active: Record<string, boolean> = { voice: track?.role === 'voice' && track.clips.length > 0, effects: !!track && fxOn(track), pitch: !!track && tuned(track) };
   // The effects of a track, one by one, have the whole screen. The controls stay where the thumb is.
   if (v.tab === 'tracks' && v.panel === 'effects' && v.rack) return <Come key="rack" from={60} style={u.grow}><View style={[u.grow, { paddingTop: edge.top ? 0 : 6, paddingBottom: edge.bottom || keys ? 0 : 6 }]}><View style={[u.grow, { overflow: 'hidden' }]}><Rack /></View>{!keys && v.writing && <Writing />}{!keys && v.strip && <TrackStrip standing={false} />}{!keys && <Transport />}</View></Come>;
-  const standing = stands(v), beside = standing && v.panel !== 'voice';
+  const standing = stands(v);
   return (
     <View style={[u.grow, { paddingTop: edge.top ? 0 : 8, paddingBottom: edge.bottom || keys ? 0 : 6 }]}>
       <View style={s.head}>
@@ -77,18 +78,18 @@ export function StudioScreen() {
       {(v.tab === 'tracks' || v.tab === 'lyrics' || (v.tab === 'advanced' && v.page === 'automation')) && <Ruler />}
       <View style={[u.grow, { overflow: 'hidden' }]}>
         {v.tab !== 'tracks' ? <Come key={v.tab} from={26} style={u.grow}>{v.tab === 'lyrics' ? <Lyrics /> : v.tab === 'settings' ? <StudioSettings /> : <Advanced />}</Come>
-          : v.panel ? <SlidePanel under={<Tracks />}><View style={[u.grow, beside && { marginLeft: STANDING }]}>{v.panel === 'voice' ? <VoicePanel /> : v.panel === 'effects' ? <EffectsPanel /> : v.panel === 'pitch' ? <PitchPanel /> : v.panel === 'master' ? <MasteringPanel /> : v.panel === 'tuner' ? <TunerPanel /> : <TakesPanel />}</View></SlidePanel>
+          : v.panel ? <SlidePanel under={<Tracks />}><View style={u.grow}>{v.panel === 'voice' ? <VoicePanel /> : v.panel === 'effects' ? <EffectsPanel /> : v.panel === 'pitch' ? <PitchPanel /> : v.panel === 'master' ? <MasteringPanel /> : v.panel === 'tuner' ? <TunerPanel /> : <TakesPanel />}</View></SlidePanel>
           : <><Tracks />{v.mixer && <SlideMixer><Mixer /></SlideMixer>}</>}
         {standing && <TrackStrip standing />}
       </View>
-      {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && <View style={s.voice}><Pills style={s.pills} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: s.pill, face: (on) => <><Icon name={icon} size={21} color={on ? C.black : C.white} />{active[id] && <View style={[s.pillDot, on && { backgroundColor: C.black }]} />}</> }))} /></View>}
+      {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && <View style={s.voice}><Pills style={s.pills} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: s.pill, face: (on) => <><Icon name={icon} size={21} color={on ? C.black : C.white} />{active[id] && <View style={[s.pillDot, on && { backgroundColor: C.black }]} />}</> }))} /><View style={u.grow} />{!recording && <Tap label="Hear yourself. Comes later" onPress={() => { engine.feel(); void st.stop().then(() => nav.go({ name: 'later', id: 'hearing' })); }} style={s.ears}><Icon name="phones" size={21} color={C.soft} /><Txt style={{ fontSize: 10, fontWeight: '700', color: C.soft }}>Later</Txt></Tap>}</View>}
       {!keys && v.strip && !standing && <TrackStrip standing={false} />}
       {!keys && <Transport />}</>}
     </View>
   );
 }
 const TABS: [Tab, string, IconName][] = [['tracks', 'Tracks', 'arrange'], ['lyrics', 'Lyrics', 'book'], ['advanced', 'Advanced', 'rack'], ['settings', 'Settings', 'gear']];
-const PANELS: [Panel, string, IconName][] = [['voice', 'Voice', 'mic'], ['effects', 'Effects', 'knob'], ['pitch', 'Pitch', 'tuned']];
+const PANELS: [Panel, string, IconName][] = [['voice', 'Voice', 'mic'], ['effects', 'Effects', 'fx'], ['pitch', 'Pitch', 'voices']];
 
 /** While knobs write their lines, this says so and stops it. */
 const Writing = () => <Tap label="Stop recording moves" onPress={() => studio().toggleWriting()} style={s.writing}><View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: C.bad }} /><Txt style={{ fontSize: 13, fontWeight: '600', flex: 1 }}>Recording my moves</Txt><Icon name="x" size={14} color={C.soft} /></Tap>;
@@ -126,10 +127,10 @@ function Lyrics() {
   const write = () => { const last = st.view.project.lyrics[lyrics.length - 1]; if (last) { setAgain((n) => n + 1); setFresh(last.id); return; } const id = newId('l'); setFresh(id); put([{ id, kind: '', name: '', text: '' }]); };
   return (
     <View style={u.grow}>
-      <ScrollView ref={list} keyboardShouldPersistTaps="always" scrollEventThrottle={32} onScroll={(e) => { view.current.y = e.nativeEvent.contentOffset.y; }} onLayout={(e) => { view.current.high = e.nativeEvent.layout.height; }} contentContainerStyle={{ padding: 20, paddingBottom: 0, flexGrow: 1 }}>
+      <KeptScroll id={`song/${v.project.id}/lyrics/`} list={list} keyboardShouldPersistTaps="always" scrollEventThrottle={32} onScroll={(e) => { view.current.y = e.nativeEvent.contentOffset.y; }} onLayout={(e) => { view.current.high = e.nativeEvent.layout.height; }} contentContainerStyle={{ padding: 20, paddingBottom: 0, flexGrow: 1 }}>
         {lyrics.map((l) => <LyricBox key={l.id} item={l} write={fresh === l.id ? again + 1 : 0} typing={keys > 0} onPlace={(y) => places.current.set(l.id, y)} onLine={(n) => reveal(l.id, n)} onFocus={() => { at.current = l.id; }} onLabel={() => setLabel(l.id)} onMenu={() => setMenu(l.id)} onText={(text, undo) => put(st.view.project.lyrics.map((x) => (x.id === l.id ? { ...x, text } : x)), undo)} />)}
         <Pressable accessibilityRole="button" accessibilityLabel="Write here" onPress={write} style={{ flex: 1, minHeight: 140 }}>{!lyrics.length && <Txt style={{ fontSize: 22, fontWeight: '700', color: C.faint }}>Write your song</Txt>}</Pressable>
-      </ScrollView>
+      </KeptScroll>
       <View style={s.adding}><ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={s.sections}>
         {ADD_ORDER.map((kind) => <Tap key={kind} label={`Add ${kind}`} onPress={() => add(kind)} style={[s.section, { backgroundColor: shade(kind).bg }]}><Icon name="plus" size={13} color={shade(kind).ink} /><Txt style={{ fontSize: 13, fontWeight: '700', color: shade(kind).ink }}>{kind}</Txt></Tap>)}
       </ScrollView></View>
@@ -168,7 +169,7 @@ function LyricBox({ item, write, typing: open, onPlace, onLine, onFocus, onLabel
 const s = StyleSheet.create({
   head: { height: 56, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, tabs: { flexDirection: 'row', padding: 2, borderRadius: 21, backgroundColor: C.glass }, tab: { width: 52, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   writing: { height: 34, marginHorizontal: 12, marginBottom: 4, borderRadius: 17, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 9, backgroundColor: '#2A1212' }, fix: { height: 48, paddingLeft: 4, paddingRight: 12, flexDirection: 'row', alignItems: 'center' },
-  voice: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 6, flexDirection: 'row' }, pills: { flexDirection: 'row', padding: 2, borderRadius: 22, backgroundColor: C.glass }, pill: { width: 58, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' }, pillDot: { position: 'absolute', right: 10, top: 7, width: 7, height: 7, borderRadius: 4, backgroundColor: C.brand },
+  ears: { height: 42, minWidth: 48, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 5 }, voice: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 6, flexDirection: 'row' }, pills: { flexDirection: 'row', padding: 2, borderRadius: 22, backgroundColor: C.glass }, pill: { width: 58, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' }, pillDot: { position: 'absolute', right: 10, top: 7, width: 7, height: 7, borderRadius: 4, backgroundColor: C.brand },
   transport: { height: 56, paddingHorizontal: 8, paddingBottom: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, rec: { width: 46, height: 46, borderRadius: 23, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' },
   adding: { height: 52, borderTopWidth: 1, borderColor: C.line }, sections: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14 }, section: { height: 34, borderRadius: 17, paddingLeft: 10, paddingRight: 13, flexDirection: 'row', alignItems: 'center', gap: 5 },
   lyricTop: { flexDirection: 'row', alignItems: 'center', gap: 8, marginRight: -12 }, kindTag: { borderRadius: 13, height: 26, paddingLeft: 11, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 4 },

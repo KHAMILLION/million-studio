@@ -422,7 +422,7 @@ export const keepChosen = (p: Project, id: string): Project => edit(p, id, (g) =
 
 /** Sound stays where it is. The loop and the parts of the song keep their bars, so they move with the tempo. */
 export function setTempo(p: Project, bpm: number): Project {
-  const same = { ...p, tempoMap: [{ tick: 0, bpm: Math.round(Math.max(40, Math.min(240, bpm)) * 10) / 10 }] }, by = tempoOf(p) / tempoOf(same), next: Project = p.parts ? { ...same, parts: p.parts.map((x) => ({ ...x, startFrame: Math.round(x.startFrame * by) })) } : same, loop = p.settings.loop ? loopOf(p) : null;
+  const same = { ...p, tempoMap: [{ tick: 0, bpm: Math.round(Math.max(40, Math.min(240, bpm)) * 10) / 10 }] }, by = tempoOf(p) / tempoOf(same), next: Project = p.parts ? { ...same, parts: p.parts.map((x) => ({ ...x, startFrame: Math.round(x.startFrame * by), lengthFrames: Math.round((x.startFrame + x.lengthFrames) * by) - Math.round(x.startFrame * by) })) } : same, loop = p.settings.loop ? loopOf(p) : null;
   return loop ? setLoop(next, { ...loop, start: loop.start * by, end: loop.end * by }) : next;
 }
 export interface Loop { on: boolean; start: number; end: number }
@@ -450,6 +450,10 @@ export const setBeatsPerBar = (p: Project, numerator: number, denominator = 4): 
 export const framesPerBeat = (p: Project) => (p.sampleRate * 60) / tempoOf(p);
 export const framesPerBar = (p: Project) => framesPerBeat(p) * beatsPerBar(p);
 export const snapFrame = (p: Project, frame: number, stepsPerBeat = 1): number => { const s = framesPerBeat(p) / stepsPerBeat; return Math.max(0, Math.round(Math.round(frame / s) * s)); };
+
+/** The finest line that can be seen at this zoom, in frames. What snaps lands on what is seen. */
+export const gridLine = (p: Project, scale: number): number => { const beat = framesPerBeat(p), bar = framesPerBar(p); return [beat / gridSteps(p, scale), beat, bar, bar * 2, bar * 4, bar * 8, bar * 16].find((n) => n * scale >= 11) ?? bar * 32; };
+export const snapLine = (p: Project, frame: number, scale: number): number => { const s = gridLine(p, scale); return Math.max(0, Math.round(Math.round(frame / s) * s)); };
 
 /** How many lines the ruler and the snap have for each beat, so that they are never too close to use. */
 export const gridSteps = (p: Project, scale: number): number => { const w = framesPerBeat(p) * scale; return w > 160 ? 4 : w > 90 ? 2 : 1; };

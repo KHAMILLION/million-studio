@@ -22,7 +22,7 @@ import { canListen, isSound } from '../routes';
 import { KnobDots } from '../ui/KnobDots';
 import { useLinedParams } from '../ui/lined';
 import { UnitPicture } from '../ui/Unit';
-import { useRoom } from './Mixer';
+import { Beside, useRoom } from './Mixer';
 import { PanelTop } from './Panels';
 
 // Effects. In front: presets with a picture, and one blend. Behind the sliders
@@ -36,7 +36,7 @@ export const Star = ({ id, name }: { id: string; name: string }) => { const on =
 /** How much of all effects together is heard. Two taps bring back all of it. */
 const Blend = memo(function Blend({ track }: { track: Track }) {
   const [live, setLive] = useState<number | null>(null), st = studio(), v = useStudio(), now = live ?? blendOf(track), round = (x: number) => Math.round(x * 100) / 100;
-  return <View style={s.blend}><Txt style={{ fontSize: 14, fontWeight: '600' }}>Blend</Txt><View style={u.grow}><Slider label="Blend" value={blendOf(track)} rest={1} text={pc(now)} color={C.brand} onChange={(x) => { setLive(round(x)); st.fx(setBlend(v.project, track.id, round(x)), '', true); }} onDone={(x) => { setLive(null); st.fx(setBlend(v.project, track.id, round(x)), 'Changed effects'); }} /></View><Txt style={s.percent}>{pc(now)}</Txt></View>;
+  return <View style={s.blend}><Txt style={{ fontSize: 14, fontWeight: '600' }}>Blend</Txt><View style={u.grow}><Slider label="Blend" value={blendOf(track)} rest={1} text={pc(now)} color={colorOfTrack(track)} onChange={(x) => { setLive(round(x)); st.fx(setBlend(v.project, track.id, round(x)), '', true); }} onDone={(x) => { setLive(null); st.fx(setBlend(v.project, track.id, round(x)), 'Changed effects'); }} /></View><Txt style={s.percent}>{pc(now)}</Txt></View>;
 });
 
 /** What can be done with a preset, from its dots and by holding it. */
@@ -84,7 +84,9 @@ export function EffectsPanel() {
     <View style={u.grow}>
       <PanelTop title={track.name} right={<Bare icon="search" label="Search presets" onPress={() => setFind(find === null ? '' : null)} />} />
       {find !== null ? <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}><SearchField value={find} onChange={setFind} hint="Search presets" auto={!find} onClose={() => setFind(null)} /></View>
-        : <Sideways><ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={s.tabs}>
+        : null}
+      <Beside>
+      {find === null && <Sideways><ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={s.tabs}>
           {FRONT.map((x) => <View key={x} onLayout={(e) => { places.current.set(x, e.nativeEvent.layout.x); }}><Tap label={x === 'star' ? 'Favourites' : x} on={tab === x} onPress={() => { engine.feel(); setTab(x); }} style={[s.tab, tab === x && { borderColor: C.white }]}>{x === 'star' ? <Icon name={tab === x ? 'starred' : 'star'} size={20} /> : <Txt style={[s.tabText, tab === x && { color: C.white }]}>{x}</Txt>}</Tap></View>)}
         </ScrollView></Sideways>}
       <Pages at={find === null ? FRONT.indexOf(tab) : 0} count={find === null ? FRONT.length : 1} onGo={(i) => setTab(FRONT[i])}>
@@ -94,7 +96,7 @@ export function EffectsPanel() {
       <View style={s.now}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           {has && <PresetCover name={chosen?.cover ?? 'lead'} size={48} radius={12} />}
-          <View style={u.grow}><View style={{ flexDirection: 'row', alignItems: 'center', height: 24 }}><Txt lines={1} style={{ fontWeight: '700', fontSize: 16, flexShrink: 1 }}>{name}</Txt>{has && chosen && !track.preset?.edited && <Tap label={st.loves(chosen.id) ? `${chosen.name} is a favourite` : `Make ${chosen.name} a favourite`} on={st.loves(chosen.id)} onPress={() => st.love(chosen.id)} style={s.starred}><Icon name={st.loves(chosen.id) ? 'starred' : 'star'} size={19} color={st.loves(chosen.id) ? C.brand : C.white} /></Tap>}</View><Txt lines={1} style={u.note}>{!has ? 'As it was recorded' : !on ? 'Off' : track.preset?.edited || !chosen ? 'Your own settings' : chosen.about}</Txt></View>
+          <View style={u.grow}><View style={{ flexDirection: 'row', alignItems: 'center', height: 24 }}><Txt lines={1} style={{ fontWeight: '700', fontSize: 16, flexShrink: 1 }}>{name}</Txt>{has && chosen && <Tap label={st.loves(chosen.id) ? `${chosen.name} is a favourite` : `Make ${chosen.name} a favourite`} on={st.loves(chosen.id)} onPress={() => st.love(chosen.id)} style={s.starred}><Icon name={st.loves(chosen.id) ? 'starred' : 'star'} size={19} color={st.loves(chosen.id) ? C.brand : C.white} /></Tap>}</View><Txt lines={1} style={u.note}>{!has ? 'As it was recorded' : !on ? 'Off' : track.preset?.edited || !chosen ? 'Your own settings' : chosen.about}</Txt></View>
           {has && <Tap label="Edit effects" onPress={() => st.set({ rack: 'chain', unit: track.effects[0].id })} style={s.edit}><Icon name="tune" size={19} /></Tap>}
           {has && <View style={{ marginHorizontal: -8 }}><Dots label="Options for these effects" onPress={() => menu.show('chain')} /></View>}
         </View>
@@ -104,6 +106,7 @@ export function EffectsPanel() {
         </View>
         {has && <View style={{ marginTop: 6 }}><Blend track={track} /></View>}
       </View>
+      </Beside>
       {menu.menu}
     </View>
   );
@@ -115,7 +118,7 @@ export function SearchField({ value, onChange, hint, onClose, auto = true }: { v
 
 // ---- The chain, over the whole screen ----
 
-/** The units of a track in their order. Hold one and slide it to another place. */
+/** The units of a track in their order. Hold one, it gets smaller, and slide it to another place. */
 const Strip = memo(function Strip({ track, unit }: { track: Track; unit: string }) {
   const st = studio(), v = useStudio(), WIDE = 70, x = useRef(new Animated.Value(0)).current, [held, setHeld] = useState(-1), [to, setTo] = useState(-1), list = useRef<ScrollViewInstance>(null), wide = useRef(300), scrolled = useRef(0);
   const act = useRef({ track, p: v.project }); act.current = { track, p: v.project };
@@ -143,7 +146,7 @@ const Strip = memo(function Strip({ track, unit }: { track: Track; unit: string 
       <View {...hands} style={{ width: track.effects.length * WIDE, height: 60 }}>
         {track.effects.map((e, i) => {
           const q = unitOf(e.type), shift = held < 0 || i === held ? 0 : i > held && i <= to ? -WIDE : i < held && i >= to ? WIDE : 0;
-          return <Animated.View key={e.id} pointerEvents="none" accessible accessibilityRole="button" accessibilityLabel={`Show ${q?.name ?? e.type}`} accessibilityState={{ selected: e.id === unit }} style={[s.small, { left: i * WIDE + shift, borderColor: e.id === unit ? C.brand : 'transparent' }, i === held && { zIndex: 3, elevation: 8, transform: [{ translateX: x }, { scale: 1.12 }] }]}><View style={!e.enabled || track.effectsOff ? { opacity: 0.35 } : undefined}>{q && <Face id={q.id} width={56} />}</View></Animated.View>;
+          return <Animated.View key={e.id} pointerEvents="none" accessible accessibilityRole="button" accessibilityLabel={`Show ${q?.name ?? e.type}`} accessibilityState={{ selected: e.id === unit }} style={[s.small, { left: i * WIDE + shift, borderColor: e.id === unit ? colorOfTrack(track) : 'transparent' }, i === held && { zIndex: 3, elevation: 8, transform: [{ translateX: x }, { scale: 0.78 }] }]}><View style={!e.enabled || track.effectsOff ? { opacity: 0.35 } : undefined}>{q && <Face id={q.id} width={56} />}</View></Animated.View>;
         })}
       </View>
     </ScrollView></Sideways>
@@ -188,7 +191,7 @@ export function Rack() {
       <View style={{ paddingHorizontal: 16 }}><Blend track={track} /></View>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 12, gap: 8 }}><Strip track={track} unit={v.unit} /><Tap label="Add effect" disabled={track.effects.length >= MOST_UNITS} onPress={() => st.set({ rack: 'add' })} style={s.add}><Icon name="plus" size={21} /></Tap></View>
       <Pages at={at} count={track.effects.length} onGo={(i) => st.set({ unit: track.effects[i]?.id ?? v.unit })}>
-        <ScrollView contentContainerStyle={{ paddingBottom: 14 }} showsVerticalScrollIndicator={false}>
+        <KeptScroll key={e.id} id={`${placeName(v)}${e.id}/`} contentContainerStyle={{ paddingBottom: 14 }} showsVerticalScrollIndicator={false}>
           <View style={s.name}><Toggle label={unit.name} value={e.enabled && !track.effectsOff} onChange={(enabled) => { engine.feel(); st.fx(changeEffect(v.project, track.id, e.id, { enabled }), 'Changed effects'); }} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 16, fontWeight: '700' }}>{unit.name}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{unit.kind}</Txt></View>
             <Bare icon="info" label="What the controls do" onPress={() => setHelp(true)} /><Star id={unit.id} name={unit.name} /><Bare icon="trash" label={`Remove ${unit.name}`} onPress={() => st.removeUnit(e.id)} /></View>
           <View style={[{ alignItems: 'center', marginTop: 2 }, (!e.enabled || !!track.effectsOff) && { opacity: 0.55 }]}><UnitPicture key={unit.id} unit={unit} effect={{ ...e, params: now, enabled: e.enabled && !track.effectsOff }} W={W} bpm={bpm} onTurn={turn} onSwitch={() => st.fx(changeEffect(v.project, track.id, e.id, { enabled: !e.enabled }), 'Changed effects')} /></View>
@@ -199,7 +202,7 @@ export function Rack() {
           {unit.id === 'motion' && <Pills style={s.kinds} mark={{ top: 3, bottom: 3, borderRadius: 10 }} value={String(Math.round(e.params.kind ?? 0))} onPick={(k) => { engine.feel(); turn({ ...lined, kind: Number(k) }, true); }} items={KINDS.map((label, i) => ({ id: String(i), label, style: { width: (width - 38) / 3, height: 36, alignItems: 'center', justifyContent: 'center' }, face: (on) => <Txt style={{ fontSize: 14, fontWeight: '600', color: on ? C.black : C.white }}>{label}</Txt> }))} />}
           <View style={s.tiles}>{knobs.map((n) => <View key={n.key} style={{ width: (width - 40) / 2 }}><Value track={track.id} effect={e.id} knob={n} small={small} value={now[n.key] ?? n.rest} text={text(n)} onTurn={(x) => turn({ ...lined, [n.key]: x }, false)} onDone={(x) => turn({ ...lined, [n.key]: x }, true)} /></View>)}
             {unit.knobs.some((n) => n.more) && !more && <Tap label="More controls" onPress={() => setMore(true)} style={[s.tile, s.moreTile, { width: (width - 40) / 2 }]}><Txt style={{ fontSize: 13, fontWeight: '600' }}>More</Txt><Icon name="chev" size={15} /></Tap>}</View>
-        </ScrollView>
+        </KeptScroll>
       </Pages>
       {help && <Sheet title={unit.name} onClose={() => setHelp(false)}><View style={{ paddingHorizontal: 22, gap: 14, paddingBottom: 8 }}><Txt style={{ color: C.soft }}>{unit.about}</Txt>{unit.knobs.map((n) => <View key={n.key}><Txt style={{ fontWeight: '700' }}>{n.name}</Txt><Txt style={{ color: C.soft, marginTop: 2, lineHeight: 20 }}>{n.help}</Txt></View>)}</View></Sheet>}
       {menu.menu}

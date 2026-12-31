@@ -518,14 +518,14 @@ export class Studio {
   };
 
   // ---- Song parts ----
-  /** Marks a part at the line, or where the finger was. With snap on, it begins with a bar. */
+  /** A new part beside the last one. The first begins at the line, with a bar when snap is on. */
   addPart = (name: string, at = this.clock.position): void => {
     const p = this.view.project, bar = E.framesPerBar(p), frame = this.view.snap ? Math.round(Math.round(at / bar) * bar) : at;
     engine.feel('press');
-    this.edit(P.addPart(p, frame, P.partName(p, name)).project, 'Marked a part', { sound: false });
+    this.edit(P.addPart(p, frame, P.partName(p, name)).project, 'Added a part', { sound: false });
   };
   parts = (next: Project, what: string): void => this.edit(next, what, { sound: false });
-  loopPart = (id: string): void => { const x = P.partsOf(this.view.project).find((q) => q.id === id); if (x) { this.loop({ on: true, start: x.startFrame, end: P.partEnd(this.view.project, x) }); if (this.view.mode === 'stopped') this.seek(x.startFrame); } };
+  loopPart = (id: string): void => { const x = P.partsOf(this.view.project).find((q) => q.id === id); if (x) { this.loop({ on: true, start: x.startFrame, end: P.partEnd(x) }); if (this.view.mode === 'stopped') this.seek(x.startFrame); } };
 
   // ---- One line sung again ----
   private linesOf = new Map<string, { from: number; to: number }[]>(); // the lines in a sound, once they were looked for
@@ -715,7 +715,7 @@ export class Studio {
       if ((await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) !== PermissionsAndroid.RESULTS.GRANTED) throw new Error('The tuner needs the microphone. Please allow it in Android settings.');
       if (this.view.panel !== 'tuner') return;
       await player().close();
-      const chosen = this.view.settings.input, input = chosen && engine.inputs().find((x) => x.kind === chosen);
+      const chosen = this.view.settings.input ?? 'phone', input = engine.inputs().find((x) => x.kind === chosen);
       engine.setInputDevice(input ? input.id : 0);
       await engine.listenStart();
       this.ears = true;
@@ -780,7 +780,7 @@ export class Studio {
   };
   /** The clip that comes after this one on its track. */
   nextClip = (id: string): string => { const f = E.findRegion(this.view.project, id); return (f && E.regions(this.view.project, f.track).filter((r) => r.start >= f.region.end - 2).sort((a, b) => a.start - b.start)[0]?.id) ?? ''; };
-  /** Puts the copied clips exactly at the line, on the chosen track. What lies there makes room. The line moves behind them, so pasting again repeats them. */
+  /** Puts the copied clips exactly at the line, on the chosen track. What lies there makes room. The line and the screen stay where they are. */
   paste = (): void => {
     const c = this.view.copied, r = c && E.pasteRegions(this.view.project, c, this.view.trackId, Math.round(this.clock.position));
     if (!c || !r) return;
@@ -788,7 +788,6 @@ export class Studio {
     this.edit(r.project, r.ids.length > 1 ? 'Pasted clips' : 'Pasted a clip');
     this.choose(r.ids);
     this.set({ spot: false, copied: { ...c, ids: r.ids } });
-    if (this.view.mode === 'stopped') this.seek(r.end);
   };
 
   // ---- Pitch correction ----
@@ -827,18 +826,18 @@ export class Studio {
   tuneStyle = (style: string, change: Partial<Tune> = {}): Promise<unknown> => this.run('', async () => {
     const id = this.view.trackId, before = this.view.project;
     let p = before, said = '';
-    if (!p.key) { const k = await this.hearKey(p); if (k) { p = T.setKey(p, k.key); said = `${T.keyName(k.key)}, from ${k.from}`; } }
+    if (!T.keyOf(p, p.tracks.find((t) => t.id === id))) { const k = await this.hearKey(p); if (k) { p = T.setKey(p, k.key, 'free'); said = `${T.keyName(k.key)}, from ${k.from}`; } }
     p = T.changeTune(p, id, { ...change, style });
     await this.listen(p);
     this.edit(p, `Voice style: ${T.STYLES.find((x) => x.id === style)?.name ?? style}`, { sound: false });
     this.heardTune(p, p.key === before.key ? [id] : p.tracks.filter(T.tuned).map((t) => t.id));
     if (said) this.say(said, null, true);
   });
-  /** The key of the song. Every tuned track follows at once. */
-  setKey = (key: SongKey): void => {
-    const p = T.setKey(this.view.project, key);
-    this.edit(p, 'Changed the key', { sound: false });
-    this.heardTune(p, p.tracks.filter(T.tuned).map((t) => t.id));
+  /** The key of the song, which every track follows. With a track, only that one is tuned to it. */
+  setKey = (key: SongKey, track = ''): void => {
+    const p = T.setKey(this.view.project, key, track || 'all');
+    this.edit(p, track ? 'Changed the key of a track' : 'Changed the key', { sound: false });
+    this.heardTune(p, p.tracks.filter((t) => T.tuned(t) && (!track || t.id === track)).map((t) => t.id));
   };
   /** The key of one sound: a beat is heard as a whole, a voice by the notes it holds. Null when it does not say. */
   private async keyOf(p: Project, a: Asset, voice: boolean): Promise<SongKey | null> {
@@ -859,10 +858,10 @@ export class Studio {
     }
     return null;
   }
-  findKey = (): Promise<unknown> => this.run('', async () => {
+  findKey = (track = ''): Promise<unknown> => this.run('', async () => {
     const k = await this.hearKey(this.view.project);
     if (!k) { this.say(this.view.project.tracks.some((t) => t.clips.length) ? 'No clear key heard. Choose it by hand' : 'Import a beat or sing first'); return; }
-    this.setKey(k.key);
+    this.setKey(k.key, track);
     this.say(`${T.keyName(k.key)}, from ${k.from}`, null, true);
   });
   /**
@@ -882,7 +881,7 @@ export class Studio {
     if (now && !await ask({ title: 'New key detected', text: `This sounds like ${T.keyName(key)}. Your song is in ${T.keyName(now)}.`, no: `Keep ${T.keyName(now)}`, yes: `Use ${T.keyName(key)}` })) return;
     if (!here()) return;
     if (now) { this.setKey(key); return; }
-    const p = T.setKey(this.view.project, key), tuned = p.tracks.filter(T.tuned).map((t) => t.id);
+    const p = T.setKey(this.view.project, key, 'free'), tuned = p.tracks.filter(T.tuned).map((t) => t.id);
     this.edit(p, '', { sound: false, undo: false });
     if (tuned.length) this.heardTune(p, tuned);
     this.say(`Key: ${T.keyName(key)}`, null, true);
@@ -955,7 +954,7 @@ export class Studio {
       }
       // The first beat of a song sets its key as well, also over a key that came from a voice.
       const lone = role === 'voice' ? first : role === 'beat' && !p.tracks.some((t) => t.role !== 'voice' && t.clips.length), sung = lone || (!next.key && role !== 'other') ? await this.keyOf(next, asset, role === 'voice').catch(() => null) : null;
-      if (sung && !next.key) next = T.setKey(next, sung);
+      if (sung && !next.key) next = T.setKey(next, sung, 'free');
       this.edit(next, 'Added a beat');
       if (sung && p.key) void this.offerKey(next.id, asset.id, sung);
       this.set({ trackId: track.id });
@@ -1054,9 +1053,9 @@ export class Studio {
     // With the loop on, the part comes round until Stop, and every round is a take.
     // For one line, the song begins a little earlier, so the singer can come in.
     const l = E.loopOf(p), round = l.on && !fix ? l.end - l.start : 0, lead = Math.max(96000, Math.round(E.framesPerBar(p))), from = fix ? Math.max(0, fix.start - lead) : round ? l.start : Math.max(0, Math.round(this.clock.position)), target = S.newAudioFile(p);
-    const chosen = track.input ?? this.view.settings.input, input = chosen && engine.inputs().find((x) => x.kind === chosen);
+    const chosen = track.input ?? this.view.settings.input ?? 'phone', input = engine.inputs().find((x) => x.kind === chosen);
     engine.setInputDevice(input ? input.id : 0);
-    if (chosen && !input) this.say(chosen === 'phone' ? 'The phone microphone was not found. Another one is used.' : 'That microphone is not plugged in. Another one is used.');
+    if (!input && (track.input ?? this.view.settings.input)) this.say(chosen === 'phone' ? 'The phone microphone was not found. Another one is used.' : 'That microphone is not plugged in. Another one is used.');
     await this.load(track.id);
     // From here on the take is safe: if the app dies, this note brings it back.
     await this.guard();
@@ -1150,7 +1149,7 @@ export class Studio {
   private scrubbing = false; // the sound follows the finger
   private ready: Promise<unknown> = Promise.resolve();
   private lineAt = 0;
-  private lines = () => { const p = this.view.project, beat = E.framesPerBeat(p); return { bar: E.framesPerBar(p), beat, grid: beat / E.gridSteps(p, this.view.zoom / 48000) }; };
+  private lines = () => { const p = this.view.project, beat = E.framesPerBeat(p); return { bar: E.framesPerBar(p), beat, grid: E.gridLine(p, this.view.zoom / 48000) }; };
   /** A finger lies on the song. True when it was still gliding, so this touch only stops it. */
   grab = (): boolean => { const was = !!this.clock.glide; this.settle(); this.grabbed = this.view.mode !== 'recording'; this.tick({ touched: Date.now() }); return was; };
   /** `speed`: of the finger, in points per ms. A slow one feels the lines of the ruler while snap is on. */
@@ -1306,14 +1305,13 @@ export class Studio {
     if (this.view.mode === 'playing') { this.scrubbing = false; void this.ready.then(() => engine.play(position)).catch(() => void this.stop()); }
   };
   toStart = (): void => this.seek(0, true);
-  private tapped = 0;
-  /** One tap goes back to where the user last was, at once. Two quick taps go to the beginning, and from there it goes nowhere until the song is moved or played. */
+  /** Goes back to the spot where the user last was. A tap on the spot itself goes to the beginning, and from there it goes nowhere until the song is moved or played. */
   toMark = (): void => {
-    const now = Date.now(), twice = now - this.tapped < 380;
-    this.tapped = now;
-    if (this.view.mode === 'stopped' && this.clock.position <= 0) return;
+    const { position, mark } = this.clock, playing = this.view.mode === 'playing', since = position - mark;
+    if (!playing && position <= 0) return;
     engine.feel();
-    this.seek(twice ? 0 : this.clock.mark, true);
+    // A playing song has gone on a little since the first tap.
+    this.seek(Math.abs(since) < 240 || (playing && since > 0 && since < 48000) ? 0 : mark, true);
   };
 
   measureDelay = () => this.run('Listening', async () => {

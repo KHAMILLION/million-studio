@@ -10,7 +10,7 @@ import { engine } from '../engine';
 import { studio, useStudio, type Tool } from '../studio';
 import { Icon } from '../ui/icons';
 import { AskName, Bare, Slider, Tap, Txt, u } from '../ui/parts';
-import { C } from '../ui/theme';
+import { C, colorOfTrack } from '../ui/theme';
 import { lengthText, RATE } from '../ui/time';
 
 // The control of one clip change. It stands where the record button was, under
@@ -31,21 +31,21 @@ const KINDS: Record<Tool['kind'], Kind> = {
 };
 
 export function ClipTool() {
-  const v = useStudio(), st = studio(), t = v.tool!, k = KINDS[t.kind], [typing, setTyping] = useState<string | null>(null), r = findRegion(v.project, t.regionId)?.region, playing = v.mode === 'playing';
+  const v = useStudio(), st = studio(), t = v.tool!, k = KINDS[t.kind], [typing, setTyping] = useState<string | null>(null), r = findRegion(v.project, t.regionId)?.region, playing = v.mode === 'playing', color = colorOfTrack(findRegion(v.project, t.regionId)?.track);
   const to = (x: number) => (k.log ? Math.log2(x) : x), back = (x: number) => (k.log ? Math.pow(2, x) : x), clean = (x: number) => Math.max(k.min, Math.min(k.max, Number(round(x, k.step).toFixed(3))));
   const put = (x: number, live = false) => st.turn(clean(x), t.second, live), long = r ? r.end - r.start : RATE;
   const note = t.working >= 0 ? `Working on it, ${Math.round(t.working * 100)}%` : t.kind === 'stretch' ? `Now ${lengthText(long)} long` : t.kind === 'denoise' ? 'Takes away hiss, hum and fans' : t.kind === 'transpose' ? 'The length stays the same' : t.kind === 'shift' ? 'Puts a late voice back on the beat' : '';
   const fade = (label: string, frames: number, other: number, set: (f: number, live: boolean) => void) => {
     const most = Math.max(480, long - other);
-    return <View style={s.fade}><Txt style={{ width: 62, fontSize: 14, fontWeight: '600' }}>{label}</Txt><Slider big label={label} value={Math.min(frames, most)} max={most} rest={0} text={k.show(frames / RATE)} color={C.brand} onChange={(f) => set(f, true)} onDone={(f) => set(f, false)} /><Txt style={s.fadeText}>{k.show(frames / RATE)}</Txt></View>;
+    return <View style={s.fade}><Txt style={{ width: 62, fontSize: 14, fontWeight: '600' }}>{label}</Txt><Slider big label={label} value={Math.min(frames, most)} max={most} rest={0} text={k.show(frames / RATE)} color={color} onChange={(f) => set(f, true)} onDone={(f) => set(f, false)} /><Txt style={s.fadeText}>{k.show(frames / RATE)}</Txt></View>;
   };
   return (
     <View style={s.box}>
-      <View style={s.line}>{t.working >= 0 && <View style={{ height: 2, width: `${Math.max(3, t.working * 100)}%`, backgroundColor: C.brand }} />}</View>
+      <View style={s.line}>{t.working >= 0 && <View style={{ height: 2, width: `${Math.max(3, t.working * 100)}%`, backgroundColor: color }} />}</View>
       <View style={s.top}>
         <Bare icon="x" label="Put it back" onPress={st.cancelTool} />
         <View style={s.words}><Txt style={{ fontSize: 15, fontWeight: '700' }}>{k.title}</Txt>{note ? <Txt style={s.note} lines={1}>{note}</Txt> : null}</View>
-        <Tap label="Done" onPress={() => { engine.feel('press'); st.closeTool(); }} style={s.done}><Icon name="check" size={21} color={C.ink} /></Tap>
+        <Tap label="Done" onPress={() => { engine.feel('press'); st.closeTool(); }} style={[s.done, { backgroundColor: color }]}><Icon name="check" size={21} color={C.ink} /></Tap>
       </View>
       {t.kind === 'fade' ? <View style={s.fades}><Bare icon={playing ? 'stop' : 'play'} size={22} label={playing ? 'Stop' : 'Play'} onPress={st.toggle} /><View style={u.grow}>{fade('Fade in', t.value, t.second, (f, live) => st.turn(f, t.second, live))}{fade('Fade out', t.second, t.value, (f, live) => st.turn(t.value, f, live))}</View></View> : <>
         <View style={s.value}>
@@ -56,7 +56,7 @@ export function ClipTool() {
         <View style={s.row}>
           <Bare icon={playing ? 'stop' : 'play'} size={22} label={playing ? 'Stop' : 'Play'} onPress={st.toggle} />
           <Tap label="A little less" onPress={() => { engine.feel(); put(t.value - k.step); }} style={s.step}><Txt style={s.sign}>−</Txt></Tap>
-          <Slider big label={k.title} value={to(t.value)} min={to(k.min)} max={to(k.max)} rest={to(k.rest)} from={to(k.rest)} text={k.show(t.value)} color={C.brand} onChange={(x) => put(back(x), true)} onDone={(x) => put(back(x))} />
+          <Slider big label={k.title} value={to(t.value)} min={to(k.min)} max={to(k.max)} rest={to(k.rest)} from={to(k.rest)} text={k.show(t.value)} color={color} onChange={(x) => put(back(x), true)} onDone={(x) => put(back(x))} />
           <Tap label="A little more" onPress={() => { engine.feel(); put(t.value + k.step); }} style={s.step}><Txt style={s.sign}>+</Txt></Tap>
         </View></>}
       <AskName title={k.title} note={k.ask} numeric action="Set" value={typing} onClose={() => setTyping(null)} onDone={(x) => { const n = Number(x.replace(',', '.').replace('−', '-')); if (Number.isFinite(n)) put(k.read ? k.read(n) : n); else st.say('Please type a number.'); }} />

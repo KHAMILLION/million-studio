@@ -12,7 +12,7 @@ import { C } from './theme';
 
 const TURN = 270, MARKS = 45;
 /** The one control most people need, from nothing to all of it. The finger goes up or to the right for more, and two taps bring back `rest`. */
-export function BigKnob({ label, word, rest, size, value, on, onChange, onDone }: { label: string; word: (v: number) => string; rest: number; size: number; value: number; on: boolean; onChange: (v: number) => void; onDone: (v: number) => void }) {
+export function BigKnob({ label, word, rest, size, value, on, onChange, onDone, color = C.brand }: { color?: string; label: string; word: (v: number) => string; rest: number; size: number; value: number; on: boolean; onChange: (v: number) => void; onDone: (v: number) => void }) {
   const [live, setLive] = useState<number | null>(null), act = useRef({ value, rest, onChange, onDone }), hold = useRef({ from: 0, last: 0, tapped: 0 }), at = live ?? value;
   act.current = { value, rest, onChange, onDone };
   const hands = useMemo(() => PanResponder.create({
@@ -39,7 +39,7 @@ export function BigKnob({ label, word, rest, size, value, on, onChange, onDone }
     <View style={{ alignItems: 'center' }}>
       <View {...hands} accessible accessibilityRole="adjustable" accessibilityLabel={label} accessibilityValue={{ text: `${Math.round(at * 100)}%, ${word(at)}` }} accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]} onAccessibilityAction={(e) => onDone(Math.max(0, Math.min(1, Math.round(100 * (at + (e.nativeEvent.actionName === 'increment' ? 0.05 : -0.05))) / 100)))} style={{ width: size, height: size }}>
         <Svg width={size} height={size} pointerEvents="none">
-          <Path d={marks(false)} stroke="#262A26" strokeWidth={3} fill="none" /><Path d={marks(true)} stroke={on ? C.brand : C.faint} strokeWidth={3} fill="none" />
+          <Path d={marks(false)} stroke="#262A26" strokeWidth={3} fill="none" /><Path d={marks(true)} stroke={on ? color : C.faint} strokeWidth={3} fill="none" />
           <Circle cx={mid} cy={mid} r={mid - 24} fill={C.clip} /><Path d={`M${spot(turn, mid - 48)}L${spot(turn, mid - 32)}`} stroke={C.white} strokeWidth={4} strokeLinecap="round" fill="none" />
         </Svg>
       </View>

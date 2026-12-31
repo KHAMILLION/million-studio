@@ -17,6 +17,8 @@ import { useLined } from '../ui/lined';
 import { Bare, Dots, Menu, MenuButton, Slider, Tap, Txt, u } from '../ui/parts';
 import { C, colorOfTrack, tint } from '../ui/theme';
 import { TrackMenu } from './TrackMenu';
+import { placeName } from '../trail';
+import { KeptScroll } from '../ui/keep';
 
 // Routing: a map of where every sound goes. What is chosen on it can be led
 // somewhere else below.
@@ -41,13 +43,13 @@ export function RoutingPage() {
   return (
     <View style={u.grow}>
       <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Routing</Txt><AddWay /></View>
-      <ScrollView showsVerticalScrollIndicator={false} style={u.grow} contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 16 }}>
+      <KeptScroll id={placeName(v)} showsVerticalScrollIndicator={false} style={u.grow} contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 16 }}>
         <View style={{ height: high, width: W }}>
           <Svg width={W} height={high} style={StyleSheet.absoluteFill}>{wires.sort((a, b) => Number(a.on) - Number(b.on)).map((w, i) => <Path key={i} d={w.d} stroke={w.color} strokeOpacity={w.on ? 1 : 0.22} strokeWidth={w.on ? 2.2 : 1.6} strokeDasharray={w.share ? [4, 5] : undefined} fill="none" />)}</Svg>
           {p.tracks.map(node)}
           <View style={[s.node, { left: whole.x, top: whole.y, width: wide, backgroundColor: C.white, justifyContent: 'center' }]}><Txt lines={1} style={{ fontSize: 12, fontWeight: '700', color: C.black }}>Whole song</Txt></View>
         </View>
-      </ScrollView>
+      </KeptScroll>
       {chosen && <View style={s.card}><View style={{ flexDirection: 'row', alignItems: 'center', height: 40 }}><View style={{ width: 9, height: 9, borderRadius: 5, marginRight: 9, backgroundColor: colorOfTrack(chosen) }} /><Txt lines={1} style={[u.grow, { fontSize: 16, fontWeight: '700' }]}>{chosen.name}</Txt><View style={{ marginRight: -10 }}><Dots label={`Options for ${chosen.name}`} size={18} onPress={() => setMenu(chosen.id)} /></View></View>
         <ScrollView style={{ maxHeight: 190 }} showsVerticalScrollIndicator={false}><Ways track={chosen} /></ScrollView></View>}
       <TrackMenu trackId={menu} onClose={() => setMenu('')} />

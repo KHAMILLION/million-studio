@@ -32,6 +32,8 @@ const wrap = (n: number) => ((n % 12) + 12) % 12;
 /** The notes a key allows, 0 is C. */
 export const notesOf = (k: SongKey | undefined): number[] => (!k ? SCALES.chromatic.steps : k.scale === 'own' ? [...(k.notes ?? [])].sort((a, b) => a - b) : (SCALES[k.scale] ?? SCALES.chromatic).steps.map((s) => wrap(s + k.root)).sort((a, b) => a - b));
 /** Two keys that allow the same notes sound the same, like A minor and C major. */
+/** What a track is tuned to: its own key, or the one of the song. */
+export const keyOf = (p: Project, t: Track | undefined): SongKey | undefined => t?.key ?? p.key;
 export const sameNotes = (a: SongKey | undefined, b: SongKey | undefined): boolean => String(notesOf(a)) === String(notesOf(b));
 export const scaleName = (k: SongKey): string => (k.scale === 'own' ? 'Own notes' : SCALES[k.scale]?.name ?? 'Chromatic');
 export const keyName = (k: SongKey | undefined): string => (!k || k.scale === 'chromatic' ? 'Chromatic' : `${NOTES[k.root]} ${scaleName(k).toLowerCase()}`);
@@ -94,16 +96,23 @@ export const changeTune = (p: Project, trackId: string, change: Partial<Tune>): 
 export const toggleVoice = (t: Tune, voice: string): string[] => (t.voices.includes(voice) ? t.voices.filter((v) => v !== voice) : t.voices.length >= MOST_VOICES ? t.voices : Object.keys(HARMONIES).filter((v) => v === voice || t.voices.includes(v)));
 
 /**
- * A new key for the whole song. Notes placed by hand that belonged to the old
+ * A new key: for the whole song ("all"), for the song and every track without a
+ * key of its own ("free"), or for one track, by its id. Notes placed by hand that belonged to the old
  * key move to the nearest note of the new one. A note that was put outside the
  * key on purpose stays where it is.
  */
-export function setKey(p: Project, key: SongKey): Project {
-  const before = notesOf(p.key), now = notesOf(key), step = (k: SongKey | undefined, list: number[]) => list.map((n) => wrap(n - (k?.root ?? 0))).sort((a, b) => a - b), old = step(p.key, before), next = step(key, now);
+export function setKey(p: Project, key: SongKey, who: 'all' | 'free' | string = 'all'): Project {
+  const same = (k: SongKey | undefined) => JSON.stringify(k) === JSON.stringify(key);
+  if (who !== 'all' && who !== 'free') return { ...p, tracks: p.tracks.map((t) => { if (t.id !== who) return t; const { key: _old, ...rest } = moveNotes(t, keyOf(p, t), key); return same(p.key) ? rest : { ...rest, key }; }) };
+  return { ...p, key, tracks: p.tracks.map((t) => { if (who === 'free' && t.key) return t; const { key: _old, ...rest } = moveNotes(t, keyOf(p, t), key); return rest; }) };
+}
+function moveNotes(t: Track, from: SongKey | undefined, key: SongKey): Track {
+  if (!t.tune?.edits.length) return t;
+  const before = notesOf(from), now = notesOf(key), step = (k: SongKey | undefined, list: number[]) => list.map((n) => wrap(n - (k?.root ?? 0))).sort((a, b) => a - b), old = step(from, before), next = step(key, now);
   // From major to minor on the same root, the third stays the third.
-  const better = (note: number): number => { const at = old.indexOf(wrap(note - key.root)); return p.key?.root === key.root && old.length === next.length && at >= 0 ? note + next[at] - old[at] : nearestNote(now, note); };
+  const better = (note: number): number => { const at = old.indexOf(wrap(note - key.root)); return from?.root === key.root && old.length === next.length && at >= 0 ? note + next[at] - old[at] : nearestNote(now, note); };
   const move = (e: TuneEdit): TuneEdit => (e.note === null || !before.includes(wrap(e.note)) || now.includes(wrap(e.note)) ? e : { ...e, note: better(e.note) });
-  return { ...p, key, tracks: p.tracks.map((t) => (t.tune?.edits.length ? { ...t, tune: { ...t.tune, edits: t.tune.edits.map(move) } } : t)) };
+  return { ...t, tune: { ...t.tune, edits: t.tune.edits.map(move) } };
 }
 
 // ---- Notes placed by hand. They are kept in the frames and the pitch of the
@@ -175,8 +184,8 @@ export function numbersOf(x: Tune): { speed: number; amount: number; humanize: n
 export const resting = (t: Track): Tune => (t.automation.some((l) => l.target === 'tune/level' && l.points.length) ? { ...t.tune!, level: 1 } : t.tune!);
 export function tuneText(p: Project, t: Track): string {
   if (!t.tune?.on) return '';
-  const { speed, amount, humanize, vibrato, tone, hold, hum, lead, layers } = numbersOf(resting(t)), notes = notesOf(p.key).reduce((b, n) => b | (1 << n), 0);
-  return `speed=${num(speed)};amount=${num(amount)};humanize=${num(humanize)};vibrato=${num(vibrato)};tone=${num(tone)};notes=${notes};cents=${num(p.key?.cents ?? 0)};`
+  const { speed, amount, humanize, vibrato, tone, hold, hum, lead, layers } = numbersOf(resting(t)), key = keyOf(p, t), notes = notesOf(key).reduce((b, n) => b | (1 << n), 0);
+  return `speed=${num(speed)};amount=${num(amount)};humanize=${num(humanize)};vibrato=${num(vibrato)};tone=${num(tone)};notes=${notes};cents=${num(key?.cents ?? 0)};`
     + (hold ? `hold=${num(hold)};${hum ? 'hum=1;' : ''}` : '') + (lead !== 1 ? `lead=${num(lead)};` : '') + layers.map((l) => `voice=${l.map(num).join(',')};`).join('');
 }
 export const editsText = (t: Track, a: Asset): string => editsFor(t, a).map((e) => `${e.from},${e.to},${e.note ?? -1};`).join('');

@@ -14,9 +14,10 @@ import { studio, useStudio } from '../studio';
 import { Icon, type IconName } from '../ui/icons';
 import { TrackIcon } from '../ui/TrackIcon';
 import { Bare, Button, Dots, Menu, Tap, Txt, u } from '../ui/parts';
-import { useKept } from '../ui/keep';
+import { placeName } from '../trail';
+import { KeptScroll, useKept } from '../ui/keep';
 import { useClosePanel } from '../ui/slide';
-import { C, shade } from '../ui/theme';
+import { C, colorOfTrack, shade, tint } from '../ui/theme';
 import { RATE } from '../ui/time';
 import { ClipWave } from '../ui/wave';
 import { BigLane } from './Timeline';
@@ -34,7 +35,7 @@ export function PanelTop({ title, right, icon }: { title: string; right?: ReactN
 const useLane = () => Math.round(Math.max(110, Math.min(210, (useWindowDimensions().height - 560) * 0.9)));
 /** The take that is being recorded right now, drawn as it comes in. */
 function LiveTake({ lane }: { lane: number }) {
-  const { width } = useWindowDimensions(), scale = useStudio().zoom / RATE, [d, setD] = useState({ path: '', wide: 0 });
+  const { width } = useWindowDimensions(), scale = useStudio().zoom / RATE, color = colorOfTrack(studio().track()), [d, setD] = useState({ path: '', wide: 0 });
   useEffect(() => studio().onTick((c) => {
     const list = studio().livePeaks, mid = (lane - 20) / 2;
     if (!list.length) { setD({ path: '', wide: 0 }); return; }
@@ -50,18 +51,18 @@ function LiveTake({ lane }: { lane: number }) {
     const path = up ? `${up}${down}Z` : '';
     setD({ path, wide: Math.min(width / 2, (c.position - list[0].frame) * scale) });
   }), [scale, width, lane]);
-  return <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 10, width: width / 2, height: lane - 20 }}><View style={[s.live, { width: d.wide }]} /><Svg width={width / 2} height={lane - 20} style={{ position: 'absolute', left: 0, top: 0 }}><Path d={d.path} fill={C.ink} stroke={C.ink} strokeWidth={1.2} strokeLinejoin="round" /></Svg></View>;
+  return <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 10, width: width / 2, height: lane - 20 }}><View style={[s.live, { width: d.wide, backgroundColor: color }]} /><Svg width={width / 2} height={lane - 20} style={{ position: 'absolute', left: 0, top: 0 }}><Path d={d.path} fill={C.ink} stroke={C.ink} strokeWidth={1.2} strokeLinejoin="round" /></Svg></View>;
 }
 function MicLevel() {
-  const [n, setN] = useState(0);
+  const [n, setN] = useState(0), color = colorOfTrack(studio().track());
   useEffect(() => studio().onTick((c) => setN((old) => Math.max(c.input > 0 ? Math.max(0, Math.min(22, Math.round(((20 * Math.log10(c.input) + 54) / 54) * 22))) : 0, old - 2))), []);
   const word = n >= 22 ? 'Too loud, move back' : n >= 11 ? 'Good' : n >= 3 ? 'Quiet' : 'Nothing heard';
   return (
-    <View style={s.pad}><View style={s.between}><Txt style={{ fontSize: 14 }}>Microphone level</Txt><Txt style={{ fontSize: 14, fontWeight: '600', color: n >= 22 ? '#FF5A5A' : n >= 11 ? C.brand : C.soft }}>{word}</Txt></View>
-      <View style={s.level} accessibilityLabel={`Microphone level: ${word}`}>{Array.from({ length: 22 }, (_, i) => <View key={i} style={[s.levelBit, i < n && { backgroundColor: i >= 20 ? '#FF5A5A' : C.brand }]} />)}</View></View>
+    <View style={s.pad}><View style={s.between}><Txt style={{ fontSize: 14 }}>Microphone level</Txt><Txt style={{ fontSize: 14, fontWeight: '600', color: n >= 22 ? '#FF5A5A' : n >= 11 ? color : C.soft }}>{word}</Txt></View>
+      <View style={s.level} accessibilityLabel={`Microphone level: ${word}`}>{Array.from({ length: 22 }, (_, i) => <View key={i} style={[s.levelBit, i < n && { backgroundColor: i >= 20 ? '#FF5A5A' : color }]} />)}</View></View>
   );
 }
-export const INPUT_NAMES: Record<InputKind | 'auto', string> = { auto: 'Automatic', phone: 'Phone microphone', earphones: 'Earphone microphone', usb: 'USB microphone' };
+export const INPUT_NAMES: Record<InputKind, string> = { phone: 'Phone microphone', earphones: 'Earphone microphone', usb: 'USB microphone' };
 /** What can be recorded from, checked again now and then, because earphones come and go. */
 export function useInputs(): Input[] {
   const [list, setList] = useState<Input[]>(() => engine.inputs());
@@ -69,13 +70,12 @@ export function useInputs(): Input[] {
   return list;
 }
 export function useMicMenu() {
-  const v = useStudio(), inputs = useInputs(), [open, setOpen] = useState(false), track = v.project.tracks.find((t) => t.id === v.trackId), chosen = (track?.input as InputKind | undefined) ?? v.settings.input ?? 'auto', has = (k: InputKind) => inputs.some((x) => x.kind === k);
+  const v = useStudio(), inputs = useInputs(), [open, setOpen] = useState(false), track = v.project.tracks.find((t) => t.id === v.trackId), chosen = (track?.input as InputKind | undefined) ?? v.settings.input ?? 'phone', has = (k: InputKind) => inputs.some((x) => x.kind === k);
   // A track that has a microphone of its own keeps that apart from the setting for all.
-  const pick = (input?: InputKind) => () => { if (track?.input) studio().edit(setTrack(studio().view.project, track.id, { input }), 'Changed a track', { sound: false }); else void studio().changeSettings({ input }); };
+  const pick = (input: InputKind) => () => { if (track?.input) studio().edit(setTrack(studio().view.project, track.id, { input }), 'Changed a track', { sound: false }); else void studio().changeSettings({ input }); };
   return {
-    name: INPUT_NAMES[chosen], missing: chosen !== 'auto' && !has(chosen), show: () => setOpen(true),
+    name: INPUT_NAMES[chosen], missing: !has(chosen), show: () => setOpen(true),
     menu: <Menu title="Record from" onClose={() => setOpen(false)} items={open ? [
-      { label: INPUT_NAMES.auto, note: 'Uses the earphone microphone when one is plugged in', icon: 'tune', on: chosen === 'auto', onPress: pick() },
       { label: INPUT_NAMES.phone, note: 'Often the best sound. Keep your earphones in for the beat', icon: 'mic', on: chosen === 'phone', onPress: pick('phone') },
       { label: INPUT_NAMES.earphones, note: has('earphones') ? 'Plugged in' : 'Plug in wired earphones with a microphone', icon: 'phones', disabled: !has('earphones'), on: chosen === 'earphones', onPress: pick('earphones') },
       ...(has('usb') || chosen === 'usb' ? [{ label: inputs.find((x) => x.kind === 'usb')?.name || INPUT_NAMES.usb, note: has('usb') ? 'USB, plugged in' : 'Not plugged in', icon: 'mixer' as const, disabled: !has('usb'), on: chosen === 'usb', onPress: pick('usb') }] : []),
@@ -83,7 +83,7 @@ export function useMicMenu() {
   };
 }
 function MicChoice() {
-  const mic = useMicMenu(), short = { [INPUT_NAMES.auto]: 'Auto', [INPUT_NAMES.phone]: 'Phone', [INPUT_NAMES.earphones]: 'Earphones', [INPUT_NAMES.usb]: 'USB' }[mic.name];
+  const mic = useMicMenu(), short = { [INPUT_NAMES.phone]: 'Phone', [INPUT_NAMES.earphones]: 'Earphones', [INPUT_NAMES.usb]: 'USB' }[mic.name];
   return <><Tap label={`Microphone: ${mic.name}`} onPress={mic.show} style={s.mic}><Icon name={mic.name === INPUT_NAMES.earphones ? 'phones' : 'mic'} size={16} /><Txt style={{ fontSize: 14, fontWeight: '600', color: mic.missing ? '#FFC24A' : C.white }}>{short}</Txt></Tap>{mic.menu}</>;
 }
 /**
@@ -133,9 +133,9 @@ export function VoicePanel() {
         {last && !recording ? <Txt style={s.saved}>{last.takes > 1 ? `Take ${last.takes} saved` : 'Take saved'}</Txt>
           : words.length ? <Words list={words} auto={auto} bpm={v.project.tempoMap[0].bpm} perBar={beatsPerBar(v.project)} waiting={v.counting > 0} singing={recording} />
           : <Txt style={s.saved}>{recording ? 'Recording' : 'Ready to record'}</Txt>}
-        {v.round > 0 && <View style={s.round}><Icon name="loop" size={15} color={C.ink} /><Txt style={{ fontWeight: '700', color: C.ink }}>{`Take ${v.round}`}</Txt></View>}
+        {v.round > 0 && <View style={[s.round, { backgroundColor: colorOfTrack(track) }]}><Icon name="loop" size={15} color={C.ink} /><Txt style={{ fontWeight: '700', color: C.ink }}>{`Take ${v.round}`}</Txt></View>}
       </View>
-      <View><BigLane height={lane} />{recording && <LiveTake lane={lane} />}{v.counting > 0 && <View pointerEvents="none" style={s.count}><Txt style={s.countText}>{v.counting}</Txt></View>}</View>
+      <View><BigLane height={lane} />{recording && <LiveTake lane={lane} />}{v.counting > 0 && <View pointerEvents="none" style={s.count}><Txt style={[s.countText, { color: colorOfTrack(track) }]}>{v.counting}</Txt></View>}</View>
       <View style={s.under}>{recording ? <MicLevel /> : last ? <View style={[u.pair, s.pad]}>{last.takes > 1 && <Button label={`See ${last.takes} takes`} style={u.grow} onPress={() => studio().set({ regionId: last.id, panel: 'takes' })} />}<Button label="Record again" style={u.grow} onPress={() => studio().record()} /></View> : null}</View>
     </View>
   );
@@ -148,7 +148,7 @@ export function TakesPanel() {
   const track = v.project.tracks.find((t) => t.id === v.trackId), list = useMemo(() => (track ? regions(v.project, track) : []), [v.project, track]);
   const r = list.find((x) => x.id === v.regionId && x.takes > 1) ?? list.find((x) => x.takes > 1);
   if (!track || !r) return <View style={u.grow}><PanelTop title={track?.name ?? 'Takes'} /><Txt style={s.none}>Record the same part twice and your takes appear here, one under the other. One is heard and the others stay muted.</Txt></View>;
-  const long = r.end - r.start, cell = (width - 32 - 3 * (cut - 1)) / cut, scale = cell / (long / cut), st = studio();
+  const long = r.end - r.start, cell = (width - 32 - 3 * (cut - 1)) / cut, scale = cell / (long / cut), st = studio(), color = colorOfTrack(track);
   const piece = (takeId: string, i: number, color: string, h: number) => {
     const t = r.group.takes.find((k) => k.id === takeId), a = t && v.project.assets.find((x) => x.id === t.asset);
     if (!t || !a) return null;
@@ -159,19 +159,19 @@ export function TakesPanel() {
   return (
     <View style={u.grow}>
       <PanelTop title={`${track.name}, ${r.takes} takes`} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16 }}>
+      <KeptScroll id={`${placeName(v)}${r.id}/`} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16 }}>
         <View style={[s.between, { marginBottom: 8, alignItems: 'center' }]}><Txt style={{ fontWeight: '600', fontSize: 14 }}>You will hear</Txt>
           <View style={s.cuts}>{[1, 2, 4, 8].map((n) => <Tap key={n} label={`Cut into ${n} ${n === 1 ? 'part' : 'parts'}`} on={cut === n} onPress={() => setCut(n)} style={[s.cut, cut === n && { backgroundColor: C.white }]}><Txt style={{ fontSize: 13, fontWeight: '700', color: cut === n ? C.black : C.white }}>{n}</Txt></Tap>)}</View></View>
-        <View style={s.cells}>{cells.map((i) => <View key={i} style={{ width: cell }}><View style={[s.cell, { backgroundColor: heard[i] ? C.brand : C.clip }]}>{piece(heard[i], i, C.ink, 56)}</View>{cut < 8 && <Txt style={s.cellName} lines={1}>{r.group.takes.find((k) => k.id === heard[i])?.name ?? 'Silence'}</Txt>}</View>)}</View>
+        <View style={s.cells}>{cells.map((i) => <View key={i} style={{ width: cell }}><View style={[s.cell, { backgroundColor: heard[i] ? color : C.clip }]}>{piece(heard[i], i, C.ink, 56)}</View>{cut < 8 && <Txt style={s.cellName} lines={1}>{r.group.takes.find((k) => k.id === heard[i])?.name ?? 'Silence'}</Txt>}</View>)}</View>
         {[...r.group.takes].reverse().map((t) => (
           <View key={t.id} style={{ marginTop: 10 }}>
             <View style={[s.between, { alignItems: 'center' }]}><Txt style={{ fontSize: 14, fontWeight: '600' }}>{t.name}</Txt><Dots label={`Options for ${t.name}`} onPress={() => setMenu(t.id)} /></View>
             <View style={s.cells}>{cells.map((i) => { const on = heard[i] === t.id; return (
-              <Tap key={i} label={`Use ${t.name} for part ${i + 1}`} on={on} onPress={() => st.edit(pickTake(v.project, r.id, t.id, r.start + (long * i) / cut, r.start + (long * (i + 1)) / cut), 'Picked a take')} style={[s.cell, { width: cell, borderWidth: 2, borderColor: on ? C.brand : '#2C302C', backgroundColor: on ? C.brandDark : '#151715' }]}>{piece(t.id, i, on ? C.brand : 'rgba(255,255,255,0.42)', 52)}</Tap>); })}</View>
+              <Tap key={i} label={`Use ${t.name} for part ${i + 1}`} on={on} onPress={() => st.edit(pickTake(v.project, r.id, t.id, r.start + (long * i) / cut, r.start + (long * (i + 1)) / cut), 'Picked a take')} style={[s.cell, { width: cell, borderWidth: 2, borderColor: on ? color : '#2C302C', backgroundColor: on ? tint(color, 0.22) : '#151715' }]}>{piece(t.id, i, on ? color : 'rgba(255,255,255,0.42)', 52)}</Tap>); })}</View>
           </View>
         ))}
         <Txt style={s.hint}>Tap a part to use it. The rest stays muted.</Txt>
-      </ScrollView>
+      </KeptScroll>
       <Menu pop title={item?.name} onClose={() => setMenu('')} items={item ? [
         { label: 'Use this take everywhere', icon: 'check', onPress: () => st.edit(pickTake(v.project, r.id, item.id), 'Picked a take') },
         { label: 'Keep only what is heard', icon: 'tune', note: 'Removes the takes that are not used', onPress: () => st.edit(keepChosen(v.project, r.id), 'Tidied the takes') },

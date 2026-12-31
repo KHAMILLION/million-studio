@@ -379,7 +379,7 @@ export interface PhoneSettings {
   level?: Level;
   speakerDelayMs?: number; // measured by the delay test
   countInBars?: number;
-  input?: InputKind; // the chosen microphone; left out: Android chooses
+  input?: InputKind; // the chosen microphone; left out: the one of the phone
   clickVolume?: number; // 0 to 1
   chains?: Preset[]; // effect chains of one's own
   loved?: string[]; // starred units and presets

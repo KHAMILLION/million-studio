@@ -95,7 +95,7 @@ function Soon({ title, note, to }: { title: string; note: string; to: LaterId })
 function SongPart() {
   const v = useStudio(), st = studio(), [naming, setNaming] = useState<string | null>(null), [parts, setParts] = useState(false), m = v.project.timeSignatures[0] ?? { numerator: 4, denominator: 4 };
   return <><Tempo /><Block title="Time signature"><View style={{ marginTop: 8 }}><Choice value={`${m.numerator}/${m.denominator}`} items={['4/4', '3/4', '2/4', '6/8'].map((x) => [x, x])} onPick={(x) => { const [a, b] = x.split('/').map(Number); st.edit(setBeatsPerBar(st.view.project, a, b), 'Changed the time signature'); }} /></View></Block><Key /><LoopPart />
-    <Card><MenuButton label="Song parts" onPress={() => setParts(true)} style={u.row}><View style={u.grow}><Txt style={u.rowTitle}>Song parts</Txt><Txt style={u.note}>Hold the bars above the tracks to mark one</Txt></View><Txt style={{ color: C.soft }}>{v.project.parts?.length ? String(v.project.parts.length) : ''}</Txt><Icon name="right" size={16} color={C.soft} /></MenuButton></Card>
+    <Card><MenuButton label="Song parts" onPress={() => setParts(true)} style={u.row}><View style={u.grow}><Txt style={u.rowTitle}>Song parts</Txt><Txt style={u.note}>Intro, verse and chorus above the tracks</Txt></View><Txt style={{ color: C.soft }}>{v.project.parts?.length ? String(v.project.parts.length) : ''}</Txt><Icon name="right" size={16} color={C.soft} /></MenuButton></Card>
     <PartsMenu open={parts} onClose={() => setParts(false)} />
     <Card><Row title="Save this version" note="Under a name, to come back to" onPress={() => setNaming(`${v.project.title} ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`)} /></Card>
     <AskName title="Name this version" action="Save" value={naming} onClose={() => setNaming(null)} onDone={(name) => void st.saveVersion(name)} /></>;
@@ -105,10 +105,8 @@ function SongPart() {
 
 export const askDelay = async (): Promise<void> => { if (await ask({ title: 'Delay fix', text: 'Your phone will play a few short sounds and listen for them. Unplug earphones, turn the volume up and find a quiet place.', yes: 'Start', no: 'Cancel' })) void studio().measureDelay(); };
 function Microphones() {
-  const v = useStudio(), st = studio(), inputs = useInputs(), has = (x: InputKind) => inputs.some((i) => i.kind === x), chosen = v.settings.input, wired = has('earphones');
-  // Without a choice, earphones are used when they are in. A tap on the chosen one goes back to that.
-  const now: InputKind = chosen ?? (wired ? 'earphones' : 'phone');
-  const one = (k: InputKind, icon: IconName, name: string, note: string, off = false) => { const on = now === k; return <Tap key={k} label={INPUT_NAMES[k]} on={on} disabled={off} onPress={() => { engine.feel(); void st.changeSettings({ input: chosen === k ? undefined : k }); }} style={[s.mic, on && { backgroundColor: C.brand }]}><Icon name={icon} size={23} color={on ? C.ink : C.white} /><View style={{ flexShrink: 1 }}><Txt lines={1} style={{ fontSize: 15, fontWeight: '700', color: on ? C.ink : C.white }}>{name}</Txt><Txt lines={1} style={{ fontSize: 12, marginTop: 1, color: on ? C.ink : C.soft }}>{note}</Txt></View></Tap>; };
+  const v = useStudio(), st = studio(), inputs = useInputs(), has = (x: InputKind) => inputs.some((i) => i.kind === x), chosen = v.settings.input, wired = has('earphones'), now: InputKind = chosen ?? 'phone';
+  const one = (k: InputKind, icon: IconName, name: string, note: string, off = false) => { const on = now === k; return <Tap key={k} label={INPUT_NAMES[k]} on={on} disabled={off} onPress={() => { engine.feel(); void st.changeSettings({ input: k }); }} style={[s.mic, on && { backgroundColor: C.brand }]}><Icon name={icon} size={23} color={on ? C.ink : C.white} /><View style={{ flexShrink: 1 }}><Txt lines={1} style={{ fontSize: 15, fontWeight: '700', color: on ? C.ink : C.white }}>{name}</Txt><Txt lines={1} style={{ fontSize: 12, marginTop: 1, color: on ? C.ink : C.soft }}>{note}</Txt></View></Tap>; };
   const usb = inputs.find((i) => i.kind === 'usb');
   return <Block title="Microphone"><View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>{one('phone', 'mic', 'Phone', 'Best sound')}{one('earphones', 'phones', 'Earphones', wired ? 'Plugged in' : 'Not plugged in', !wired && chosen !== 'earphones')}{(usb || chosen === 'usb') && one('usb', 'mixer', 'USB', usb ? 'Plugged in' : 'Not plugged in')}</View></Block>;
 }
@@ -121,7 +119,7 @@ function RecordingPart({ inside }: { inside: boolean }) {
       <View style={[s.line, { marginTop: 4 }]}><Txt style={{ fontSize: 14, color: C.soft }}>Volume</Txt><View style={u.grow}><Slider calm label="Metronome volume" value={volume} rest={0.5} onChange={setLive} onDone={(clickVolume) => { setLive(null); void st.changeSettings({ clickVolume }); }} /></View><Txt style={s.percent}>{`${Math.round((live ?? volume) * 100)}%`}</Txt></View></Block>
     <Block title="Count in before recording"><View style={{ marginTop: 8 }}><Choice value={String(v.settings.countInBars ?? 1)} items={[['0', 'Off'], ['1', '1 bar'], ['2', '2 bars']]} onPick={(n) => void st.changeSettings({ countInBars: Number(n) })} /></View></Block>
     {inside && <Block><View style={s.line}><Txt style={[u.grow, u.rowTitle]}>Snap to beat</Txt><Toggle label="Snap to beat" value={v.snap} onChange={(snap) => st.set({ snap })} /></View></Block>}
-    <Card><Soon title="Hear yourself" note="Your voice in your earphones while you sing" to="hearing" /><Line /><Soon title="Input level" note="Finds the right distance to the microphone" to="calibrate" /></Card>
+    <Card><Soon title="Input level" note="Finds the right distance to the microphone" to="calibrate" /></Card>
   </>;
 }
 

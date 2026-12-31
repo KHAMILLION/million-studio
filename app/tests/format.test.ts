@@ -29,7 +29,7 @@ test('everything in a project survives saving and opening: audio, arrangement, M
 });
 test('parts this version does not know are kept, not deleted', () => {
   const raw = JSON.parse(serialiseProject(full()));
-  raw.formatVersion = '0.13.0'; raw.poem = ['la']; raw.tracks[0].colour = 'teal'; raw.tracks[1].effects.push({ id: 'z', type: 'future.fx', version: 7, enabled: true, params: { x: 1 }, curve: [1, 2] });
+  raw.formatVersion = '0.14.0'; raw.poem = ['la']; raw.tracks[0].colour = 'teal'; raw.tracks[1].effects.push({ id: 'z', type: 'future.fx', version: 7, enabled: true, params: { x: 1 }, curve: [1, 2] });
   raw.tracks[0].clips.push({ id: 'v', type: 'video', whatever: true });
   const { project, warnings } = parseProject(JSON.stringify(raw));
   assert.equal(warnings.length, 1);
