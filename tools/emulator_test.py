@@ -18,6 +18,7 @@ MUST_PASS = {"Import an MP3 beat", "Import an M4A beat", "Take the sound out of 
              "Takes in rounds, and how loud each track is", "Put a song into one file and bring it back",
              "Lines, groups, a shared echo, and making room for another track", "Sing one line again",
              "Put a double onto the lead", "Time effects, the metronome and the loudness of every second",
+             "Our own sounds, and one of them played on keys",
              "Tune a voice: find the notes, follow the key, sing in harmony"}
 
 
@@ -67,7 +68,7 @@ def main():
     failed += not killed_while_recording()
     screenshots()
     pitch()
-    tools()
+    tools(); sounds()
     sharing()
     welcome()
     return 1 if failed else 0
@@ -85,6 +86,15 @@ def bounds(label):
             return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
     print(f"      nothing named {label!r}")
     return (0, 300, 1080, 1500)
+
+
+def find(label):
+    """Scrolls down until something with this name can be seen."""
+    for _ in range(9):
+        x0, y0, x1, y1 = bounds(label)
+        if (x0, y0, x1, y1) != (0, 300, 1080, 1500) and y1 - y0 > 60 and y0 > 260 and y1 < 1290: return True
+        adb("shell", "input", "swipe", "360", "1000", "360", "640", "500"); time.sleep(1.5)
+    return False
 
 
 def named(start):
@@ -167,7 +177,7 @@ def screenshots():
     for x, y in ((420, 30), (520, 100), (600, 40)): adb("shell", "input", "tap", str(x), str(lane[1] + y)); time.sleep(1.5); print("      " + named("Line of Volume"))
     shot("7-automation-points"); note("Taps put points on a line", bounds("Line of Volume, Vocal. 3 points") != (0, 300, 1080, 1500)); tap("Back")
     step("7-routing", "Routing"); tap("Add a group or a shared effect"); step("7-routing-add", "Group", last=True); tap("Add a group or a shared effect"); step("7-routing-shared", "Shared reverb"); tap("Back")
-    for x in ("Vocal Align", "Time FX", "Mix Snapshots"): down(1100, 500); step("7-" + x.lower().replace(" ", "-"), x); tap("Back")
+    for x in ("Vocal Align", "Time FX", "Mix Snapshots"): find(x); step("7-" + x.lower().replace(" ", "-"), x); tap("Back")
     tap("Settings"); down(1100, 200); down(1100, 200); step("7-parts", "Song parts"); step("7-parts-verse", "Verse", last=True); tap("Tracks"); a = bounds("Timeline with 1 tracks"); adb("shell", "input", "tap", str((a[0] + a[2]) // 2 + 60), str(a[1] + 60)); time.sleep(1); tap("More for this clip"); step("7-line-again", "Sing one line again", 3); tap("Record", 7); shot("7-line-recording"); time.sleep(5); shot("7-line-done"); tap("Done"); step("7-mixer-groups", "Mixer"); tap("Mixer")
     step("7-settings", "Settings"); across(1010, 460, 60); shot("7-settings-recording"); note("Swiping a page opens the next one", bounds("Delay fix") != (0, 300, 1080, 1500)); step("7-settings-engine", "Audio Engine", 4); tap("Song"); down(1100, 200); down(1100, 200); shot("7-settings-loop"); step("8-export", "Export")
     tap("Quality: 24-bit, 48 kHz, stereo"); down(1000, 400); shot("8-quality"); down(400, 1000)
@@ -299,12 +309,9 @@ def tools():
     tap("Advanced"); tap("Automation"); tap("Add a line"); time.sleep(1)
     adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Back"); tap("Vocal Align", 3); shot("14-align")
     begins("Align ", 14); shot("14-aligned"); note("A double is put onto the lead", there("Aligned")); tap("Back")
-    adb("shell", "input", "swipe", "360", "1100", "360", "500", "600"); time.sleep(2)
-    tap("Time FX", 3); note("A time effect is put at the line", tap("Stutter. Put it at the line")); shot("14-time"); box = bounds("Play"); play = lambda: adb("shell", "input", "tap", str((box[0] + box[2]) // 2), str((box[1] + box[3]) // 2)); play(); time.sleep(2); shot("14-time-playing"); play(); time.sleep(2); tap("Back")
-    adb("shell", "input", "swipe", "360", "1100", "360", "300", "600"); time.sleep(2)
-    tap("Mix Snapshots"); tap("Keep this mix"); shot("14-mixes"); tap("Back")
-    for _ in range(3): adb("shell", "input", "swipe", "360", "1100", "360", "300", "400"); time.sleep(1.5)
-    tap("Arranger"); tap("New part"); tap("Verse", last=True); tap("New part"); tap("Chorus", last=True); shot("14-arranger"); tap("Back")
+    find("Time FX"); tap("Time FX", 3); note("A time effect is put at the line", tap("Stutter. Put it at the line")); shot("14-time"); box = bounds("Play"); play = lambda: adb("shell", "input", "tap", str((box[0] + box[2]) // 2), str((box[1] + box[3]) // 2)); play(); time.sleep(2); shot("14-time-playing"); play(); time.sleep(2); tap("Back")
+    find("Mix Snapshots"); tap("Mix Snapshots"); tap("Keep this mix"); shot("14-mixes"); tap("Back")
+    find("Arranger"); tap("Arranger"); tap("New part"); tap("Verse", last=True); tap("New part"); tap("Chorus", last=True); shot("14-arranger"); tap("Back")
     # A line in the song: two points, and the tools of one of them.
     tap("Tracks"); tap("Mixer"); begins("Options for "); tap("Automation", 3); lane = bounds(named("Line of "))
     for px, py in ((250, 40), (520, 100)): adb("shell", "input", "tap", str(px), str(lane[1] + py)); time.sleep(1.5)
@@ -312,6 +319,29 @@ def tools():
     begins("Curve: "); shot("14-curves"); tap("Smooth"); shot("14-curved"); tap("More for this point"); shot("14-point-more"); adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
     tap("Mixer"); tap("Options for the whole song"); tap("Level history", 10); shot("14-levels"); tap("Back")
     tap("Settings"); tap("Recording"); shot("14-recording"); adb("shell", "input", "swipe", "360", "1100", "360", "300", "600"); time.sleep(2); tap("Input level", 5); shot("14-input-level"); tap("Back")
+
+
+def sounds():
+    """What is new in 0.15: our own sounds, a sound on keys, other voices, the mixer of glass, and a song file out of Google Drive."""
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "millionstudio-poc://voice", PACKAGE); time.sleep(8)
+    there = lambda label: bounds(label) != (0, 300, 1080, 1500)
+    tap("Close panel"); tap("Voice"); shot("15-voice"); box = bounds(named("Test voice, ")); 
+    if box != (0, 300, 1080, 1500): adb("shell", "input", "tap", str((box[0] + box[2]) // 2 + 60), str((box[1] + box[3]) // 2)); time.sleep(1.5)
+    shot("15-voice-clip"); note("A clip has its tools in the voice panel", there("Split at the line")); tap("More for this clip"); shot("15-voice-menu"); adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Close panel")
+    tap("Add track"); shot("15-new-track"); tap("Milli Sounds", 3); shot("15-sounds"); tap("Hear Match strike", 3); shot("15-sounds-heard"); note("A sound of our own is laid at the line", tap("Add Match strike at the line", 3))
+    tap("Play on Keys", 3); shot("15-keys"); tap("One more bar"); tap(named("Chord F")); shot("15-keys-two"); tap("Listen", 6); note("A phrase on keys goes into the song", tap("Put in the song", 6)); shot("15-keys-put"); tap("Tracks", 3); shot("15-song")
+    tap("Mixer", 3); shot("15-mixer"); tap("Mixer")
+    tap("Effects", 3); tap("Add effect", 3)
+    for x in ("Milli Voice", "Milli Shimmer", "Milli Chop"):
+        find(x); tap(x, 4); shot("15-" + x[6:].lower()); tap("Add effect", 3)
+    # What our own copy in Google Drive looks like when it is opened from there: the song without its sounds.
+    script = """import { createProject, serialiseProject } from './app/src/format.ts'; process.stdout.write(serialiseProject({ ...createProject('Out of Drive'), id: 'drive1' }))"""
+    open("build/drive.million", "w").write(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True).stdout)
+    adb("push", "build/drive.million", "/sdcard/Download/drive.million"); adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary", check=False); time.sleep(4)
+    ids = re.findall(r"_id=(\d+), _display_name=drive\.million", adb("shell", "content", "query", "--uri", "content://media/external/file", "--projection", "_id:_display_name", check=False))
+    if ids:
+        adb("shell", "am", "force-stop", PACKAGE); adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-t", "application/octet-stream", "-d", f"content://media/external/file/{ids[-1]}", "--grant-read-uri-permission", "-p", PACKAGE); time.sleep(9); shot("15-from-drive")
 
 
 def note(name, ok):

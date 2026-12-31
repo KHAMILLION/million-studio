@@ -12,6 +12,8 @@ import { setPoints } from './lanes';
 import { player } from './player';
 import { addGroup, addShared } from './routes';
 import { masterChain, setFinish } from './master';
+import { hitsOf, hitText, NEW_KEYS } from './keys';
+import { SOUNDS } from './sounds';
 import { TIME_KINDS } from './timefx';
 import { changeTune, NOTES, notesOf, readNotes, setKey, sungUri, tuneText } from './tune';
 import { assetUri, findNotes, beginTake, coverUri, deleteFile, deleteProject, setCover, exportFile, newAudioFile, openProject, saveProject, backupFile, openBackup, packSongs, sizeOf } from './storage';
@@ -220,7 +222,8 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   await check('Every Milli effect, and another preset without a gap', async () => {
     const id = project.tracks[0].id; let full = project;
-    for (const x of UNITS) full = addEffect(full, id, x)!.project;
+    // A track holds twelve, so the others go onto the next one.
+    UNITS.forEach((x, i) => { full = addEffect(full, i < 10 ? id : full.tracks[1].id, x)!.project; });
     await load(full);
     await engine.play(0); await wait(900);
     const comp = UNITS.findIndex((x) => x.id === 'comp');
@@ -230,7 +233,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     await wait(300);
     const s = engine.status(), cost = await Promise.all(UNITS.map(async (x) => [x.name, await engine.effectCost(x.type)] as const)), top = [...cost].sort((a, b) => b[1] - a[1])[0];
     engine.watchEffect(-2, -1); await engine.stop();
-    return { pass: ok.every(Boolean) && s.missedFrames === 0 && s.state === 'playing' && seen.peak > 0.001 && cost.every(([, x]) => x > 0 && x < 0.5), detail: `${UNITS.length} effects on one track, then ${PRESETS.length} presets one after the other, ${s.missedFrames} missed frames. The heaviest is ${top[0]} with ${(top[1] * 100).toFixed(1)}% of one core` };
+    return { pass: ok.every(Boolean) && s.missedFrames === 0 && s.state === 'playing' && seen.peak > 0.001 && cost.every(([, x]) => x > 0 && x < 0.5), detail: `${UNITS.length} effects on two tracks, then ${PRESETS.length} presets one after the other, ${s.missedFrames} missed frames. The heaviest is ${top[0]} with ${(top[1] * 100).toFixed(1)}% of one core` };
   });
 
   await check('Follow a finger while playing, and measure the level', async () => {
@@ -350,6 +353,19 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     return { pass: done.found && lead.length === 8 && usual < 15 && off(after) < 45 && off(before) > 100, detail: `A note is usually ${usual.toFixed(0)} ms from the lead. The furthest note was ${off(before).toFixed(0)} ms away and is ${off(after).toFixed(0)} ms away now. ${(r.frames / 48000).toFixed(0)} seconds of voice in ${took.toFixed(1)}` };
   });
 
+  await check('Our own sounds, and one of them played on keys', async () => {
+    const begin = Date.now(), files = SOUNDS.map(() => newAudioFile(project)), made: { frames: number }[] = [];
+    for (const [i, x] of SOUNDS.entries()) made.push(await engine.makeSound(x.id, files[i].uri, 100, 4, 9));
+    const seconds = (Date.now() - begin) / 1000, peaks = await Promise.all(SOUNDS.map((_, i) => engine.peakBetween(files[i].uri, 0, made[i].frames)));
+    // A plucked string on C, played as C, E and G of half a second. What comes out is listened to again.
+    const own = newAudioFile(project), out = newAudioFile(project), string = await engine.makeSound('pluck', own.uri, 120, 4, 60), { hits, frames } = hitsOf({ ...NEW_KEYS, pattern: 'up', step: 2, length: 2 }, 60, string.frames, 24000, 4);
+    const r = await engine.playPhrase(own.uri, out.uri, { from: 0, length: string.frames, voice: false, frames, hits: hitText(hits) });
+    await engine.findPitch(out.uri, `${out.uri}.pitch`);
+    const heard = readNotes(await engine.notes(`${out.uri}.pitch`, 'amount=0;', '')).notes.filter((n) => n.to - n.from > 7200).map((n) => Math.round(n.sung)).join(' ');
+    for (const f of [...files, own, out]) deleteFile(f.uri); deleteFile(`${out.uri}.pitch`);
+    return { pass: peaks.every((x) => x > 0.3 && x < 0.9) && r.frames === 96000 && heard === '60 64 67 60', detail: `${SOUNDS.length} sounds made in ${seconds.toFixed(1)} seconds. A string plays ${heard}` };
+  });
+
   await check('Time effects, the metronome and the loudness of every second', async () => {
     await load(project); await engine.play(0); await wait(500);
     const from = engine.status().position, kinds = TIME_KINDS.map((_, i) => engine.setTimes(0, `${Math.round(from + 9600)},96000,${i},12000,0.2,1;`));
@@ -425,7 +441,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   deleteProject(project.id);
   return {
-    app: '0.14.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: '0.15.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }

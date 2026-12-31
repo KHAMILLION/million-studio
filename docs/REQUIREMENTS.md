@@ -119,6 +119,22 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 112 | A line of automation always stands under its track. There is no option for it | `studio.ts`, `screens/Timeline.tsx` |
 | 113 | Holding the metronome button offers four sounds: beep, tick, hi-hat, cowbell. The same choice is in Settings, Recording | `screens/Studio.tsx`, `screens/Settings.tsx` |
 | 114 | Mix snapshots, the arranger, input level, level history, sharing a preset and solo safe work | `screens/Mixes.tsx`, `Arranger.tsx`, `Levels.tsx`, `Effects.tsx`, `TrackMenu.tsx` |
+| 115 | Effects for voices that should not sound like the room: Voice, Stack, Muffle, Smash, Lo-fi, Shimmer, Backwards, Chop, Rattle, each with its own picture, named settings and ten new presets | `effects_more.h`, `effects.ts`, `art/units.py`, `art/places.py` |
+| 116 | Milli Sounds: 16 sounds worked out by the engine in the tempo and on the note of the song | `sounds.cpp`, `sounds.ts`, `screens/Sounds.tsx` |
+| 117 | Play on Keys: any clip or sound becomes an instrument, with a chord for every bar and a pattern | `sounds.cpp`, `keys.ts`, `screens/Keys.tsx` |
+| 118 | Snapping and the lines of the grid follow how close one looks: whole bars from far, sixteenths near, almost free when very close | `gridLevels`, `snapStep` in `edit.ts`, `screens/Timeline.tsx` |
+| 119 | The strip of the loop has numbers and no lines | `screens/Timeline.tsx` |
+| 120 | Nothing disappears while two fingers zoom | `useSongMotion` in `ui/song.tsx` |
+| 121 | The song and its picture go on behind every panel, tab and page | `studio.ts`, `screens/Timeline.tsx` |
+| 122 | Rejoin: pieces of one recording become the whole recording again | `rejoin` in `edit.ts` |
+| 123 | Takes are deleted with one button, and cut in 1, 2, 4, 8 or 16 | `screens/Panels.tsx` |
+| 124 | The voice panel zooms and has every tool of a clip | `BigLane`, `LaneTools` in `screens/Timeline.tsx` |
+| 125 | A tap on a number types it, everywhere | `ui/Num.tsx` |
+| 126 | The chosen tab of the studio is our green | `screens/Studio.tsx` |
+| 127 | A new song part begins exactly at the line and is one bar long, and its menu opens at once | `sections.ts`, `screens/SongParts.tsx` |
+| 128 | An end that is pulled over the other end goes on there: clips, song parts, the loop, time effects | `crossed` in `edit.ts` |
+| 129 | A song of ours opens from Google Drive, also one whose sounds lie beside it | `Backup.kt`, `screens/Project.tsx` |
+| 130 | The mixer is made of glass, with the colour of every track | `ui/glass.tsx`, `screens/Mixer.tsx` |
 
 Also standing: everything works without internet and without an account; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 

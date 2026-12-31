@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 31 December 2026, version 0.14.0.
+Last updated: 31 December 2026, version 0.15.0.
 
 A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
 
@@ -57,6 +57,11 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | EQ, compressor, delay, reverb | Measured with test signals |
 | Turning an effect while the song plays, on a track or the whole song | Heard within a tenth of a second, no click |
 | Six new effects: de-esser, gate, heat, dirt, motion, wide | Measured: the de-esser takes 7 dB off an S and leaves a vowel alone. Heat and Dirt add no false tones above -43 dB. **How they sound is not judged yet** |
+| Nine more effects (0.15): Voice, Stack, Muffle, Smash, Lo-fi, Shimmer, Backwards, Chop, Rattle | Engine tests. Voice lands within 2 cents of the note asked for from an octave down to an octave up, the throat moves without the pitch, Robot holds one note. Muffle takes more than 60 dB away on its side. Shimmer brings the octave up and never runs away. **How they sound is not judged yet, and nobody listened to them here** |
+| Our own sounds, 16 of them, made by calculation (0.15) | Engine tests: level, no lean, clean ends, in the tempo and on the note. Seen as spectrograms. **Not listened to** |
+| Play on Keys (0.15): one sound on other notes, chords and patterns | Engine test: every note where it belongs and exact, self test, preview |
+| Rejoin, ends that cross over, snapping that gets finer the closer you look (0.15) | Editing tests, preview |
+| A song file of our own backup opened out of Google Drive (0.15) | Preview, virtual phone. Not tried with a real Google Drive |
 | Exchanging a whole chain of effects while the song plays | No gap and no click, in the engine tests |
 | What the needle, bars and lamps on a unit show | Compared with the real change of the sound in the engine tests |
 | Blend, chains of one's own, moving and removing effects | Editing tests, and the computer preview |
@@ -110,7 +115,7 @@ See the newest release for the result of its own run. A release is only made whe
 
 | Feature | What is missing |
 | --- | --- |
-| Everything new in 0.5.0 to 0.14.0 on a real phone | Not measured |
+| Everything new in 0.5.0 to 0.15.0 on a real phone | Not measured |
 | Signing in with Google | Written the way Android offers it, without any library of Google. It needs a phone with a Google account, so it has never run. The owner's phone will be the first |
 | Songs in Google Drive while the app is closed | Not there. It goes on when the app is opened again, from where it stopped |
 | Clip changes, covers and tempo finding from 0.3.0 and 0.4.0 on a real phone | Not measured. The engine test covers them |
