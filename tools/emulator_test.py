@@ -165,7 +165,7 @@ def screenshots():
     shot("7-automation-points"); note("Taps put points on a line", bounds("Line of Volume, Vocal. 3 points") != (0, 300, 1080, 1500)); tap("Back")
     step("7-routing", "Routing"); tap("Add a group or a shared effect"); step("7-routing-add", "Group", last=True); tap("Add a group or a shared effect"); step("7-routing-shared", "Shared reverb"); tap("Back")
     for x in ("Vocal Align", "Time FX", "Mix Snapshots"): down(1100, 500); step("7-" + x.lower().replace(" ", "-"), x); tap("Back")
-    tap("Settings"); down(1100, 500); step("7-parts", "Song parts"); step("7-parts-verse", "Verse", last=True); tap("Tracks"); a = bounds("Timeline with 1 tracks"); adb("shell", "input", "tap", str((a[0] + a[2]) // 2 + 60), str(a[1] + 60)); time.sleep(1); tap("More for this clip"); step("7-line-again", "Sing one line again", 3); tap("Record", 7); shot("7-line-recording"); time.sleep(5); shot("7-line-done"); tap("Done"); step("7-mixer-groups", "Mixer"); tap("Mixer")
+    tap("Settings"); down(1100, 200); down(1100, 200); step("7-parts", "Song parts"); step("7-parts-verse", "Verse", last=True); tap("Tracks"); a = bounds("Timeline with 1 tracks"); adb("shell", "input", "tap", str((a[0] + a[2]) // 2 + 60), str(a[1] + 60)); time.sleep(1); tap("More for this clip"); step("7-line-again", "Sing one line again", 3); tap("Record", 7); shot("7-line-recording"); time.sleep(5); shot("7-line-done"); tap("Done"); step("7-mixer-groups", "Mixer"); tap("Mixer")
     step("7-settings", "Settings"); across(1010, 460, 60); shot("7-settings-recording"); note("Swiping a page opens the next one", bounds("Delay fix") != (0, 300, 1080, 1500)); step("7-settings-engine", "Audio Engine", 4); tap("Song"); down(1100, 200); down(1100, 200); shot("7-settings-loop"); step("8-export", "Export")
     tap("Quality: 24-bit, 48 kHz, stereo"); down(1000, 400); shot("8-quality"); down(400, 1000)
     if tap("MP3, Plays everywhere") and tap("Export", 0.4, last=True): shot("8-exporting")
@@ -199,7 +199,7 @@ def screenshots():
     background()
     step("10-song-menu", "Options for this song")
     for _ in range(2): adb("shell", "input", "keyevent", "BACK"); time.sleep(1.5)
-    step("11-create", "Create"); step("11-account", "Account"); step("11-google", "Sign in with Google", 6); adb("shell", "input", "keyevent", "BACK"); time.sleep(2); shot("11-google-back"); step("11-backup", "Share all songs", 5); adb("shell", "input", "keyevent", "BACK"); time.sleep(1); step("11-home", "Home"); tap("Continue", 3); step("11-new-track", "Add track", last=True); step("11-drums", "Drum machine")
+    step("11-create", "Create"); step("11-account", "Account"); step("11-google", "Sign in with Google", 6); adb("shell", "input", "keyevent", "BACK"); time.sleep(2); shot("11-google-back"); down(1000, 600); step("11-backup", "Share all songs", 5); adb("shell", "input", "keyevent", "BACK"); time.sleep(1); step("11-home", "Home"); tap("Continue", 3); step("11-new-track", "Add track", last=True); step("11-drums", "Drum machine")
 
 
 def background():
@@ -236,9 +236,25 @@ def sharing():
     if not ids: return
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.SEND", "-t", "audio/x-wav", "--eu", "android.intent.extra.STREAM", f"content://media/external/audio/media/{ids[-1]}", "--grant-read-uri-permission", "-p", PACKAGE)
-    time.sleep(9); shot("13-shared-name"); note("A shared sound asks for the name of the song", tap("Create", 14, True)); shot("13-shared-in"); note("And is in the studio", bounds("Timeline with 1 tracks") != (0, 300, 1080, 1500))
+    time.sleep(9); shot("13-shared-asks"); note("A sound shared into an open song asks what to do with it", tap("Save", 6, True)); shot("13-shared-name"); note("A shared sound asks for the name of the song", tap("Create", 14, True)); shot("13-shared-in"); note("And is in the studio", bounds("Timeline with 1 tracks") != (0, 300, 1080, 1500))
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "millionstudio-poc://close-up", PACKAGE); time.sleep(9); shot("13-close-up")
+    # The same for a whole song in a .million file, tapped in a file app.
+    import zipfile
+    script = """import { addImport } from './app/src/edit.ts'; import { createProject, serialiseProject } from './app/src/format.ts';
+        process.stdout.write(serialiseProject({ ...addImport(createProject('Sent by a friend'), { id: 'a1', file: 'audio/beat.wav', kind: 'import', name: 'beat.wav', channels: 1, frames: 96000, sampleRate: 48000 }), id: 'friend1' }))"""
+    song = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True); print(song.stderr[-300:] if song.returncode else "      a song was made")
+    with wave.open("build/beat.wav", "wb") as f:
+        f.setnchannels(1); f.setsampwidth(2); f.setframerate(48000); f.writeframes(b"".join(struct.pack("<h", int(9000 * math.sin(i * 0.05))) for i in range(96000)))
+    with zipfile.ZipFile("build/friend.million", "w") as z:
+        z.writestr("backup.json", json.dumps({"app": "million-studio", "songs": 1})); z.writestr("songs/friend1/project.json", song.stdout); z.write("build/beat.wav", "songs/friend1/audio/beat.wav")
+    adb("push", "build/friend.million", "/sdcard/Download/friend.million")
+    adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary", check=False); time.sleep(4)
+    ids = re.findall(r"_id=(\d+), _display_name=friend\.million", adb("shell", "content", "query", "--uri", "content://media/external/file", "--projection", "_id:_display_name", check=False)); print("      the file on the phone:", ids)
+    if ids:
+        adb("logcat", "-c", check=False)
+        adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-t", "application/octet-stream", "-d", f"content://media/external/file/{ids[-1]}", "--grant-read-uri-permission", "-p", PACKAGE)
+        time.sleep(5); tap("Save", 6, True); time.sleep(4); shot("13-million-opened"); note("A .million file opens its song", tap("Studio", 5)); shot("13-million-studio")
 
 
 def welcome():
