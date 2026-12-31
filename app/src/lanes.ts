@@ -7,6 +7,7 @@
 // places in the song. What the engine gets is worked out here as well.
 
 import { placeOf, unitOf, valueAt as knobValue } from './effects.ts';
+import { spread } from './curves.ts';
 import type { AudioClip, AutomationLane, AutomationPoint, Project, Track, Tune } from './format.ts';
 import { newId } from './format.ts';
 import { numbersOf, resting } from './tune.ts';
@@ -60,7 +61,7 @@ export function valueOn(points: AutomationPoint[], frame: number): number {
   return a.curve === 'hold' ? a.value : a.value + ((b.value - a.value) * (frame - a.frame)) / (b.frame - a.frame);
 }
 /** The same, as straight as it is drawn: in the way of the knob. */
-export const drawnOn = (points: AutomationPoint[], frame: number, g: Pick<Target, 'place' | 'value' | 'straight' | 'step'>): number =>
+export const drawnOn = (line: AutomationPoint[], frame: number, g: Pick<Target, 'place' | 'value' | 'straight' | 'step'>, points = spread(line, g)): number =>
   (g.straight || g.step ? valueOn(points, frame) : g.value(valueOn(points.map((q) => ({ ...q, value: g.place(q.value) })), frame)));
 /** Puts a line on a knob. Without points there is none. */
 export const setPoints = (p: Project, trackId: string, target: string, points: AutomationPoint[]): Project => ({ ...p, tracks: p.tracks.map((t) => {
@@ -142,12 +143,12 @@ export function engineLanes(p: Project, t: Track): EngineLane[] {
     const g = all.find((x) => x.id === l.target), [what, id, key] = l.target.split('/');
     if (!g || !l.points.length || what === 'tune') return [];
     const target = what === 'gainDb' ? 'gain' : what === 'pan' ? 'pan' : what === 'sends' ? `send:${(t.sends ?? []).findIndex((s) => s.to === id)}` : `fx:${t.effects.findIndex((e) => e.id === id)}:${key}`;
-    return [{ target, points: pieces(l.points, g).map((q) => `${q.frame},${num(q.value)},${q.curve === 'hold' ? 1 : 0};`).join('') }];
+    return [{ target, points: pieces(spread(l.points, g), g).map((q) => `${q.frame},${num(q.value)},${q.curve === 'hold' ? 1 : 0};`).join('') }];
   });
 }
 /** What the lines on the autotune knobs make of one clip, in the frames of its sound. Empty without any. */
 export function tuneMoves(t: Track, c: Pick<AudioClip, 'startFrame' | 'sourceStartFrame' | 'lengthFrames'>): string {
-  const lines = t.tune?.on ? t.automation.filter((l) => l.target.startsWith('tune/') && l.points.length) : [];
+  const lines = t.tune?.on ? t.automation.filter((l) => l.target.startsWith('tune/') && l.points.length).map((l) => ({ ...l, points: spread(l.points) })) : [];
   if (!lines.length) return '';
   const from = c.startFrame, to = from + c.lengthFrames, marks = new Set([from, to]);
   for (const l of lines) l.points.forEach((q, i) => {

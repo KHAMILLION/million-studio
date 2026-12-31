@@ -17,7 +17,7 @@ const SAME_PART = SAMPLE_RATE / 4; // takes that overlap by this much belong tog
 // ---- Tracks ----
 
 const mapTrack = (p: Project, id: string, f: (t: Track) => Track): Project => ({ ...p, tracks: p.tracks.map((t) => (t.id === id ? f(t) : t)) });
-export const setTrack = (p: Project, id: string, change: Partial<Pick<Track, 'name' | 'gainDb' | 'pan' | 'mute' | 'solo' | 'role' | 'color' | 'input'>>): Project => mapTrack(p, id, (t) => { const n = { ...t, ...change }; if (!n.color) delete n.color; if (!n.input) delete n.input; return n; });
+export const setTrack = (p: Project, id: string, change: Partial<Pick<Track, 'name' | 'gainDb' | 'pan' | 'mute' | 'solo' | 'safe' | 'role' | 'color' | 'input'>>): Project => mapTrack(p, id, (t) => { const n = { ...t, ...change }; if (!n.color) delete n.color; if (!n.input) delete n.input; return n; });
 export const setTrackGain = (p: Project, id: string, gainDb: number): Project => setTrack(p, id, { gainDb });
 export const removeTrack = (p: Project, id: string): Project => ({ ...p, tracks: p.tracks.filter((t) => t.id !== id) });
 export const addTrack = (p: Project, t: Track): Project => ({ ...p, tracks: [...p.tracks, t] });
@@ -196,6 +196,16 @@ function piece(g: TakeGroup, from: number, to: number, id = g.id): TakeGroup[] {
  * them is cut: its front goes on before them and its rest behind them. The
  * sound itself stays whole, so an edge can be pulled out again later.
  */
+/** The song made of pieces of itself, in the order they are given: each goes from `from` to `to` now, and to `at` then. */
+export function layPieces(p: Project, blocks: { from: number; to: number; at: number }[]): Project {
+  return { ...p, tracks: p.tracks.map((t) => {
+    const all = regions(p, t).map((r) => r.group), used = new Set<string>();
+    const groups = blocks.flatMap((b) => all.flatMap((g) => piece(g, b.from, b.to)).map((g) => { const id = used.has(g.id) ? newId('c') : g.id; used.add(id); return slide({ ...g, id }, b.at - b.from); }));
+    return groups.reduce((x, g) => write(p, x, g), { ...t, clips: t.clips.filter((c) => c.type !== 'audio'), takeGroups: [] } as Track);
+  }) };
+}
+/** Puts other sounds in the place of the takes of a clip. Where it lies and what is heard of it stays. */
+export const setTakes = (p: Project, id: string, f: (k: Take) => Take): Project => edit(p, id, (g) => [{ ...g, takes: g.takes.map(f) }]);
 export function cutUnder(p: Project, ids: string[]): Project {
   let q = p;
   for (const id of ids) {
@@ -388,7 +398,10 @@ export function treatRegion(p: Project, id: string, want: Treatment, fileFor: (i
 /** Made sounds that no clip uses. They can be made again at any time. */
 export function unusedSounds(p: Project, others: Project[] = []): Asset[] {
   const used = new Set([p, ...others].flatMap((x) => x.tracks.flatMap((t) => [...t.clips.map((c) => (c.type === 'audio' ? c.asset : '')), ...t.takeGroups.flatMap((g) => g.takes.map((k) => k.asset))])));
-  return p.assets.filter((a) => a.origin && !used.has(a.id));
+  // What an aligned voice was made from is kept with it, so it can always go back.
+  for (const x of [p, ...others]) for (const a of x.assets) if (a.aligned && used.has(a.id)) used.add(a.aligned.asset);
+  for (const x of [p, ...others]) for (const a of x.assets) if (a.origin && used.has(a.id)) { used.add(a.origin.asset); const b = x.assets.find((y) => y.id === a.origin!.asset); if (b?.aligned) used.add(b.aligned.asset); }
+  return p.assets.filter((a) => (a.origin || a.aligned) && !used.has(a.id));
 }
 /** Moves a clip by a few samples. At the start of the song there is nothing before it, so its sound slides under its edge. */
 export const nudgeRegion = (p: Project, id: string, frames: number): Project => edit(p, id, (g) => {

@@ -10,9 +10,10 @@ import { blended } from './effects.ts';
 import { engineLanes, tuneMoves, type EngineLane } from './lanes.ts';
 import { masterChain } from './master.ts';
 import { editsText, sungUri, tuneText } from './tune.ts';
+import { engineTimes } from './timefx.ts';
 
 export const FORMAT = 'million-studio-project';
-export const FORMAT_VERSION = '0.13.0';
+export const FORMAT_VERSION = '0.14.0';
 export const SAMPLE_RATE = 48000;
 export const TICKS_PER_BEAT = 960;
 
@@ -24,7 +25,9 @@ export interface Effect {
   params: Record<string, number>; // real units: dB, Hz, ms
   key?: string; // the track a compressor or a gate listens to. Left out: its own
 }
-export interface AutomationPoint { frame: number; value: number; curve: 'linear' | 'hold' }
+/** How a line goes on from a point to the next one, see curves.ts. */
+export type Curve = 'linear' | 'hold' | 'bend' | 'smooth' | 'stairs' | 'pulse' | 'wave';
+export interface AutomationPoint { frame: number; value: number; curve: Curve; amount?: number } // `amount`: how strong a bend is, -1 to 1, or how many stairs, pulses or waves
 export interface AutomationLane { target: string; points: AutomationPoint[] } // "gainDb", "pan", "effects/<id>/<param>", "effects/<id>/on", "tune/<knob>", "sends/<track id>"
 export interface AudioClip {
   id: string;
@@ -92,6 +95,11 @@ export interface SongKey { root: number; scale: string; notes?: number[]; cents?
 export interface Send { to: string; gainDb: number }
 /** A part of the song on the ruler. Parts never lie on each other, and there may be room between them. */
 export interface SongPart { id: string; name: string; startFrame: number; lengthFrames: number }
+/** A play with time on the song, see timefx.ts. `track` is empty for the whole song, `step` counts in beats. */
+export interface TimeFx { id: string; track: string; kind: string; startFrame: number; lengthFrames: number; step: number; smooth: number; mix: number }
+/** The mixer as it stood at a moment, see snapshots.ts. */
+export interface SnapshotTrack { id: string; gainDb: number; pan: number; mute: boolean; solo: boolean; effects: Effect[]; effectsOff?: boolean; blend?: number; preset?: { id: string; edited?: boolean }; tune?: Tune }
+export interface Snapshot { id: string; name: string; at: string; master: { gainDb: number; finish?: Finish }; tracks: SnapshotTrack[] }
 export interface Track {
   id: string;
   type: 'audio' | 'midi' | 'group' | 'shared'; // the last two have no clips: others play into a group, or give a part to a shared effect
@@ -103,6 +111,7 @@ export interface Track {
   pan: number;
   mute: boolean;
   solo: boolean;
+  safe?: boolean; // still heard while other tracks play alone
   instrument?: { type: string; params: Record<string, number> };
   effects: Effect[];
   key?: SongKey; // the key this track is tuned to. Left out: the key of the song
@@ -122,6 +131,8 @@ export interface Track {
  * change can always be changed again without losing quality.
  */
 export interface Origin { asset: string; from: number; length: number; semitones: number; speed: number; reverse: boolean; denoise: number }
+/** A voice that was put onto another one. `from` is the frame of the first recording its sound begins with, `guide` the track it follows. */
+export interface Aligning { asset: string; from: number; guide: string; timing: number; pitch: number; loudness: number }
 export interface Asset {
   id: string;
   file: string; // inside the project folder, always with "/"
@@ -132,6 +143,7 @@ export interface Asset {
   sampleRate: number;
   bpm?: number; // its own tempo, when one was found
   origin?: Origin;
+  aligned?: Aligning; // it counts as a recording of its own, and can lead back to the first one
 }
 export interface Project {
   format: typeof FORMAT;
@@ -151,6 +163,8 @@ export interface Project {
   tracks: Track[];
   lyrics: LyricSection[];
   parts?: SongPart[];
+  timeFx?: TimeFx[];
+  snapshots?: Snapshot[];
   settings: Record<string, unknown>;
 }
 
@@ -282,6 +296,8 @@ const MIGRATIONS: { from: string; to: string; run: (p: Json) => void }[] = [
       p.parts = all;
     },
   },
+  // 0.14 adds plays with time, snapshots of the mix, voices that follow another one, tracks that are safe from solo, and more shapes for lines. All of them may be left out.
+  { from: '0.13.0', to: '0.14.0', run() {} },
 ];
 
 export function tickToFrame(tick: number, tempo: { tick: number; bpm: number }[], ticksPerBeat = TICKS_PER_BEAT, rate = SAMPLE_RATE): number {
@@ -353,7 +369,7 @@ function validate(p: Json): void {
     for (const l of list(v, `${where} automation`)) {
       if (typeof l.target !== 'string') bad('automation target');
       let last = -1;
-      for (const pt of list(l.points, 'automation points')) { int(pt.frame, 'automation frame', last + 1); num(pt.value, 'automation value'); last = pt.frame; }
+      for (const pt of list(l.points, 'automation points')) { int(pt.frame, 'automation frame', last + 1); num(pt.value, 'automation value'); if (pt.amount !== undefined) num(pt.amount, 'automation curve', -64, 64); last = pt.frame; }
     }
   };
   if (!p.master) bad('master');
@@ -377,6 +393,13 @@ function validate(p: Json): void {
     if (!assets.has(o.asset) || assets.get(o.asset)!.origin || typeof o.reverse !== 'boolean') bad('asset origin');
     int(o.from, 'origin start'); int(o.length, 'origin length', 1); num(o.semitones, 'transpose', -24, 24); num(o.speed, 'speed', 0.25, 4); num(o.denoise, 'denoise', 0, 1);
   }
+  for (const a of assets.values()) if (a.aligned !== undefined) {
+    const o = a.aligned ?? bad('aligned voice');
+    if (!assets.has(o.asset) || o.asset === a.id || assets.get(o.asset)!.aligned || typeof o.guide !== 'string') bad('aligned voice');
+    int(o.from, 'aligned voice'); num(o.timing, 'aligned voice', 0, 1); num(o.pitch, 'aligned voice', 0, 1); num(o.loudness, 'aligned voice', 0, 1);
+  }
+  if (p.timeFx !== undefined) { const ids = new Set<string>(); for (const x of list(p.timeFx, 'time effects')) { unique(ids, x.id, 'time effect'); if (typeof x.track !== 'string' || typeof x.kind !== 'string') bad('time effect'); int(x.startFrame, 'time effect'); int(x.lengthFrames, 'time effect', 1); num(x.step, 'time effect', 0.01, 64); num(x.smooth, 'time effect', 0, 1); num(x.mix, 'time effect', 0, 1); } }
+  if (p.snapshots !== undefined) { const ids = new Set<string>(); for (const x of list(p.snapshots, 'snapshots')) { unique(ids, x.id, 'snapshot'); if (typeof x.name !== 'string' || typeof x.at !== 'string' || !x.master) bad('snapshot'); num(x.master.gainDb, 'snapshot', -200, 24); for (const t of list(x.tracks, 'snapshot')) { if (typeof t.id !== 'string' || typeof t.mute !== 'boolean' || typeof t.solo !== 'boolean') bad('snapshot'); num(t.gainDb, 'snapshot', -200, 24); num(t.pan, 'snapshot', -1, 1); effects(t.effects, 'snapshot'); } } }
   for (const l of list(p.lyrics, 'lyrics')) if (typeof l.id !== 'string' || typeof l.kind !== 'string' || typeof l.name !== 'string' || typeof l.text !== 'string') bad('lyrics');
   if (p.parts !== undefined) { const ids = new Set<string>(); let last = -1; for (const x of list(p.parts, 'song parts')) { unique(ids, x.id, 'song part'); if (typeof x.name !== 'string') bad('song part'); int(x.startFrame, 'song part', last + 1); int(x.lengthFrames, 'song part', 1); last = x.startFrame + x.lengthFrames - 1; } }
   const trackIds = new Set<string>(), clipIds = new Set<string>();
@@ -384,6 +407,7 @@ function validate(p: Json): void {
     unique(trackIds, t.id, 'track id');
     if (!['voice', 'beat', 'other'].includes(t.role)) bad('track role');
     if (typeof t.name !== 'string' || typeof t.mute !== 'boolean' || typeof t.solo !== 'boolean') bad('track');
+    if (t.safe !== undefined && typeof t.safe !== 'boolean') bad('track');
     if (t.color !== undefined && (typeof t.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(t.color))) bad('track colour');
     if (t.key !== undefined) inKey(t.key);
     if (t.input !== undefined && typeof t.input !== 'string') bad('track microphone');
@@ -459,6 +483,8 @@ export interface EngineSong {
     kind: 'audio' | 'group' | 'shared';
     out: number; sends: { to: number; gain: number }[];
     lanes: EngineLane[];
+    safe: boolean;
+    times: string; // see parseTimeFx in million/timefx.h
   }[];
   master: { type: string; enabled: boolean; params: Record<string, number> }[]; // on the whole song
 }
@@ -481,7 +507,7 @@ export function toEngineSong(p: Project, assetUri: (a: Asset) => string): { song
         uri: assetUri(assets.get(c.asset)!), sung: t.tune ? sungUri(assets.get(c.asset)!, assetUri(assets.get(c.asset)!)) : '', edits: clipEdits(t, c, assets.get(c.asset)!), start: c.startFrame, sourceStart: c.sourceStartFrame, length: c.lengthFrames,
         gain: dbToGain(c.gainDb), fadeIn: c.fadeInFrames, fadeOut: c.fadeOutFrames,
       })),
-      effects: engineEffects(t, p), kind: t.type === 'group' || t.type === 'shared' ? t.type : 'audio' as const, ...engineRoute(p, t), lanes: engineLanes(p, t),
+      effects: engineEffects(t, p), kind: t.type === 'group' || t.type === 'shared' ? t.type : 'audio' as const, ...engineRoute(p, t), lanes: engineLanes(p, t), safe: !!t.safe, times: engineTimes(p, t),
     };
   });
   return { song: { masterGain: dbToGain(p.master.gainDb), bpm: tempoOf(p), beatsPerBar: beatsPerBar(p), click: 0, tracks, master: masterChain(p.master.finish) }, skipped: [...skipped] };

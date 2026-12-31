@@ -216,7 +216,7 @@ export async function copyProject(id: string): Promise<string> {
 }
 /** Erases made sounds that neither the song nor any of its versions uses. */
 export async function tidySounds(p: Project): Promise<Project> {
-  if (!p.assets.some((a) => a.origin)) return p;
+  if (!p.assets.some((a) => a.origin || a.aligned)) return p;
   const others = await Promise.all((await listVersions(p.id)).map((v) => readVersion(p.id, v.name))), gone = unusedSounds(p, others);
   if (!gone.length) return p;
   const next = { ...p, assets: p.assets.filter((a) => !gone.includes(a)) };
