@@ -345,12 +345,17 @@ export async function packSongs(ids: string[], uri: string, presets: Preset[]): 
  * already, just as it is in the backup, is left alone. One that was changed
  * since comes in as a second song, so nothing is ever overwritten.
  */
-export async function openBackup(source: string): Promise<{ added: number; same: number; presets: Preset[]; first: string }> {
+export async function openBackup(source: string): Promise<{ added: number; same: number; presets: Preset[]; first: string; /** A song whose sounds are not in the file, but in Google Drive. */ loose?: { id: string; title: string } }> {
   const temp = new Directory(Paths.cache, 'unpacked');
   try {
-    let note: { app?: string; presets?: Preset[] };
+    let note: { app?: string; presets?: Preset[]; loose?: string };
     try { note = JSON.parse(await engine.unpackFolders(source, temp.uri)); } catch (e) { if (e instanceof SyntaxError) throw new Error('This is not a Million Studio project'); throw e; }
     if (note.app !== 'million-studio') throw new Error('This is not a Million Studio project');
+    if (note.loose) {
+      let project: Project;
+      try { project = parseProject(note.loose).project; } catch { throw new Error('This is not a Million Studio project'); }
+      return { added: 0, same: 0, presets: [], first: '', loose: { id: project.id, title: project.title } };
+    }
     const songs = new Directory(temp, 'songs');
     let added = 0, same = 0, first = '';
     for (const d of songs.exists ? songs.list() : []) {

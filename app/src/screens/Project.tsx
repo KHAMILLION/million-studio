@@ -52,12 +52,21 @@ export async function openProjectFile(uri: string, nav: Nav, stay = false): Prom
   await st.run('Opening', async () => {
     await player().close();
     const r = await S.openBackup(uri), mine = st.chains(), fresh = r.presets.filter((x) => !mine.some((m) => m.id === x.id)), all = r.added + r.same;
+    if (r.loose) { await openLoose(r.loose, nav, stay); return; }
     if (fresh.length) await st.changeSettings({ chains: [...mine, ...fresh] });
     if (!all) { st.say(fresh.length === 1 ? `${fresh[0].name} is in My presets` : fresh.length ? `${fresh.length} presets are in My presets` : r.presets.length ? 'You have this preset already' : 'There is no song in this file', null, fresh.length > 0); return; }
     cloud().soon();
     if (stay) { /* the song that is open stays open */ } else if (all === 1) nav.start({ name: 'home' }, { name: 'songs' }, { name: 'song', id: r.first }); else nav.start({ name: 'home' }, { name: 'songs' });
     st.say(!r.added ? (all === 1 ? 'This song is here already' : 'All of these songs are here already') : r.added === 1 ? 'The song is here' : `${r.added} songs are here`, null, r.added > 0);
   });
+}
+/** The song file out of Google Drive. The song itself is on this phone, or it is fetched from there. */
+async function openLoose({ id, title }: { id: string; title: string }, nav: Nav, stay: boolean): Promise<void> {
+  const st = studio(), here = async () => (await S.listProjects()).some((x) => x.id === id);
+  if (!await here() && cloud().view.account) { st.set({ busy: `Bringing ${title} from your Google Drive` }); await cloud().now(); }
+  if (!await here()) throw new Error(cloud().view.account ? `The sounds of ${title} are not in this file. Ask its owner to share the song from the app, as a .million file.` : `The sounds of ${title} are in Google Drive. Sign in under Account, and the song comes by itself.`);
+  if (!stay) nav.start({ name: 'home' }, { name: 'songs' }, { name: 'song', id });
+  st.say(`${title} is here`, null, true);
 }
 /** Lets the user look for a project file on the phone. */
 export async function pickProject(nav: Nav): Promise<void> {

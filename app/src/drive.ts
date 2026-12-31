@@ -7,6 +7,7 @@ import { AppState } from 'react-native';
 
 import { explain, signOf, sync, Wait, type Drive, type Memory, type Remote } from './cloud';
 import { engine } from './engine';
+import { FILE_PICTURE } from './generated/filePicture';
 import * as S from './storage';
 import { studio } from './studio';
 
@@ -15,6 +16,8 @@ import { studio } from './studio';
 // never begins while something plays, and lets go when the microphone is on.
 
 export interface CloudView { account: string; state: 'out' | 'idle' | 'working' | 'offline' | 'wifi' | 'problem'; text: string; share: number; at: string; mobile: boolean; /** The picture of the account, once it is on the phone. */ face: string }
+// Drive shows its own sign for files it does not know. With our picture and our own type a song can be told apart, and only Million Studio offers to open it.
+const SONG_TYPE = 'application/vnd.million-studio';
 const FIELDS = 'nextPageToken,files(id,name,size,md5Checksum,appProperties)', FOLDER = 'application/vnd.google-apps.folder';
 const drive = (account: string): Drive => ({
   list: async () => {
@@ -28,7 +31,7 @@ const drive = (account: string): Drive => ({
   },
   folder: async (name, parent, mark) => (JSON.parse(await engine.cloudCall(account, 'POST', '/drive/v3/files?fields=id', JSON.stringify({ name, mimeType: FOLDER, ...(parent ? { parents: [parent] } : {}), appProperties: { app: 'million-studio', ...mark } }))) as { id: string }).id,
   rename: async (id, name) => { await engine.cloudCall(account, 'PATCH', `/drive/v3/files/${id}?fields=id`, JSON.stringify({ name })); },
-  send: async (uri, id, name, parent, mark) => { await engine.cloudSend(account, uri, name.endsWith('.million') ? 'application/octet-stream' : name.endsWith('.json') ? 'application/json' : name.endsWith('.jpg') ? 'image/jpeg' : 'audio/wav', id, JSON.stringify({ name, ...(id ? {} : { parents: [parent] }), appProperties: { app: 'million-studio', ...mark } })); },
+  send: async (uri, id, name, parent, mark) => { await engine.cloudSend(account, uri, name.endsWith('.million') ? SONG_TYPE : name.endsWith('.json') ? 'application/json' : name.endsWith('.jpg') ? 'image/jpeg' : 'audio/wav', id, JSON.stringify({ name, ...(id ? {} : { parents: [parent] }), ...(name.endsWith('.million') ? { mimeType: SONG_TYPE, contentHints: { thumbnail: FILE_PICTURE } } : {}), appProperties: { app: 'million-studio', ...mark } })); },
   get: (id, uri, md5) => engine.cloudGet(account, id, uri, md5),
   trash: async (id) => { await engine.cloudCall(account, 'PATCH', `/drive/v3/files/${id}?fields=id`, JSON.stringify({ trashed: true })); },
 });

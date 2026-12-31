@@ -21,6 +21,7 @@ import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import org.json.JSONObject
 
 /**
  * Songs in one file, for keeping them somewhere else. It is an ordinary zip:
@@ -53,18 +54,29 @@ internal object Backup {
   }
 
   private fun open(context: Context, source: String): InputStream =
-    if (source.startsWith("content:")) context.contentResolver.openInputStream(Uri.parse(source)) ?: throw IOException("This file cannot be read") else FileInputStream(Files.path(source))
+    if (!source.startsWith("content:")) FileInputStream(Files.path(source)) else {
+      val uri = Uri.parse(source)
+      // Some apps, Google Drive among them, hand a file over in one way and not in the other.
+      runCatching { context.contentResolver.openInputStream(uri) }.getOrNull()
+        ?: runCatching { context.contentResolver.openTypedAssetFileDescriptor(uri, "*/*", null)?.createInputStream() }.getOrNull()
+        ?: throw IOException("This file did not come through. Download it to your phone first, then open it from there.")
+    }
 
   /** Takes everything out into `target` and returns the note. Nothing is ever written outside that folder. */
   fun unpack(context: Context, source: String, target: String): String {
     val root = File(target).apply { deleteRecursively(); mkdirs() }.canonicalFile
     var note = ""
-    ZipInputStream(BufferedInputStream(open(context, source), 1 shl 16)).use { zip ->
+    val input = BufferedInputStream(open(context, source), 1 shl 16)
+    input.mark(8)
+    val first = input.read()
+    input.reset()
+    // The song file that lies in Google Drive has no sounds in it, only the way to them. The app knows what to do with that.
+    if (first == '{'.code) return input.use { JSONObject().put("app", "million-studio").put("loose", it.readBytes().toString(Charsets.UTF_8)).toString() }
+    ZipInputStream(input).use { zip ->
       while (true) {
         val entry = zip.nextEntry ?: break
         if (entry.isDirectory) continue
         if (entry.name == NOTE) { note = zip.readBytes().toString(Charsets.UTF_8); continue }
-        if (note.isEmpty()) throw IOException("This is not a Million Studio project")
         val file = File(root, entry.name).canonicalFile
         if (!file.path.startsWith(root.path + File.separator)) throw IOException("This file is damaged")
         file.parentFile!!.mkdirs()

@@ -14,7 +14,7 @@ An open-source, offline music studio for Android phones. An iPhone version is pl
 1. Open this repository's **Releases** page on your phone.
 2. Download the `.apk` file from the newest test build.
 3. Open it. Android asks once whether your browser may install apps. Allow it.
-4. Open **Million Studio Test** and allow the microphone when asked.
+4. Open **Million Studio** and allow the microphone when asked.
 
 Google's rules for apps installed this way are changing during 2027. No date is confirmed for Nigeria. See [docs/ANDROID_INSTALL_RULES.md](docs/ANDROID_INSTALL_RULES.md).
 
