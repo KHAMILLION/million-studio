@@ -24,9 +24,9 @@ import { BigLane } from './Timeline';
 
 // The panels that open over the tracks: Voice and Takes. Effects and Pitch have files of their own.
 
-export function PanelTop({ title, right, icon }: { title: string; right?: ReactNode; icon?: IconName }) {
+export function PanelTop({ title, right, icon, color = C.brand }: { color?: string; title: string; right?: ReactNode; icon?: IconName }) {
   const close = useClosePanel(), v = useStudio(), index = v.project.tracks.findIndex((t) => t.id === v.trackId), track = v.project.tracks[index];
-  return <View><View style={s.grab} /><View style={s.top}>{icon || !track ? <Icon name={icon ?? 'mic'} size={21} color={C.brand} /> : <TrackIcon track={track} index={index} on playing={v.mode !== 'stopped'} size={21} />}<Txt style={[u.grow, { fontWeight: '600' }]} lines={1}>{title}</Txt>{right}<Tap label="Close panel" onPress={close} style={u.bare}><Icon name="x" /></Tap></View></View>;
+  return <View><View style={s.grab} /><View style={s.top}>{icon || !track ? <Icon name={icon ?? 'mic'} size={21} color={color} /> : <TrackIcon track={track} index={index} on playing={v.mode !== 'stopped'} size={21} />}<Txt style={[u.grow, { fontWeight: '600' }]} lines={1}>{title}</Txt>{right}<Tap label="Close panel" onPress={close} style={u.bare}><Icon name="x" /></Tap></View></View>;
 }
 
 // ---- Voice ----
@@ -75,7 +75,7 @@ export function useMicMenu() {
   const pick = (input: InputKind) => () => { if (track?.input) studio().edit(setTrack(studio().view.project, track.id, { input }), 'Changed a track', { sound: false }); else void studio().changeSettings({ input }); };
   return {
     name: INPUT_NAMES[chosen], missing: !has(chosen), show: () => setOpen(true),
-    menu: <Menu title="Record from" onClose={() => setOpen(false)} items={open ? [
+    menu: <Menu color={track ? colorOfTrack(track) : undefined} title="Record from" onClose={() => setOpen(false)} items={open ? [
       { label: INPUT_NAMES.phone, note: 'Often the best sound. Keep your earphones in for the beat', icon: 'mic', on: chosen === 'phone', onPress: pick('phone') },
       { label: INPUT_NAMES.earphones, note: has('earphones') ? 'Plugged in' : 'Plug in wired earphones with a microphone', icon: 'phones', disabled: !has('earphones'), on: chosen === 'earphones', onPress: pick('earphones') },
       ...(has('usb') || chosen === 'usb' ? [{ label: inputs.find((x) => x.kind === 'usb')?.name || INPUT_NAMES.usb, note: has('usb') ? 'USB, plugged in' : 'Not plugged in', icon: 'mixer' as const, disabled: !has('usb'), on: chosen === 'usb', onPress: pick('usb') }] : []),
@@ -124,8 +124,8 @@ export function VoicePanel() {
   const lane = useLane();
   const v = useStudio(), track = v.project.tracks.find((t) => t.id === v.trackId), recording = v.mode === 'recording';
   const last = track && v.lastTake ? regions(v.project, track).find((r) => r.id === v.lastTake) : undefined;
-  const words = v.project.lyrics.filter((l) => l.text.trim()), [auto, setAuto] = useKept('studio/voice/auto', false);
-  const flow = words.length > 0 && <Tap label="Auto scroll" on={auto} onPress={() => { engine.feel(); setAuto(!auto); }} style={s.flow}><Icon name="flow" size={18} color={auto ? C.brand : C.white} /><Txt lines={1} style={{ fontSize: 9, fontWeight: '700', color: auto ? C.brand : C.soft }}>Auto scroll</Txt></Tap>;
+  const own = track ? colorOfTrack(track) : C.brand, words = v.project.lyrics.filter((l) => l.text.trim()), [auto, setAuto] = useKept('studio/voice/auto', false);
+  const flow = words.length > 0 && <Tap label="Auto scroll" on={auto} onPress={() => { engine.feel(); setAuto(!auto); }} style={s.flow}><Icon name="flow" size={18} color={auto ? own : C.white} /><Txt lines={1} style={{ fontSize: 9, fontWeight: '700', color: auto ? own : C.soft }}>Auto scroll</Txt></Tap>;
   return (
     <View style={u.grow}>
       <PanelTop title={track?.name ?? 'Voice'} right={recording ? flow : <><Bare icon="fork" label="Tuner" onPress={() => studio().set({ panel: 'tuner' })} />{flow}<MicChoice /></>} />

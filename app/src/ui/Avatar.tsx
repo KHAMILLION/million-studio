@@ -15,7 +15,9 @@ import { C } from './theme';
 /** The artist: their photo, or the first letter of their name on our green. */
 export function Avatar({ photo, name, size }: { photo?: string; name?: string; size: number }) {
   const round = { width: size, height: size, borderRadius: size / 2 };
-  if (photo) return <Image source={{ uri: S.photoUri(photo) }} style={[round, { backgroundColor: C.card }]} accessible={false} />;
+  // A picture that cannot be shown gives way to the letter.
+  const [lost, setLost] = useState('');
+  if (photo && lost !== photo) return <Image source={{ uri: S.photoUri(photo) }} style={[round, { backgroundColor: C.card }]} accessible={false} onError={() => setLost(photo)} />;
   return <View style={[round, { backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' }]}>{name ? <Txt style={{ fontSize: size * 0.44, lineHeight: size * 0.56, fontWeight: '800', color: C.ink }}>{name[0].toUpperCase()}</Txt> : <Icon name="user" size={size * 0.48} color={C.ink} />}</View>;
 }
 /** Lets the user look for a photo, and gives its name back. */

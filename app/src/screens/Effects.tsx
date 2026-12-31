@@ -31,7 +31,7 @@ import { PanelTop } from './Panels';
 const pc = (n: number) => `${Math.round(n * 100)}%`;
 export const Face = memo(function Face({ id, width }: { id: Unit['id'] | 'tune'; width: number }) { return <Image source={FACE[id]} fadeDuration={0} style={{ width, height: width * TALL }} resizeMode="contain" />; });
 export const PresetCover = ({ name, size, radius }: { name: string; size: number; radius: number }) => <Image source={coverOf(name)} fadeDuration={0} style={{ width: size, height: size, borderRadius: radius }} />;
-export const Star = ({ id, name }: { id: string; name: string }) => { const on = studio().loves(id); useStudio(); return <Tap label={on ? `${name} is a favourite` : `Make ${name} a favourite`} on={on} onPress={() => studio().love(id)} style={u.bare}><Icon name={on ? 'starred' : 'star'} size={20} color={on ? C.brand : C.white} /></Tap>; };
+export const Star = ({ id, name, color = C.brand }: { id: string; name: string; color?: string }) => { const on = studio().loves(id); useStudio(); return <Tap label={on ? `${name} is a favourite` : `Make ${name} a favourite`} on={on} onPress={() => studio().love(id)} style={u.bare}><Icon name={on ? 'starred' : 'star'} size={20} color={on ? color : C.white} /></Tap>; };
 
 /** How much of all effects together is heard. Two taps bring back all of it. */
 const Blend = memo(function Blend({ track }: { track: Track }) {
@@ -74,11 +74,11 @@ export function EffectsPanel() {
   const list = find !== null ? findPresets(all, find) : tab === 'star' ? all.filter((x) => loved.includes(x.id)) : tab === 'My presets' ? mine : PRESETS.filter((x) => x.tabs.includes(tab));
   const tile = (x: Preset) => { const active = track.preset?.id === x.id && on; return (
     <Tap key={x.id} label={x.name} on={active} onPress={() => { engine.feel(); st.choosePreset(x); }} onLongPress={(px, py) => { anchorAt(px, py); menu.show(x); }} style={{ width: size }}>
-      <PresetCover name={x.cover} size={size} radius={16} />{active && <View style={[s.ring, { width: size, height: size }]} />}{loved.includes(x.id) && <View style={s.loved}><Icon name="starred" size={13} color={C.brand} /></View>}
+      <PresetCover name={x.cover} size={size} radius={16} />{active && <View style={[s.ring, { width: size, height: size }]} />}{loved.includes(x.id) && <View style={s.loved}><Icon name="starred" size={13} color={colorOfTrack(track)} /></View>}
       <Txt style={[s.tileName, active && { color: C.white }]} lines={1}>{x.name}</Txt>
     </Tap>); };
   /** The way to a preset of one's own stands first in every group of ours. */
-  const own = find === null && TABS.includes(tab) && <Tap key="own" label="Make your own preset" onPress={() => { engine.feel(); st.startOwn(); }} style={{ width: size }}><View style={[s.own, { width: size, height: size }]}><Icon name="plus" size={30} color={C.ink} /></View><Txt style={s.tileName} lines={2}>Make your own preset</Txt></Tap>;
+  const own = find === null && TABS.includes(tab) && <Tap key="own" label="Make your own preset" onPress={() => { engine.feel(); st.startOwn(); }} style={{ width: size }}><View style={[s.own, { width: size, height: size, backgroundColor: colorOfTrack(track) }]}><Icon name="plus" size={30} color={C.ink} /></View><Txt style={s.tileName} lines={2}>Make your own preset</Txt></Tap>;
   const has = track.effects.length > 0, name = !has ? 'No effects' : `${chosen?.name ?? 'My chain'}${track.preset?.edited ? ', edited' : ''}`;
   return (
     <View style={u.grow}>
@@ -96,7 +96,7 @@ export function EffectsPanel() {
       <View style={s.now}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           {has && <PresetCover name={chosen?.cover ?? 'lead'} size={48} radius={12} />}
-          <View style={u.grow}><View style={{ flexDirection: 'row', alignItems: 'center', height: 24 }}><Txt lines={1} style={{ fontWeight: '700', fontSize: 16, flexShrink: 1 }}>{name}</Txt>{has && chosen && <Tap label={st.loves(chosen.id) ? `${chosen.name} is a favourite` : `Make ${chosen.name} a favourite`} on={st.loves(chosen.id)} onPress={() => st.love(chosen.id)} style={s.starred}><Icon name={st.loves(chosen.id) ? 'starred' : 'star'} size={19} color={st.loves(chosen.id) ? C.brand : C.white} /></Tap>}</View><Txt lines={1} style={u.note}>{!has ? 'As it was recorded' : !on ? 'Off' : track.preset?.edited || !chosen ? 'Your own settings' : chosen.about}</Txt></View>
+          <View style={u.grow}><View style={{ flexDirection: 'row', alignItems: 'center', height: 24 }}><Txt lines={1} style={{ fontWeight: '700', fontSize: 16, flexShrink: 1 }}>{name}</Txt>{has && chosen && <Tap label={st.loves(chosen.id) ? `${chosen.name} is a favourite` : `Make ${chosen.name} a favourite`} on={st.loves(chosen.id)} onPress={() => st.love(chosen.id)} style={s.starred}><Icon name={st.loves(chosen.id) ? 'starred' : 'star'} size={19} color={st.loves(chosen.id) ? colorOfTrack(track) : C.white} /></Tap>}</View><Txt lines={1} style={u.note}>{!has ? 'As it was recorded' : !on ? 'Off' : track.preset?.edited || !chosen ? 'Your own settings' : chosen.about}</Txt></View>
           {has && <Tap label="Edit effects" onPress={() => st.set({ rack: 'chain', unit: track.effects[0].id })} style={s.edit}><Icon name="tune" size={19} /></Tap>}
           {has && <View style={{ marginHorizontal: -8 }}><Dots label="Options for these effects" onPress={() => menu.show('chain')} /></View>}
         </View>
@@ -192,8 +192,8 @@ export function Rack() {
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 12, gap: 8 }}><Strip track={track} unit={v.unit} /><Tap label="Add effect" disabled={track.effects.length >= MOST_UNITS} onPress={() => st.set({ rack: 'add' })} style={s.add}><Icon name="plus" size={21} /></Tap></View>
       <Pages at={at} count={track.effects.length} onGo={(i) => st.set({ unit: track.effects[i]?.id ?? v.unit })}>
         <KeptScroll key={e.id} id={`${placeName(v)}${e.id}/`} contentContainerStyle={{ paddingBottom: 14 }} showsVerticalScrollIndicator={false}>
-          <View style={s.name}><Toggle label={unit.name} value={e.enabled && !track.effectsOff} onChange={(enabled) => { engine.feel(); st.fx(changeEffect(v.project, track.id, e.id, { enabled }), 'Changed effects'); }} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 16, fontWeight: '700' }}>{unit.name}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{unit.kind}</Txt></View>
-            <Bare icon="info" label="What the controls do" onPress={() => setHelp(true)} /><Star id={unit.id} name={unit.name} /><Bare icon="trash" label={`Remove ${unit.name}`} onPress={() => st.removeUnit(e.id)} /></View>
+          <View style={s.name}><Toggle color={colorOfTrack(track)} label={unit.name} value={e.enabled && !track.effectsOff} onChange={(enabled) => { engine.feel(); st.fx(changeEffect(v.project, track.id, e.id, { enabled }), 'Changed effects'); }} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 16, fontWeight: '700' }}>{unit.name}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{unit.kind}</Txt></View>
+            <Bare icon="info" label="What the controls do" onPress={() => setHelp(true)} /><Star id={unit.id} name={unit.name} color={colorOfTrack(track)} /><Bare icon="trash" label={`Remove ${unit.name}`} onPress={() => st.removeUnit(e.id)} /></View>
           <View style={[{ alignItems: 'center', marginTop: 2 }, (!e.enabled || !!track.effectsOff) && { opacity: 0.55 }]}><UnitPicture key={unit.id} unit={unit} effect={{ ...e, params: now, enabled: e.enabled && !track.effectsOff }} W={W} bpm={bpm} onTurn={turn} onSwitch={() => st.fx(changeEffect(v.project, track.id, e.id, { enabled: !e.enabled }), 'Changed effects')} /></View>
           <View style={s.bar}>
             <View style={s.steps}><Bare icon="back" size={16} label="Setting before" onPress={() => step(-1)} /><Txt lines={1} style={{ fontSize: 14, fontWeight: '600' }}>{which < 0 ? 'Your own' : unit.settings[which].name}</Txt><Bare icon="right" size={16} label="Next setting" onPress={() => step(1)} /></View>
@@ -214,7 +214,7 @@ function Listens({ track, effect }: { track: Track; effect: Effect }) {
   const v = useStudio(), st = studio(), [open, setOpen] = useState(false), others = v.project.tracks.filter((t) => isSound(t) && t.id !== track.id), now = others.find((t) => t.id === effect.key);
   if (!others.length) return null;
   return <View style={{ alignItems: 'center', marginTop: 8 }}><MenuButton label={`Listens to ${now?.name ?? 'this track'}`} onPress={() => setOpen(true)} style={s.listens}><Txt style={{ fontSize: 13, color: C.soft }}>Listens to</Txt><Txt lines={1} style={{ fontSize: 13, fontWeight: '700', flexShrink: 1, color: now ? colorOfTrack(now) : C.white }}>{now?.name ?? 'this track'}</Txt><Icon name="chev" size={12} color={C.soft} /></MenuButton>
-    <Menu pop title="Listens to" onClose={() => setOpen(false)} items={open ? [{ label: 'This track', on: !now, onPress: () => st.listenTo(track.id, effect.id, '') }, ...others.map((t) => ({ label: t.name, dot: colorOfTrack(t), on: t.id === now?.id, onPress: () => st.listenTo(track.id, effect.id, t.id) }))] : null} /></View>;
+    <Menu pop color={colorOfTrack(track)} title="Listens to" onClose={() => setOpen(false)} items={open ? [{ label: 'This track', on: !now, onPress: () => st.listenTo(track.id, effect.id, '') }, ...others.map((t) => ({ label: t.name, dot: colorOfTrack(t), on: t.id === now?.id, onPress: () => st.listenTo(track.id, effect.id, t.id) }))] : null} /></View>;
 }
 const Top = ({ title, onBack, right }: { title: string; onBack: () => void; right?: ReactNode }) => <View style={s.top}><Bare icon="back" label="Back" onPress={onBack} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>{title}</Txt>{right}</View>;
 

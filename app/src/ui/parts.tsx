@@ -155,19 +155,19 @@ export interface MenuItem { label: string; icon?: IconName; onPress: () => unkno
 /** Marks what does not work yet. */
 export const Later = ({ style }: { style?: StyleProp<ViewStyle> }) => <View style={[u.later, style]}><Text style={u.laterText}>Later</Text></View>;
 /** A list of choices. With `pop` it hangs on the button that opened it, otherwise it comes up from the bottom. */
-export function Menu({ title, items, onClose, pop }: { title?: string; items: MenuItem[] | null; onClose: () => void; pop?: boolean }) {
+export function Menu({ title, items, onClose, pop, color = C.brand }: { /** Of the track it belongs to. */ color?: string; title?: string; items: MenuItem[] | null; onClose: () => void; pop?: boolean }) {
   if (!items) return null;
-  return pop ? <Popover title={title} items={items} onClose={onClose} /> : <Sheet title={title} onClose={onClose}><Items items={items} onClose={onClose} /></Sheet>;
+  return pop ? <Popover title={title} items={items} onClose={onClose} color={color} /> : <Sheet title={title} onClose={onClose}><Items items={items} onClose={onClose} color={color} /></Sheet>;
 }
-const Items = ({ items, onClose, tight }: { items: MenuItem[]; onClose: () => void; tight?: boolean }) => <>{items.map((m) => (
+const Items = ({ items, onClose, tight, color }: { color: string; items: MenuItem[]; onClose: () => void; tight?: boolean }) => <>{items.map((m) => (
   <View key={m.label}>{m.line && <View style={u.split} />}
     <Tap label={m.label} on={m.on} disabled={m.disabled} onPress={() => { onClose(); m.onPress(); }} style={[u.menuItem, tight && u.popItem]}>
-      {m.dot && <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: m.dot }} />}{m.icon && <Icon name={m.icon} size={tight ? 21 : 20} color={m.danger ? C.bad : m.later ? C.soft : C.white} />}<View style={u.grow}><Txt style={[u.rowTitle, m.danger && { color: C.bad }, m.later && { color: C.soft }]}>{m.label}</Txt>{m.note ? <Txt style={u.note}>{m.note}</Txt> : null}</View>{m.value ? <Txt style={{ color: C.brand, fontSize: 13, fontWeight: '600' }}>{m.value}</Txt> : null}{m.dotAfter && <View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: m.dotAfter }} />}{m.on && <Icon name="check" color={C.brand} />}{m.later ? <Later /> : m.more && <Icon name="right" size={16} color={C.soft} />}
+      {m.dot && <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: m.dot }} />}{m.icon && <Icon name={m.icon} size={tight ? 21 : 20} color={m.danger ? C.bad : m.later ? C.soft : C.white} />}<View style={u.grow}><Txt style={[u.rowTitle, m.danger && { color: C.bad }, m.later && { color: C.soft }]}>{m.label}</Txt>{m.note ? <Txt style={u.note}>{m.note}</Txt> : null}</View>{m.value ? <Txt style={{ color, fontSize: 13, fontWeight: '600' }}>{m.value}</Txt> : null}{m.dotAfter && <View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: m.dotAfter }} />}{m.on && <Icon name="check" color={color} />}{m.later ? <Later /> : m.more && <Icon name="right" size={16} color={C.soft} />}
     </Tap></View>
 ))}</>;
 
 const WIDE = 268;
-function Popover({ title, items, onClose }: { title?: string; items: MenuItem[]; onClose: () => void }) {
+function Popover({ title, items, onClose, color }: { color: string; title?: string; items: MenuItem[]; onClose: () => void }) {
   const [at] = useState(anchor), [tall, setTall] = useState(0), [host, setHost] = useState<Rect | null>(null), box = useRef<ViewInstance>(null), show = useRef(new Animated.Value(0)).current;
   const ready = !!host && tall > 0;
   useEffect(() => { if (ready) Animated.timing(show, { toValue: 1, duration: 230, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }, [ready, show]);
@@ -181,7 +181,7 @@ function Popover({ title, items, onClose }: { title?: string; items: MenuItem[];
         <Shade dark={0.45} /><Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close menu" />
         <Animated.View style={[u.pop, { left: x, top: y, height: tall ? high : undefined }, coming(show, 18)]}>
           <ScrollView bounces={false} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="always"><View style={{ paddingVertical: 8 }} onLayout={(e) => setTall(Math.ceil(e.nativeEvent.layout.height))}>
-            {title ? <Txt style={u.popTitle} lines={1}>{title}</Txt> : null}<Items items={items} onClose={onClose} tight />
+            {title ? <Txt style={u.popTitle} lines={1}>{title}</Txt> : null}<Items items={items} onClose={onClose} color={color} tight />
           </View></ScrollView>
         </Animated.View>
       </View>

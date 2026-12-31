@@ -18,7 +18,7 @@ import { tuned } from '../tune';
 import { Icon, type IconName } from '../ui/icons';
 import { Bare, Button, Dots, Menu, MenuButton, Round, Tap, Txt, u } from '../ui/parts';
 import { Pills } from '../ui/swipe';
-import { C, shade } from '../ui/theme';
+import { C, colorOfTrack, shade } from '../ui/theme';
 import { useKeyboard } from '../ui/keyboard';
 import { Come } from '../ui/come';
 import { closeMixer, SlideMixer, SlidePanel } from '../ui/slide';
@@ -82,7 +82,7 @@ export function StudioScreen() {
           : <><Tracks />{v.mixer && <SlideMixer><Mixer /></SlideMixer>}</>}
         {standing && <TrackStrip standing />}
       </View>
-      {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && <View style={s.voice}><Pills style={s.pills} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: s.pill, face: (on) => <><Icon name={icon} size={21} color={on ? C.black : C.white} />{active[id] && <View style={[s.pillDot, on && { backgroundColor: C.black }]} />}</> }))} /><View style={u.grow} />{!recording && <Tap label="Hear yourself. Comes later" onPress={() => { engine.feel(); void st.stop().then(() => nav.go({ name: 'later', id: 'hearing' })); }} style={s.ears}><Icon name="phones" size={21} color={C.soft} /><Txt style={{ fontSize: 10, fontWeight: '700', color: C.soft }}>Later</Txt></Tap>}</View>}
+      {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && <View style={s.voice}><Pills style={s.pills} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: s.pill, face: (on) => <><Icon name={icon} size={21} color={on ? C.black : C.white} />{active[id] && <View style={[s.pillDot, { backgroundColor: on ? C.black : track ? colorOfTrack(track) : C.brand }]} />}</> }))} /><View style={u.grow} />{!recording && <Tap label="Hear yourself. Comes later" onPress={() => { engine.feel(); void st.stop().then(() => nav.go({ name: 'later', id: 'hearing' })); }} style={s.ears}><Icon name="phones" size={21} color={C.soft} /><Txt style={{ fontSize: 10, fontWeight: '700', color: C.soft }}>Later</Txt></Tap>}</View>}
       {!keys && v.strip && !standing && <TrackStrip standing={false} />}
       {!keys && <Transport />}</>}
     </View>

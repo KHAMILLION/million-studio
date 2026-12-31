@@ -13,7 +13,7 @@ import { studio, useStudio } from '../studio';
 import { NOTES } from '../tune';
 import { BigKnob } from '../ui/Knob';
 import { Tap, Toggle, Txt, u } from '../ui/parts';
-import { C } from '../ui/theme';
+import { C, colorOfTrack } from '../ui/theme';
 import { PanelTop } from './Panels';
 
 // Two panels: mastering with one knob, opened from the mixer, and the tuner, opened from the voice panel.
@@ -63,7 +63,7 @@ export function TunerPanel() {
   const good = !!now.note && Math.abs(now.cents) <= 8, color = !now.note ? C.faint : good ? C.brand : C.white;
   return (
     <View style={u.grow}>
-      <PanelTop icon="fork" title="Tuner" />
+      <PanelTop icon="fork" title="Tuner" color={colorOfTrack(studio().track())} />
       <View style={{ flex: 1, justifyContent: 'center', gap: 30, paddingHorizontal: 26, paddingBottom: 30 }}>
         <View accessible accessibilityLabel={now.note ? `${now.note}${now.octave}, ${now.cents} cents` : 'No note'} style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'flex-end', height: 130, opacity: now.fresh || !now.note ? 1 : 0.55 }}>
           <Txt style={{ fontSize: 108, lineHeight: 124, fontWeight: '800', color }}>{now.note || '-'}</Txt>{now.note ? <Txt style={{ fontSize: 28, fontWeight: '700', color: C.soft, marginBottom: 20, marginLeft: 6 }}>{now.octave}</Txt> : null}
