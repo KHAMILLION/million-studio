@@ -1305,13 +1305,16 @@ export class Studio {
     if (this.view.mode === 'playing') { this.scrubbing = false; void this.ready.then(() => engine.play(position)).catch(() => void this.stop()); }
   };
   toStart = (): void => this.seek(0, true);
+  private marked = 0; // when it went to the spot last
   /** Goes back to the spot where the user last was. A tap on the spot itself goes to the beginning, and from there it goes nowhere until the song is moved or played. */
   toMark = (): void => {
-    const { position, mark } = this.clock, playing = this.view.mode === 'playing', since = position - mark;
+    const { position, mark } = this.clock, playing = this.view.mode === 'playing';
     if (!playing && position <= 0) return;
     engine.feel();
     // A playing song has gone on a little since the first tap.
-    this.seek(Math.abs(since) < 240 || (playing && since > 0 && since < 48000) ? 0 : mark, true);
+    const there = Math.abs(position - mark) < 240 || (playing && Date.now() - this.marked < 1200);
+    this.marked = there ? 0 : Date.now();
+    this.seek(there ? 0 : mark, true);
   };
 
   measureDelay = () => this.run('Listening', async () => {

@@ -104,7 +104,7 @@ function Transport() {
     <View style={s.transport}>
       <Bare icon="mixer" label="Mixer" on={mixing || v.strip} disabled={recording} onPress={() => { if (mixing) closeMixer(width); else if (over && v.project.tracks.length) st.set({ strip: !v.strip }); else st.set({ mixer: true, tab: 'tracks', panel: '', regionId: '' }); }} />
       <Bare icon="undo" label="Undo" disabled={!v.canUndo || recording} onPress={st.undo} />
-      <Bare icon="spot" label="Back to where you were. Tap twice for the beginning" disabled={recording} onPress={st.toMark} />
+      <Bare icon="spot" label="Back to where you were, and from there to the beginning" disabled={recording} onPress={st.toMark} />
       {recording ? <Tap label="Stop recording" onPress={() => { engine.feel('press'); void st.stop(); }} style={[s.rec, { backgroundColor: C.brandDark }]}><Icon name="stop" size={22} color={C.brand} /></Tap> : <Tap label="Record" onPress={() => { engine.feel('press'); void st.record(); }} style={s.rec} />}
       <Bare icon={playing ? 'stop' : 'play'} size={23} label={playing ? 'Stop' : 'Play'} disabled={recording} onPress={() => st.toggle()} />
       <Bare icon="redo" label="Redo" disabled={!v.canRedo || recording} onPress={st.redo} />
