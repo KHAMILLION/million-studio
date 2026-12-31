@@ -80,12 +80,15 @@ struct TunedNote {
 class TunePlan {
  public:
   TunePlan(std::shared_ptr<const PitchTrack> pitch, const TuneSettings& s, std::vector<NoteEdit> edits, const std::vector<TuneMove>& moves = {});
+  // The same, but every look has the note it should have. MIDI, 0 leaves it.
+  static std::shared_ptr<const TunePlan> toward(std::shared_ptr<const PitchTrack> pitch, const std::vector<float>& midi);
   const PitchTrack& pitch() const { return *pitch_; }
   const std::vector<TunedNote>& notes() const { return notes_; }
   const std::vector<float>& sung() const { return in_; }      // MIDI for each look, 0 is no pitch
   const std::vector<float>& result() const { return out_; }
 
  private:
+  TunePlan() = default;
   friend class TuneReader;
   struct Grain { double at; int32_t mark; float gain, before, after; };  // how fast the swing is read on both sides of its mark
   struct Part { std::vector<Grain> grains; float gain, pan; };

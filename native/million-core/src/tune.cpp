@@ -264,6 +264,17 @@ TunePlan::TunePlan(std::shared_ptr<const PitchTrack> pitch, const TuneSettings& 
   }
 }
 
+std::shared_ptr<const TunePlan> TunePlan::toward(std::shared_ptr<const PitchTrack> pitch, const std::vector<float>& midi) {
+  std::shared_ptr<TunePlan> p(new TunePlan());
+  p->pitch_ = std::move(pitch);
+  const size_t looks = p->pitch_->hz.size();
+  p->in_.assign(looks, 0); p->out_.assign(looks, 0);
+  std::vector<char> same(looks, 0);
+  for (size_t h = 0; h < looks; ++h) if (p->pitch_->hz[h] > 0) { p->in_[h] = toMidi(p->pitch_->hz[h]); p->out_[h] = h < midi.size() && midi[h] > 0 ? midi[h] : p->in_[h]; same[h] = std::fabs(p->out_[h] - p->in_[h]) < 0.002f; }
+  p->lay(p->out_, same, 1, 0, 0, 1, 1, false);
+  return p;
+}
+
 void TunePlan::lay(const std::vector<float>& midi, const std::vector<char>& still, float gain, float pan, double delay, float air, double evenTone, bool other) {
   Part part; part.gain = gain; part.pan = pan;
   const auto& m = pitch_->marks;

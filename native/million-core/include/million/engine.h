@@ -136,6 +136,10 @@ class Engine : private AudioCallback {
   // places of a long song instead of all of it.
   static Loudness measureMix(const SongSpec& song, const std::function<bool(float)>& progress = {});
 
+  // How loud every second of the finished song is, and its highest sample.
+  struct SongLevels { Loudness whole; std::vector<float> lufs, peakDb; };
+  static SongLevels measureLevels(const SongSpec& song, const std::function<bool(float)>& progress = {});
+
   // Renders faster than real time through the same mixer as playback.
   // progress gets 0..1 and may return false to cancel.
   static ExportResult exportWav(const SongSpec& song, const std::string& path, int bits,

@@ -14,6 +14,7 @@
 #include "million/media_file.h"
 #include "million/pitch.h"
 #include "million/tempo.h"
+#include "million/align.h"
 #include "million/treat.h"
 
 using namespace million;
@@ -562,6 +563,11 @@ TEST(clickSounds, "Metronome: four sounds, all different, on the beat to the sam
     if (k == 3) { CHECK(e.hearClick(0.8f, 120, 4).ok); CHECK(!e.scrubStart(0).ok); waitUntil([&] { return d->played > 72000; }); CHECK(e.hearClick(0.8f, 120, 4).ok); CHECK(e.setEffects(0, {})); e.stop(); float loud = 0; for (size_t i = 0; i < d->captured.size(); ++i) loud = std::max(loud, std::fabs(d->captured[i])); std::cout << "    tried: " << loud << "\n"; CHECK(loud > 0.2f); CHECK(e.play(0).ok); CHECK(!e.hearClick(0.5f, 120, 4).ok); e.stop(); }
   }
 }
+TEST(songLevels, "Level history: the loudness and the peak of every second, as the song is heard") {
+  std::vector<float> x; for (float a : {0.05f, 0.2f, 0.0f, 0.4f}) { auto s = sine(997, 48000, a); x.insert(x.end(), s.begin(), s.end()); } saveWav(tmp("lh.wav"), x, 1); auto s = oneClip(tmp("lh.wav"), int64_t(x.size())); s.click = 1; const auto l = Engine::measureLevels(s); CHECK(l.whole.ok); CHECK(l.lufs.size() == 4);
+  if (l.lufs.size() == 4) { NEAR(l.lufs[1] - l.lufs[0], 12.04, 0.1); NEAR(l.lufs[3], 20 * std::log10(0.4) + 0.0, 0.15); CHECK(l.lufs[2] < -60); NEAR(l.peakDb[3], 20 * std::log10(0.4), 0.05); }
+  CHECK(!Engine::measureLevels(SongSpec{}).whole.ok); CHECK(Engine::measureLevels(s, [](float) { return false; }).whole.error == "Cancelled");
+}
 TEST(soloSafe, "Solo safe: a track that is still heard while another plays alone, unless it is muted") {
   saveWav(tmp("s1.wav"), sine(300, 48000 * 2, 0.2f), 1); saveWav(tmp("s2.wav"), sine(700, 48000 * 2, 0.2f), 1); saveWav(tmp("s3.wav"), sine(1300, 48000 * 2, 0.2f), 1);
   auto s = oneClip(tmp("s1.wav"), 96000); s.tracks.push_back(oneClip(tmp("s2.wav"), 96000).tracks[0]); s.tracks.push_back(oneClip(tmp("s3.wav"), 96000).tracks[0]); s.tracks[0].solo = true; s.tracks[1].safe = true;
@@ -733,6 +739,59 @@ static std::vector<double> notesOf(const std::vector<float>& stereo, size_t coun
   return out;
 }
 
+// A made voice that says words: a hiss, then a vowel, each word with its own vowel. Start and length in seconds, MIDI note, vowel, loudness.
+struct Word { double at, long_, note; int vowel; double loud; };
+static std::vector<float> say(const std::vector<Word>& words, double seconds, uint32_t seed, double throat = 1) {
+  static const double kVowel[6][3] = {{730, 1090, 2440}, {270, 2290, 3010}, {300, 870, 2240}, {530, 1840, 2480}, {570, 840, 2410}, {660, 1720, 2410}};
+  std::vector<float> y(size_t(seconds * 48000));
+  for (const Word& w : words) {
+    double phase = 0, last = 0, s[3][2] = {}; const int64_t from = int64_t(w.at * 48000), n = int64_t(w.long_ * 48000);
+    for (int64_t i = 0; i < n && from + i < int64_t(y.size()); ++i) {
+      seed = seed * 1664525u + 1013904223u; const double noise = double(seed) / 4294967296.0 - 0.5, t = double(i) / 48000, fade = std::min({1.0, t / 0.008, double(n - i) / 48000 / 0.03});
+      phase += 440 * std::pow(2, (w.note + 0.15 * std::sin(2 * M_PI * 5.3 * t) - 69) / 12) / 48000; const double p = phase - std::floor(phase), e = p < 0.4 ? 0.5 - 0.5 * std::cos(M_PI * p / 0.4) : p < 0.6 ? std::cos(M_PI * (p - 0.4) / 0.4) : 0;
+      const double voice = std::clamp((t - 0.035) / 0.01, 0.0, 1.0), d = (e - last) * voice + (0.002 + 0.03 * (1 - voice)) * noise; last = e; double o = 0;
+      for (int k = 0; k < 3; ++k) { const double f = kVowel[w.vowel][k] * throat, wide = 80 + 40 * k, r = std::exp(-M_PI * wide / 48000), v = d + 2 * r * std::cos(2 * M_PI * f / 48000) * s[k][0] - r * r * s[k][1]; s[k][1] = s[k][0]; s[k][0] = v; o += v * (1 - r) * 3 / (k + 1); }
+      y[size_t(from + i)] += float(w.loud * fade * (o + (1 - voice) * 0.05 * noise));
+    }
+  }
+  return y;
+}
+TEST(alignWords, "Vocal Align: a double and a harmony land on the words of the lead, and nothing else is touched") {
+  const int kWords = 16; const int vowels[] = {0, 1, 4, 3, 2, 5, 0, 3, 1, 4, 5, 2, 0, 1, 3, 4}; const double notes[] = {57, 59, 60, 60, 62, 64, 62, 60, 59, 57, 57, 60, 64, 65, 64, 60};
+  std::vector<Word> lead, dub, high; std::vector<double> at, was; double t = 0.7; uint32_t seed = 3; const auto dice = [&] { seed = seed * 1664525u + 1013904223u; return double(seed) / 4294967296.0 * 2 - 1; };
+  for (int i = 0; i < kWords; ++i) { const double n = 0.28 + 0.1 * (i % 3); lead.push_back({t, n, notes[i], vowels[i], 0.5 * (i % 4 == 2 ? 0.45 : 1)}); at.push_back(t); const double off = 0.13 * dice(); dub.push_back({t + off, n * (1 + 0.15 * dice()), notes[i] + 0.35, vowels[i], 0.4}); was.push_back(t + off); high.push_back({t + off, n, notes[i] + 4, vowels[i], 0.4}); t += n + 0.09 + (i % 5 == 4 ? 0.5 : 0); }
+  for (auto* v : {&dub, &high}) for (size_t i = 0; i + 1 < v->size(); ++i) (*v)[i].long_ = std::min((*v)[i].long_, (*v)[i + 1].at - (*v)[i].at - 0.02);  // nobody sings two words at once
+  const auto L = say(lead, t + 1, 11), D = say(dub, t + 1, 77, 1.06), H = say(high, t + 1, 5, 1.04); saveWav(tmp("lead.wav"), L, 1); saveWav(tmp("dub.wav"), D, 1); saveWav(tmp("high.wav"), H, 1); const int64_t all = int64_t(L.size());
+  AlignJob job; job.guide = {{tmp("lead.wav"), 0, 0, all, 1}}; job.voice = tmp("dub.wav"); job.length = all; job.timing = 1;
+  // Where the beginning of a word of the recording has gone: its hiss is never the same twice, so a piece of it is looked for.
+  const auto gone = [&](const std::vector<float>& x, const std::vector<float>& y, const std::vector<double>& from) { std::vector<double> out; for (double w : from) { double best = 0, at_ = 9; for (int k = 0; k < 12 && best < 0.98; ++k) { const int64_t a = int64_t(w * 48000) + 200 + k * 120; for (int64_t j = a - 15000; j < a + 15000; ++j) { if (j < 0 || j + 240 > int64_t(y.size())) continue; double ab = 0, p = 1e-9, q = 1e-9; for (int i = 0; i < 240; i += 4) { ab += x[size_t(a + i)] * y[size_t(j + i)]; p += x[size_t(a + i)] * x[size_t(a + i)]; q += y[size_t(j + i)] * y[size_t(j + i)]; } const double like = ab / std::sqrt(p * q); if (like > best) { best = like; at_ = double(j - a) / 48000 + w; } } } out.push_back(at_); } return out; };
+  const auto wrong = [&](const std::vector<float>& x, const std::vector<float>& y) { const auto b = gone(x, y, was); std::vector<double> v; double worst = 0; for (int i = 0; i < kWords; ++i) { v.push_back(std::fabs(b[size_t(i)] - at[size_t(i)]) * 1000); worst = std::max(worst, v.back()); if (std::getenv("SHOW")) std::cout << "      word " << i << " vowel " << vowels[i] << ": was " << int((was[size_t(i)] - at[size_t(i)]) * 1000) << ", now " << (b[size_t(i)] - at[size_t(i)]) * 1000 << "\n"; } return std::pair{middle(v), worst}; };
+  std::vector<double> before; for (int i = 0; i < kWords; ++i) before.push_back(std::fabs(was[size_t(i)] - at[size_t(i)]) * 1000);
+  for (const char* who : {"dub.wav", "high.wav"}) {
+    job.voice = tmp(who); auto r = alignVoice(job, tmp("al.wav")); CHECK(r.ok); CHECK(r.found); CHECK(r.frames == all); CHECK(r.before == 0); const auto x = loadWav(job.voice), y = loadWav(tmp("al.wav")); const auto w = wrong(x, y);
+    std::cout << "    " << who << ": words were " << middle(before) << " ms off, now " << w.first << " ms, the worst " << w.second << " ms\n"; CHECK(w.first < 8); CHECK(w.second < 22);
+    // The sound itself stays: nearly every hundredth of a second is a piece of the recording, bit for bit.
+    int whole = 0, loud = 0; for (int64_t i = 0; i + 480 < all; i += 480) { double e = 0; for (int k = 0; k < 480; ++k) e += y[size_t(i + k)] * y[size_t(i + k)]; if (e < 0.05) continue; ++loud; bool found = false; for (int64_t j = std::max<int64_t>(0, i - 14400); j < std::min(all - 480, i + 14400) && !found; ++j) { bool same = true; for (int k = 0; k < 480 && same; k += 40) same = std::fabs(y[size_t(i + k)] - x[size_t(j + k)]) < 3e-7f; found = same; } whole += found; }
+    std::cout << "    " << 100 * whole / std::max(1, loud) << "% of it is the recording itself\n"; CHECK(double(whole) / loud > 0.6);
+    double jump = 0, own = 0; for (size_t i = 1; i < y.size(); ++i) { jump = std::max(jump, std::fabs(double(y[i]) - y[i - 1])); own = std::max(own, std::fabs(double(x[i]) - x[i - 1])); } CHECK(jump < own * 1.2);
+  }
+  // Half of it is half the way, none is the recording.
+  job.voice = tmp("dub.wav"); job.timing = 0; auto r = alignVoice(job, tmp("al.wav")); CHECK(r.ok); { const auto x = loadWav(tmp("dub.wav")), y = loadWav(tmp("al.wav")); double worst = 0; for (size_t i = 0; i < y.size(); ++i) worst = std::max(worst, std::fabs(double(x[i]) - y[i])); CHECK(worst < 3e-7); }
+  job.timing = 0.5f; r = alignVoice(job, tmp("al.wav")); { const auto b = gone(D, loadWav(tmp("al.wav")), was); std::vector<double> v; for (int i = 0; i < kWords; ++i) v.push_back(std::fabs(b[size_t(i)] - (at[size_t(i)] + was[size_t(i)]) / 2) * 1000); std::cout << "    half the way: " << middle(v) << " ms off\n"; CHECK(middle(v) < 8); }
+  // The pitch of a double goes to the lead. That of a harmony stays.
+  const auto apartBy = [&](const char* who, float pitch) { job.voice = tmp(who); job.timing = 1; job.pitch = pitch; CHECK(alignVoice(job, tmp("al.wav")).ok); PitchTrack a, b; std::string e; CHECK(analysePitch(tmp("lead.wav"), a, e)); CHECK(analysePitch(tmp("al.wav"), b, e)); std::vector<double> d; for (size_t h = 0; h < std::min(a.hz.size(), b.hz.size()); ++h) if (a.hz[h] > 0 && b.hz[h] > 0) d.push_back(midiOf(b.hz[h]) - midiOf(a.hz[h])); job.pitch = 0; return middle(d) * 100; };
+  const double loose = apartBy("dub.wav", 0), tight = apartBy("dub.wav", 1), harmony = apartBy("high.wav", 1); std::cout << "    a double " << loose << " cents off goes to " << tight << ", a harmony stays at " << harmony << "\n"; NEAR(loose, 35, 8); NEAR(tight, 0, 8); NEAR(harmony, 400, 8);
+  // Loudness, word for word.
+  const auto levels = [&](const std::vector<float>& x) { std::vector<double> v; for (int i = 0; i < kWords; ++i) { double e = 1e-9; for (int k = 4800; k < 9600; ++k) e += x[size_t(at[size_t(i)] * 48000) + size_t(k)] * x[size_t(at[size_t(i)] * 48000) + size_t(k)]; v.push_back(10 * std::log10(e / 4800)); } return v; };
+  const auto unlike = [&](const std::vector<double>& a, const std::vector<double>& b) { double m = 0, s = 0; for (int i = 0; i < kWords; ++i) m += (a[size_t(i)] - b[size_t(i)]) / kWords; for (int i = 0; i < kWords; ++i) s += std::pow(a[size_t(i)] - b[size_t(i)] - m, 2) / kWords; return std::sqrt(s); };
+  job.voice = tmp("dub.wav"); CHECK(alignVoice(job, tmp("al.wav")).ok); const double plain = unlike(levels(L), levels(loadWav(tmp("al.wav")))); job.loudness = 1; CHECK(alignVoice(job, tmp("al.wav")).ok); const double even = unlike(levels(L), levels(loadWav(tmp("al.wav")))); job.loudness = 0; std::cout << "    loudness of the words differs by " << plain << " dB, then by " << even << "\n"; CHECK(even < 0.4 * plain);
+  // A part of a longer recording: sound around it comes along, and it lies where it lay in the song.
+  job.source = 96000; job.start = 96000; job.length = 48000 * 3; r = alignVoice(job, tmp("al.wav")); CHECK(r.ok); CHECK(r.before == 48000); CHECK(r.frames == 48000 * 5); { const auto y = loadWav(tmp("al.wav")); const std::vector<float> x(D.begin() + 48000, D.begin() + 48000 * 6); std::vector<double> near, want, v; for (size_t i = 0; i < at.size(); ++i) if (at[i] > 2.2 && at[i] < 4.7) { near.push_back(was[i] - 1); want.push_back(at[i] - 1); } const auto b = gone(x, y, near); for (size_t i = 0; i < near.size(); ++i) v.push_back(std::fabs(b[i] - want[i]) * 1000); CHECK(near.size() >= 4); CHECK(middle(v) < 10); }
+  // Nothing in common, a guide that is silent, and what cannot be done.
+  job.source = 0; job.start = all + 480000; job.length = all; r = alignVoice(job, tmp("al.wav")); CHECK(r.ok); CHECK(!r.found); { const auto x = loadWav(tmp("dub.wav")), y = loadWav(tmp("al.wav")); double worst = 0; for (size_t i = 0; i < y.size(); ++i) worst = std::max(worst, std::fabs(double(x[i]) - y[i])); CHECK(worst < 3e-7); }
+  job.length = 100; CHECK(!alignVoice(job, tmp("no.wav")).ok); job.length = all; job.voice = tmp("gone.wav"); CHECK(!alignVoice(job, tmp("no.wav")).ok); job.voice = tmp("dub.wav"); job.start = 0; job.pitch = 1; CHECK(!alignVoice(job, tmp("no.wav"), [](float x) { return x < 0.6f; }).ok); for (auto n : {"no.wav", "no.wav.part", "no.wav.guide", "no.wav.voice"}) { FILE* f = std::fopen(tmp(n).c_str(), "rb"); CHECK(!f); }
+  std::vector<GuideClip> g; CHECK(parseGuide("0,5,100,0.5,/a b,c.wav\n7,0,9,1,/d.wav\n", g)); CHECK(g.size() == 2 && g[0].path == "/a b,c.wav" && g[1].start == 7); CHECK(!parseGuide("0,5,x", g)); CHECK(!parseGuide("", g));
+}
 TEST(pitchFind, "Pitch: what was sung is found to a few cents, from a deep to a high voice, without wrong octaves") {
   for (double base : {43.0, 55.0, 67.0, 77.0}) {
     const auto m = phrase(base, {0, 2, 4, 5, 7, -99, 9, 7, 4, 0}); saveWav(tmp("find.wav"), sing(m), 1); PitchTrack p; std::string e; CHECK(analysePitch(tmp("find.wav"), p, e));

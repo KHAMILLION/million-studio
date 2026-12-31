@@ -44,6 +44,14 @@ internal object Native {
   external fun setTrackGain(track: Int, gain: Float): Boolean
   external fun setTrackPan(track: Int, pan: Float): Boolean
   external fun setTrackSolo(track: Int, on: Boolean): Boolean
+  external fun setTrackSafe(track: Int, on: Boolean): Boolean
+  external fun setTimes(track: Int, times: String): Boolean
+  external fun setClickSound(sound: Int)
+  external fun hearClick(volume: Float, bpm: Double, beatsPerBar: Int): String
+  external fun scrubReady(from: Long)
+  external fun measureLevels(song: Long): String
+  external fun alignVoice(guide: String, voice: String, place: LongArray, shares: FloatArray, target: String): String
+  external fun songMore(song: Long, safe: Boolean, times: String)
   external fun setMasterGain(gain: Float): Boolean
   external fun setClick(volume: Float): Boolean
   external fun scrubStart(from: Long): String
@@ -102,6 +110,7 @@ internal object Native {
       for (i in 0 until tracks.length()) {
         val t = tracks.getJSONObject(i)
         songTrack(song, t.getDouble("gain").toFloat(), t.getDouble("pan").toFloat(), t.getBoolean("mute"), t.getBoolean("solo"))
+        songMore(song, t.optBoolean("safe"), t.optString("times"))
         songTune(song, t.optString("tune"))
         val sends = t.optJSONArray("sends")
         val lanes = t.optJSONArray("lanes")

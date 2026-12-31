@@ -20,6 +20,7 @@
 #include "million/media_file.h"
 #include "million/pitch.h"
 #include "million/tempo.h"
+#include "million/align.h"
 #include "million/treat.h"
 #include "mp3_export.h"
 #include "oboe_device.h"
@@ -112,6 +113,8 @@ FN(void, songEffect)(JNIEnv* env, jobject, jlong p, jstring type, jboolean enabl
   EffectSpec e; e.type = text(env, type); e.enabled = enabled; e.key = key;
   song(p)->tracks.back().effects.push_back(std::move(e));
 }
+// Still heard while others play alone, and its plays with time, see parseTimeFx.
+FN(void, songMore)(JNIEnv* env, jobject, jlong p, jboolean safe, jstring times) { TrackSpec& t = song(p)->tracks.back(); t.safe = safe; parseTimeFx(text(env, times), t.times); }
 FN(void, songParam)(JNIEnv* env, jobject, jlong p, jstring key, jfloat value) {
   song(p)->tracks.back().effects.back().params.emplace_back(text(env, key), value);
 }
@@ -228,6 +231,11 @@ FN(jstring, listen)(JNIEnv* env, jobject) {
 FN(jboolean, setTrackGain)(JNIEnv*, jobject, jint track, jfloat gain) { return engine().setTrackGain(track, gain); }
 FN(jboolean, setTrackPan)(JNIEnv*, jobject, jint track, jfloat pan) { return engine().setTrackPan(track, pan); }
 FN(jboolean, setTrackSolo)(JNIEnv*, jobject, jint track, jboolean on) { return engine().setTrackSolo(track, on); }
+FN(jboolean, setTrackSafe)(JNIEnv*, jobject, jint track, jboolean on) { return engine().setTrackSafe(track, on); }
+FN(jboolean, setTimes)(JNIEnv* env, jobject, jint track, jstring times) { std::vector<TimeFx> list; return parseTimeFx(text(env, times), list) && engine().setTimes(track, list); }
+FN(void, setClickSound)(JNIEnv*, jobject, jint sound) { engine().setClickSound(sound); }
+FN(jstring, hearClick)(JNIEnv* env, jobject, jfloat volume, jdouble bpm, jint beatsPerBar) { return result(env, engine().hearClick(volume, bpm, beatsPerBar)); }
+FN(void, scrubReady)(JNIEnv*, jobject, jlong from) { engine().scrubReady(from); }
 FN(jboolean, setMasterGain)(JNIEnv*, jobject, jfloat gain) { return engine().setMasterGain(gain); }
 FN(jboolean, setClick)(JNIEnv*, jobject, jfloat volume) { return engine().setClick(volume); }
 FN(void, setLoop)(JNIEnv*, jobject, jlong from, jlong to) { engine().setLoop(from, to); }
@@ -275,6 +283,28 @@ FN(jstring, exportWav)(JNIEnv* env, jobject, jlong p, jstring path, jint bits) {
 FN(jstring, measureMix)(JNIEnv* env, jobject, jlong p) {
   const Loudness r = Engine::measureMix(*song(p), exportStep);
   return Json().add("ok", r.ok).add("error", r.error).add("lufs", r.lufs).add("peakDb", r.peakDb).done(env);
+}
+
+// Loudness and highest sample for every second of the song, as whole numbers of a tenth of a decibel.
+FN(jstring, measureLevels)(JNIEnv* env, jobject, jlong p) {
+  const auto r = Engine::measureLevels(*song(p), exportStep);
+  std::string loud, peak;
+  for (float v : r.lufs) loud += std::to_string(int(std::lround(v * 10))) + ",";
+  for (float v : r.peakDb) peak += std::to_string(int(std::lround(v * 10))) + ",";
+  return Json().add("ok", r.whole.ok).add("error", r.whole.error).add("lufs", r.whole.lufs).add("peakDb", r.whole.peakDb).add("loud", loud).add("peak", peak).done(env);
+}
+// Another voice onto a first one. Shares its progress and its end with treat().
+FN(jstring, alignVoice)(JNIEnv* env, jobject, jstring guide, jstring voice, jlongArray place, jfloatArray shares, jstring target) {
+  const int mine = ++g_treat;
+  static std::mutex one;
+  std::lock_guard<std::mutex> lock(one);
+  AlignJob job; jlong p[3]; jfloat s[3];
+  env->GetLongArrayRegion(place, 0, 3, p); env->GetFloatArrayRegion(shares, 0, 3, s);
+  job.voice = text(env, voice); job.start = p[0]; job.source = p[1]; job.length = p[2]; job.timing = s[0]; job.pitch = s[1]; job.loudness = s[2];
+  if (!parseGuide(text(env, guide), job.guide)) return Json().add("ok", false).add("error", "There is nothing to follow").done(env);
+  g_treatProgress = 0;
+  const Aligned r = alignVoice(job, text(env, target), [&](float f) { g_treatProgress = f; return g_treat.load() == mine; });
+  return Json().add("ok", r.ok).add("error", r.error).add("frames", r.frames).add("before", r.before).add("found", r.found).add("moved", r.movedMs).add("most", r.mostMs).done(env);
 }
 
 // ---- Files read by our own code ----

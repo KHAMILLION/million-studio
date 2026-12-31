@@ -61,6 +61,7 @@ class MillionEngineModule : Module() {
     AsyncFunction("cloudCall") Coroutine { name: String, method: String, path: String, body: String -> Cloud.call(context, name, method, path, body) }
     AsyncFunction("cloudSend") Coroutine { name: String, uri: String, type: String, id: String, meta: String -> Cloud.send(context, name, Files.path(uri), type, id, meta) }
     AsyncFunction("cloudGet") Coroutine { name: String, id: String, uri: String, md5: String -> Cloud.get(context, name, id, Files.path(uri), md5) }
+    AsyncFunction("cloudFace") Coroutine { name: String, uri: String -> Cloud.face(context, name, Files.path(uri)) }
     Function("cloudShare") { Cloud.share() }
     Function("cloudStop") { Cloud.stop() }
     Function("network") { Cloud.network(context) }
@@ -75,6 +76,9 @@ class MillionEngineModule : Module() {
     Function("setTrackGain") { track: Int, gain: Float -> Native.setTrackGain(track, gain) }
     Function("setTrackPan") { track: Int, pan: Float -> Native.setTrackPan(track, pan) }
     Function("setTrackSolo") { track: Int, on: Boolean -> Native.setTrackSolo(track, on) }
+    Function("setTrackSafe") { track: Int, on: Boolean -> Native.setTrackSafe(track, on) }
+    Function("setTimes") { track: Int, times: String -> Native.setTimes(track, times) }
+    Function("setClickSound") { sound: Int -> Native.setClickSound(sound) }
     Function("setMasterGain") { gain: Float -> Native.setMasterGain(gain) }
     Function("setClick") { volume: Float -> Native.setClick(volume) }
     Function("scrubTo") { frame: Double -> Native.scrubTo(frame.toLong()) }
@@ -105,6 +109,12 @@ class MillionEngineModule : Module() {
     AsyncFunction("play") Coroutine { from: Double ->
       withContext(Dispatchers.IO) { begin(); Native.play(from.toLong()) }
     }
+    AsyncFunction("scrubReady") Coroutine { from: Double ->
+      withContext(Dispatchers.IO) { Native.scrubReady(from.toLong()) }
+    }
+    AsyncFunction("hearClick") Coroutine { volume: Float, bpm: Double, beatsPerBar: Int ->
+      withContext(Dispatchers.IO) { begin(); Native.hearClick(volume, bpm, beatsPerBar) }
+    }
     AsyncFunction("scrubStart") Coroutine { from: Double ->
       withContext(Dispatchers.IO) { Native.scrubStart(from.toLong()) }
     }
@@ -128,6 +138,9 @@ class MillionEngineModule : Module() {
     }
     AsyncFunction("measureMix") Coroutine { json: String ->
       withContext(Dispatchers.IO) { Native.withSong(json) { Native.measureMix(it) } }
+    }
+    AsyncFunction("measureLevels") Coroutine { json: String ->
+      withContext(Dispatchers.IO) { Native.withSong(json) { Native.measureLevels(it) } }
     }
     AsyncFunction("exportWav") Coroutine { json: String, uri: String, bits: Int ->
       withContext(Dispatchers.IO) { Native.withSong(json) { Native.exportWav(it, Files.path(uri), bits) } }
@@ -159,6 +172,16 @@ class MillionEngineModule : Module() {
         val s = JSONObject(settings)
         Native.treat(Files.path(source), Files.path(target), s.getLong("from"), s.getLong("length"), s.getDouble("semitones"), s.getDouble("speed"),
           s.getBoolean("reverse"), s.getDouble("denoise").toFloat(), s.getBoolean("voice"))
+      }
+    }
+    // `guide`: one clip of the other voice on each line, see parseGuide.
+    AsyncFunction("alignVoice") Coroutine { settings: String, target: String ->
+      withContext(Dispatchers.IO) {
+        val s = JSONObject(settings)
+        val clips = s.getJSONArray("guide")
+        val guide = (0 until clips.length()).joinToString("") { val c = clips.getJSONObject(it); "${c.getLong("start")},${c.getLong("source")},${c.getLong("length")},${c.getDouble("gain")},${Files.path(c.getString("uri"))}\n" }
+        Native.alignVoice(guide, Files.path(s.getString("voice")), longArrayOf(s.getLong("start"), s.getLong("source"), s.getLong("length")),
+          floatArrayOf(s.getDouble("timing").toFloat(), s.getDouble("pitch").toFloat(), s.getDouble("loudness").toFloat()), Files.path(target))
       }
     }
     AsyncFunction("makeCover") Coroutine { source: String, uri: String, size: Int ->

@@ -81,9 +81,10 @@ final class DriveHttp {
     c.setDoOutput(true); c.setRequestProperty("Content-Type", "application/json; charset=UTF-8"); c.setFixedLengthStreamingMode(b.length);
     try (OutputStream o = c.getOutputStream()) { o.write(b); }
   }
-  /** One short question. `path` begins with /drive/v3/files. */
+  static final String WHO = "/drive/v3/about?fields=user(photoLink)";
+  /** One short question. `path` begins with /drive/v3/files, or asks who this is. */
   String call(String token, String method, String path, String body) throws IOException {
-    if (!path.startsWith("/drive/v3/files")) throw new IOException("Not a question for Google Drive");
+    if (!path.startsWith("/drive/v3/files") && !path.equals(WHO)) throw new IOException("Not a question for Google Drive");
     HttpURLConnection c = open(host + path, method, token);
     try { if (body != null && !body.isEmpty()) json(c, body); return fine(c); } finally { c.disconnect(); }
   }
@@ -173,6 +174,24 @@ final class DriveHttp {
       try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(part)) { for (int n; (n = in.read(b)) > 0;) { check(); out.write(b, 0, n); done += n; } out.getFD().sync(); }
       if (md5 != null && !md5.isEmpty() && !md5.equalsIgnoreCase(sum(part))) throw new IOException("The file did not arrive complete");
       if (!part.renameTo(target)) throw new IOException("The file could not be saved");
+    } finally { c.disconnect(); if (part.exists()) part.delete(); }
+  }
+
+  /** The picture of the account, 240 points wide. False when it has none. It is open to everybody who knows its address, so no key is sent. */
+  boolean face(String token, File target) throws IOException {
+    String address = find(call(token, "GET", WHO, ""), "photoLink").replace("\\u003d", "=");
+    if (address.isEmpty()) return false;
+    URL url = new URL(address.replaceAll("=s\\d+(-[a-z0-9-]+)?$", "=s240-c"));
+    if (!url.getProtocol().equals("https") || !url.getHost().endsWith(".googleusercontent.com")) if (!address.startsWith(host + "/")) throw new IOException("Not a picture from Google");
+    File part = new File(target.getPath() + ".part");
+    HttpURLConnection c = (HttpURLConnection) url.openConnection();
+    c.setConnectTimeout(15000); c.setReadTimeout(20000); c.setInstanceFollowRedirects(false);
+    try {
+      if (c.getResponseCode() != 200) return false;
+      long all = 0;
+      byte[] b = new byte[16384];
+      try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(part)) { for (int n; (n = in.read(b)) > 0;) { check(); all += n; if (all > 3000000) return false; out.write(b, 0, n); } }
+      return all > 0 && part.renameTo(target);
     } finally { c.disconnect(); if (part.exists()) part.delete(); }
   }
 

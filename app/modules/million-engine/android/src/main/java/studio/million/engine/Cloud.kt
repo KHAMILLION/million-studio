@@ -91,6 +91,8 @@ internal object Cloud {
     File(target).parentFile!!.mkdirs()
     withKey(context, name) { drive.get(it, id, File(target), md5) }
   }
+  /** The picture of the account. It has its own connection, so it never gets in the way of a song. */
+  suspend fun face(context: Context, name: String, target: String): Boolean { File(target).parentFile!!.mkdirs(); return withKey(context, name) { DriveHttp(DriveHttp.GOOGLE).face(it, File(target)) } }
   fun share(): Double = drive.share()
   fun stop() = drive.stop()
   /** "none", "wifi" when it costs nothing, or "mobile". */

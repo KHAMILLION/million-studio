@@ -42,6 +42,8 @@ class Drive(http.server.BaseHTTPRequestHandler):
             files[i] = {"data": body, "meta": {**files.get(i, {}).get("meta", {}), **u["meta"]}, "about": {"id": i, "md5Checksum": hashlib.md5(body).hexdigest(), "size": str(len(body))}}; u["id"] = i
             return self.answer(200, files[i]["about"])
         body = self.rfile.read(size)
+        if self.path.startswith("/face"): assert not self.headers.get("Authorization"); return self.answer(200, b"JPEG" * 500)
+        if self.path.startswith("/drive/v3/about") and self.headers.get("Authorization") == "Bearer good": return self.answer(200, {"user": {"photoLink": mood["face"]}} if mood["face"] else {"user": {}})
         if self.headers.get("Authorization") != "Bearer good": return self.answer(401, {"error": {"errors": [{"reason": "authError"}], "message": "Invalid Credentials"}})
         if self.path.startswith("/upload/"):
             i = f"s{len(uploads)}"; to = re.match(r"/upload/drive/v3/files/(\w+)", self.path); uploads[i] = {"data": b"", "meta": json.loads(body), "to": to and to[1]}
@@ -72,6 +74,8 @@ r = json.loads(app("send", "good", big, "", "{}")); check("a big file in pieces"
 r2 = json.loads(app("send", "good", small, r["id"], '{"name":"new"}')); check("another content for the same file", r2["id"] == r["id"] and files[r["id"]]["data"] == b'{"a":1}')
 mood["cut"] = 2; r = app("send", "good", big, "", "{}"); check("the line is cut twice", r.startswith("{") and files[json.loads(r)["id"]]["data"] == data, r)
 mood["busy"] = 1; r = app("send", "good", big, "", "{}"); check("Drive is busy for a moment", r.startswith("{") and files[json.loads(r)["id"]]["data"] == data, r)
+mood["face"] = f"http://127.0.0.1:{port}/face/a=s64"; r = app("face", "good", f"{work}/me.jpg"); check("the picture of the account, without the key", r == "true" and open(f"{work}/me.jpg", "rb").read() == b"JPEG" * 500 and seen[-1][1] == "/face/a=s240-c", r)
+mood["face"] = "http://example.com/a.jpg"; check("a picture from anywhere else is not fetched", "PROBLEM Not a picture" in app("face", "good", f"{work}/no.jpg")); mood["face"] = ""; check("an account without a picture", app("face", "good", f"{work}/no.jpg") == "false" and not os.path.exists(f"{work}/no.jpg"))
 mood["slow"] = True; r = app("stop", "good", big); mood["slow"] = False; check("it stops when it is told to", r == "PROBLEM Stopped", r)
 uploads["old"] = {"data": data[:4 << 20], "meta": {}, "to": None}; n = len(uploads); r = app("send", "good", big, "", "{}", f"http://127.0.0.1:{port}/session/old"); check("it carries on where an earlier try ended", files[json.loads(r)["id"]]["data"] == data and len(uploads) == n, r)
 r = app("send", "good", big, "", "{}", f"http://127.0.0.1:{port}/session/lost"); check("an earlier try that Drive forgot begins again", files[json.loads(r)["id"]]["data"] == data, r)

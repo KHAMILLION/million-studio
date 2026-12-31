@@ -610,6 +610,35 @@ Loudness Engine::measureMix(const SongSpec& song, const std::function<bool(float
   return sound.result();
 }
 
+Engine::SongLevels Engine::measureLevels(const SongSpec& song, const std::function<bool(float)>& progress) {
+  SongLevels out;
+  SongSpec all = song;
+  all.click = 0;
+  Session session(all, std::make_shared<MixControls>(all), 0, kMaxBlock * 8);
+  const int64_t end = all.endFrame();
+  if (end <= 0) { out.whole.error = "There is nothing to measure yet"; return out; }
+  if (!session.open(out.whole.error)) return out;
+  LoudnessOf sound;
+  KWeight heard[2];
+  std::vector<float> x(480 * 2);
+  double sum = 0;
+  float top = 0;
+  int count = 0;
+  for (int64_t f = 0; f < end; f += 480) {
+    while (session.fill()) {}
+    session.process(nullptr, x.data(), 480);
+    sound.add(x.data(), 480);
+    for (size_t i = 0; i < 480; ++i) for (size_t c = 0; c < 2; ++c) { const float v = x[2 * i + c]; top = std::max(top, std::fabs(v)); const double y = heard[c].run(double(v)); sum += y * y; }
+    if ((count += 480) >= kRate || f + 480 >= end) {
+      out.lufs.push_back(float(std::max(-70.0, toLufs(sum / count)))); out.peakDb.push_back(20 * std::log10(std::max(1e-5f, top)));
+      sum = 0; top = 0; count = 0;
+      if (progress && !progress(float(double(f) / double(end)))) { out.whole.error = "Cancelled"; return out; }
+    }
+  }
+  out.whole = sound.result();
+  return out;
+}
+
 LatencyResult Engine::measureDelay() {
   std::lock_guard<std::mutex> lock(mutex_);
   LatencyResult r;
