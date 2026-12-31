@@ -22,7 +22,7 @@ import * as P from './sections';
 import * as T from './tune';
 import { createProject, dbToGain, engineEffects, engineRoute, toEngineSong, type AutomationPoint, type Finish, type Project, type Asset, type SongKey, type Track, type Tune, beatsPerBar, tempoOf } from './format';
 import { hitsOf, hitText, middleNote, type KeysPlan } from './keys';
-import { putSound as placeSound, recipe, songNote, type Sound } from './sounds';
+import { phraseNote, putSound as placeSound, recipe, songNote, type Sound } from './sounds';
 import { masterChain, mixSign, setFinish } from './master';
 import { player } from './player';
 import { glideCurve, HARD, landing, magnet, restingLine, type Glide } from './scroll';
@@ -676,13 +676,13 @@ export class Studio {
   };
   /** Makes one clip of a sound played on keys. `put`: into the song at the line, else it is only heard. */
   playKeys = (plan: KeysPlan, from: { sound?: Sound; region?: string; root: number }, put: boolean): Promise<unknown> => this.run(put ? 'Playing it into the song' : 'Playing', async () => {
-    const p = this.view.project, name = `${from.sound?.name ?? E.findRegion(p, from.region ?? '')?.track.name ?? 'Sound'} keys`;
+    const p = this.view.project, name = `${from.sound?.name.replace(' note', '') ?? E.findRegion(p, from.region ?? '')?.track.name ?? 'Sound'} keys`;
     if (put && (this.view.mode === 'recording' || (!p.tracks.some((t) => t.name === name) && this.full()))) return;
     this.hushSound();
-    const own = S.roughFile(p, ++this.rough), made = from.sound ? await engine.makeSound(from.sound.id, own, tempoOf(p), beatsPerBar(p), songNote(p)) : null, clip = made ? null : E.pieceOf(p, from.region ?? '', 480000);
+    const own = S.roughFile(p, ++this.rough), note = from.sound ? phraseNote(from.sound, plan.chords.flat()) : 0, made = from.sound ? await engine.makeSound(from.sound.id, own, tempoOf(p), beatsPerBar(p), note) : null, clip = made ? null : E.pieceOf(p, from.region ?? '', 480000);
     const piece = made ? { uri: own, from: 0, length: made.frames, semitones: 0 } : clip && { ...clip, uri: S.assetUri(p)(clip.asset) };
     if (!piece) { this.say('Choose a sound first'); return; }
-    const { hits, frames } = hitsOf(plan, from.root - piece.semitones, piece.length, E.framesPerBeat(p), beatsPerBar(p)), target = put ? S.newAudioFile(p) : { id: '', file: '', uri: S.roughFile(p, ++this.rough) };
+    const { hits, frames } = hitsOf(plan, from.sound ? note + (from.sound.low ?? 0) : from.root - piece.semitones, piece.length, E.framesPerBeat(p), beatsPerBar(p)), target = put ? S.newAudioFile(p) : { id: '', file: '', uri: S.roughFile(p, ++this.rough) };
     if (!hits.length) { this.say('Choose some notes first'); return; }
     const voice = !from.sound && E.findRegion(p, from.region ?? '')?.track.role === 'voice', r = await engine.playPhrase(piece.uri, target.uri, { from: piece.from, length: piece.length, voice, frames, hits: hitText(hits) });
     if (!put) { await this.hearFile(target.uri, r.frames); this.set({ heard: 'keys' }); return; }

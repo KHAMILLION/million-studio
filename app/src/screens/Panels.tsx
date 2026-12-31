@@ -20,7 +20,7 @@ import { useClosePanel } from '../ui/slide';
 import { C, colorOfTrack, shade, tint } from '../ui/theme';
 import { RATE } from '../ui/time';
 import { ClipWave } from '../ui/wave';
-import { BigLane } from './Timeline';
+import { BigLane, LaneTools } from './Timeline';
 
 // The panels that open over the tracks: Voice and Takes. Effects and Pitch have files of their own.
 
@@ -136,7 +136,7 @@ export function VoicePanel() {
         {v.round > 0 && <View style={[s.round, { backgroundColor: colorOfTrack(track) }]}><Icon name="loop" size={15} color={C.ink} /><Txt style={{ fontWeight: '700', color: C.ink }}>{`Take ${v.round}`}</Txt></View>}
       </View>
       <View><BigLane height={lane} />{recording && <LiveTake lane={lane} />}{v.counting > 0 && <View pointerEvents="none" style={s.count}><Txt style={[s.countText, { color: colorOfTrack(track) }]}>{v.counting}</Txt></View>}</View>
-      <View style={s.under}>{recording ? <MicLevel /> : last ? <View style={[u.pair, s.pad]}>{last.takes > 1 && <Button label={`See ${last.takes} takes`} style={u.grow} onPress={() => studio().set({ regionId: last.id, panel: 'takes' })} />}<Button label="Record again" style={u.grow} onPress={() => studio().record()} /></View> : null}</View>
+      <View style={s.under}>{recording ? <MicLevel /> : v.regionId || (v.spot && v.copied) ? <LaneTools /> : last ? <View style={[u.pair, s.pad]}>{last.takes > 1 && <Button label={`See ${last.takes} takes`} style={u.grow} onPress={() => studio().set({ regionId: last.id, panel: 'takes' })} />}<Button label="Record again" style={u.grow} onPress={() => studio().record()} /></View> : null}</View>
     </View>
   );
 }

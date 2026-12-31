@@ -15,7 +15,7 @@ namespace million {
 // Sounds of our own. Nobody recorded them: every one is worked out when it is
 // asked for, in the tempo and on the note of the song.
 extern const std::vector<std::string> kSounds;
-/** Writes one of kSounds as a stereo file. `note` is the note it stands on, 0 is C. */
+/** Writes one of kSounds as a stereo file. `note` 0 to 11 is the note of the song, 0 is C. From 24 on it is an exact MIDI note. */
 Treated makeSound(const std::string& name, const std::string& target, double bpm, int beatsPerBar, int note);
 
 // A short sound played like an instrument: each hit is the same piece of a

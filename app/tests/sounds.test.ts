@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import * as E from '../src/edit.ts';
 import { createProject, newId, parseProject, serialiseProject, type Asset, type Project } from '../src/format.ts';
 import { chordName, chordsOf, hitsOf, hitText, middleNote, NEW_KEYS, STEPS, toggleKey, type KeysPlan } from '../src/keys.ts';
-import { midiOf, putSound, recipe, SOUNDS } from '../src/sounds.ts';
+import { midiOf, phraseNote, putSound, recipe, SOUNDS } from '../src/sounds.ts';
 
 const S = 48000, sound = (name: string, seconds: number, kind: Asset['kind'] = 'recording'): Asset => ({ id: newId('a'), file: `audio/${name}.wav`, kind, name, channels: 1, frames: Math.round(seconds * S), sampleRate: S });
 const song = () => E.addTake(E.addImport(createProject('Song'), sound('beat', 60, 'import')), sound('one', 20), 0, 0), voice = (p: Project) => p.tracks.find((t) => t.role === 'voice')!, list = (p: Project) => E.regions(p, voice(p));
@@ -40,7 +40,7 @@ test('an end that is pulled over the other end becomes the other end', () => {
 test('the app and the engine know the same sounds', () => {
   const text = readFileSync('../native/million-core/src/sounds.cpp', 'utf8'), names = /kSounds = \{([^}]*)\}/.exec(text)![1].split(',').map((x) => x.trim().replaceAll('"', ''));
   assert.deepEqual([...SOUNDS.map((x) => x.id)].sort(), [...names].sort()); assert.equal(new Set(SOUNDS.map((x) => x.name)).size, SOUNDS.length);
-  const by = (id: string) => SOUNDS.find((x) => x.id === id)!; assert.equal(midiOf(by('ding'), 9), 81); assert.deepEqual([midiOf(by('sub'), 0), midiOf(by('sub'), 9)], [36, 33]);
+  const by = (id: string) => SOUNDS.find((x) => x.id === id)!; assert.equal(midiOf(by('ding'), 9), 81); assert.equal(phraseNote(by('flute'), [60, 64, 67]), 64); assert.equal(phraseNote(by('sub'), [60, 64, 67]), 40); assert.deepEqual([midiOf(by('sub'), 0), midiOf(by('sub'), 9)], [36, 33]);
   // Only what depends on the tempo or the key is made anew for another one.
   const p = song(), q = E.setTempo(p, 90), k = { ...p, key: { root: 5, scale: 'major' } }; assert.equal(recipe(by('match'), p), recipe(by('match'), q)); assert.notEqual(recipe(by('clock'), p), recipe(by('clock'), q)); assert.notEqual(recipe(by('flute'), p), recipe(by('flute'), k)); assert.equal(recipe(by('flute'), p), recipe(by('flute'), q));
 });

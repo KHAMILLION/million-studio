@@ -17,6 +17,8 @@ export interface Sound {
   leads?: boolean;
   /** The note a C has, when it can be played on keys. */
   midi?: number;
+  /** On keys it is played this much lower than what is written. */
+  low?: number;
   beat?: boolean; // its length follows the tempo
 }
 export const SOUNDS: Sound[] = [
@@ -26,7 +28,7 @@ export const SOUNDS: Sound[] = [
   { id: 'glass', name: 'Glass impact', note: 'In place of a crash cymbal', group: 'Hits', icon: 'cWave', words: 'crash cymbal break shatter boom' },
   { id: 'clock', name: 'Clock ticks', note: 'One bar, in the tempo', group: 'Hits', icon: 'time', words: 'hi hat percussion time', beat: true },
   { id: 'alarm', name: 'Alarm', note: 'One bar, in the tempo', group: 'Hits', icon: 'time', words: 'beep wake phone', beat: true },
-  { id: 'sub', name: 'Sub bass', note: 'Half a bar on the note of the song', group: 'Bass', icon: 'curve', words: '808 low deep', midi: 36, beat: true },
+  { id: 'sub', name: 'Sub bass', note: 'Half a bar on the note of the song', group: 'Bass', icon: 'curve', words: '808 low deep', midi: 36, low: 24, beat: true },
   { id: 'drop', name: 'Bass drop', note: 'Falls and shakes the floor', group: 'Bass', icon: 'curve', words: '808 boom fall dive sub', beat: true },
   { id: 'whoosh', name: 'Whoosh', note: 'One bar that ends at the line', group: 'Transitions', icon: 'right', words: 'swoosh wind transition fx sweep', leads: true, beat: true },
   { id: 'riser', name: 'Riser', note: 'Two bars that end at the line', group: 'Transitions', icon: 'right', words: 'build up uplifter tension', leads: true, beat: true },
@@ -41,6 +43,8 @@ export const SOUNDS: Sound[] = [
 export const songNote = (p: Project): number => p.key?.root ?? 0;
 /** The note a made sound has. The sub stays where it can be felt. */
 export const midiOf = (s: Sound, note: number): number => (s.id === 'sub' ? (note >= 4 ? 24 : 36) + note : (s.midi ?? 60) + note);
+/** The note one of our sounds is made on for a phrase: in its middle, so no note is far from it. */
+export function phraseNote(s: Sound, notes: number[]): number { const all = [...notes].sort((a, b) => a - b); return Math.max(24, Math.min(100, (all[all.length >> 1] ?? 60) - (s.low ?? 0))); }
 /** Two songs with the same recipe can use the same file. */
 export const recipe = (s: Sound, p: Project): string => [s.id, s.beat || s.midi ? '' : 'x', s.beat ? `${tempoOf(p)}/${beatsPerBar(p)}` : '', ['sub', 'riser', 'bell'].includes(s.id) || s.midi ? songNote(p) : ''].join('|');
 export const soundLine = (s: Sound, p: Project): string => (s.midi || s.id === 'bell' || s.id === 'riser' ? `${s.note}, ${NOTES[songNote(p)]}` : s.note);

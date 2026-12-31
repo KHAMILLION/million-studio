@@ -402,6 +402,13 @@ export function SongLane({ track, height, dim, touch = true }: { track: Track; h
     </View>
   );
 }
+/** What can be done with the clip that is chosen in the voice panel, or with an empty place there. */
+export function LaneTools() {
+  const v = useStudio(), chosen = findRegion(v.project, v.regionId), mine = chosen && chosen.track.id === v.trackId ? chosen.region : null;
+  if (v.mode === 'recording' || v.tool) return null;
+  if (mine) return <View style={[s.tools, s.toolsHere]}><ClipButtons chosen={mine} /></View>;
+  return v.spot && v.copied ? <View style={[s.tools, s.toolsHere]}><Tap label="Paste at the line" onPress={studio().paste} style={s.paste}><Icon name="put" color={C.brand} /><Txt style={{ fontWeight: '600', fontSize: 14 }}>Paste</Txt></Tap></View> : null;
+}
 /**
  * The voice panel's big picture of the selected track. It is handled like the
  * song itself: two fingers zoom, a tap chooses a clip, and a chosen one goes
@@ -458,8 +465,6 @@ export function BigLane({ height }: { height: number }) {
         </Animated.View>
         <Playhead left={middle} needed={!!chosen} />
       </View>
-      {chosen && !held && !v.tool && <View style={[s.tools, { bottom: -50 }]}><ClipButtons chosen={chosen} /></View>}
-      {!chosen && v.spot && v.copied && v.mode !== 'recording' && !v.tool && <View style={[s.tools, { bottom: -50 }]}><Tap label="Paste at the line" onPress={studio().paste} style={s.paste}><Icon name="put" color={C.brand} /><Txt style={{ fontWeight: '600', fontSize: 14 }}>Paste</Txt></Tap></View>}
     </View>
   );
 }
@@ -478,5 +483,5 @@ const s = StyleSheet.create({
   box: { position: 'absolute', borderRadius: 6, borderWidth: 1.5, borderColor: C.brand, backgroundColor: 'rgba(102,255,0,0.14)' },
   add: { position: 'absolute', left: 12 }, addButton: { width: 48, height: 48, borderRadius: 14, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
   base: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: C.brand, opacity: 0.45 },
-  tools: { position: 'absolute', right: 10, flexDirection: 'row', borderRadius: 22, backgroundColor: C.glass, paddingHorizontal: 4, height: 44, alignItems: 'center' }, paste: { height: 44, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 }, empty: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 14 }, bring: { position: 'absolute', right: 14, bottom: 12 },
+  tools: { position: 'absolute', right: 10, flexDirection: 'row', borderRadius: 22, backgroundColor: C.glass, paddingHorizontal: 4, height: 44, alignItems: 'center' }, toolsHere: { position: 'relative', left: 0, right: 0, top: 0, alignSelf: 'center' }, paste: { height: 44, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 }, empty: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 14 }, bring: { position: 'absolute', right: 14, bottom: 12 },
 });

@@ -84,7 +84,9 @@ Page clap() {
   for (int64_t i = 0; i < p.frames(); ++i) { const double t = double(i) / kRate; double e = 0; for (double at : {0.0, 0.011, 0.023}) if (t >= at) e = std::max(e, std::exp(-(t - at) * 190)); if (t >= 0.033) e = std::max(e, 0.95 * std::exp(-(t - 0.033) * 17)); for (int c = 0; c < 2; ++c) { a[c].run(d.both(), 1450 + 160 * c, 1.3); p.add(i, a[c].band * e, c ? 0.5 : -0.5); } }
   p.through("million.reverb", {{"decaySec", 0.7f}, {"damping", 0.3f}, {"mix", 0.22f}}); p.finish(0.7); return p;
 }
-double subNote(int note) { return note >= 4 ? 24 + note : 36 + note; }  // E1 to D#2
+// The note of the song in the octave of a sound, or exactly the one that was asked for.
+double noteOf(int note, int octave) { return note >= 24 ? note : octave + note; }
+double subNote(int note) { return note >= 24 ? note : note >= 4 ? 24 + note : 36 + note; }  // E1 to D#2
 Page sub(double beat, int note) {
   Page p(beat * 2); const double hz = hzOf(subNote(note)); double ph = 0;
   for (int64_t i = 0; i < p.frames(); ++i) { const double t = double(i) / kRate, left = p.seconds() - t; ph += hz * (1 + 0.6 * std::exp(-t * 60)) / kRate; p.add(i, std::tanh(1.7 * std::sin(2 * kPi * ph)) * soft(t / 0.006) * soft(left / 0.06)); }
@@ -108,7 +110,7 @@ Page riser(double beat, int beats, int note) {
   Page p(beat * beats * 2); Dice d{6}; Move a[2], f[2]; double ph[6] = {};
   for (int64_t i = 0; i < p.frames(); ++i) {
     const double x = double(i) / double(p.frames()), up = std::pow(2, 2 * x * x); double saw[2] = {};
-    for (int k = 0; k < 6; ++k) { ph[k] += hzOf(48 + note) * up * (1 + 0.006 * (k - 2.5)) / kRate; ph[k] -= std::floor(ph[k]); saw[k % 2] += ph[k] * 2 - 1; }
+    for (int k = 0; k < 6; ++k) { ph[k] += hzOf(noteOf(note, 48)) * up * (1 + 0.006 * (k - 2.5)) / kRate; ph[k] -= std::floor(ph[k]); saw[k % 2] += ph[k] * 2 - 1; }
     for (int c = 0; c < 2; ++c) { a[c].run(d.both(), 400 * std::pow(22, x), 1.4); f[c].run(saw[c] / 3, 300 * std::pow(30, x), 0.9); p.s[size_t(2 * i + c)] = float((0.9 * a[c].band + 0.5 * f[c].low) * (0.05 + 0.95 * x * x) * (1 - 0.45 * x * (0.5 + 0.5 * std::cos(2 * kPi * double(i) / kRate / beat * (x < 0.5 ? 2 : x < 0.75 ? 4 : 8))))); }
   }
   p.through("million.reverb", {{"decaySec", 1.6f}, {"damping", 0.3f}, {"mix", 0.18f}}); p.finish(0.65, 0.05, 0.004); return p;
@@ -123,19 +125,19 @@ Page glass() {
   p.through("million.reverb", {{"decaySec", 3.0f}, {"damping", 0.35f}, {"mix", 0.3f}}); p.finish(0.8, 0.0002, 0.4); return p;
 }
 Page bell(double beat, int note) {
-  Page p(beat * 2 + 0.001); const double hz = hzOf(72 + note), part[7] = {0.5, 1, 1.19, 1.5, 2, 2.74, 4.07}, loud[7] = {0.5, 1, 0.55, 0.4, 0.6, 0.35, 0.2}, fall[7] = {1.1, 1.6, 2.1, 2.6, 3.3, 5, 8};
+  Page p(beat * 2 + 0.001); const double hz = hzOf(noteOf(note, 72)), part[7] = {0.5, 1, 1.19, 1.5, 2, 2.74, 4.07}, loud[7] = {0.5, 1, 0.55, 0.4, 0.6, 0.35, 0.2}, fall[7] = {1.1, 1.6, 2.1, 2.6, 3.3, 5, 8};
   for (int64_t i = 0; i < p.frames(); ++i) { const double t = double(i) / kRate; for (int k = 0; k < 7; ++k) p.add(i, loud[k] * std::exp(-t * fall[k]) * std::sin(2 * kPi * hz * part[k] * t), (k % 3 - 1) * 0.4); }
   p.through("million.reverb", {{"decaySec", 2.4f}, {"damping", 0.3f}, {"mix", 0.35f}}); p.finish(0.6, 0.0005, 0.25);
   for (int64_t a = 0, b = p.frames() - 1; a < b; ++a, --b) for (int c = 0; c < 2; ++c) std::swap(p.s[size_t(2 * a + c)], p.s[size_t(2 * b + c)]);
   return p;
 }
 Page ding(int note) {
-  Page p(2.4); const double a = hzOf(72 + note);
+  Page p(2.4); const double a = hzOf(noteOf(note, 72));
   for (int64_t i = 0; i < p.frames(); ++i) { const double t = double(i) / kRate; double v = 0; const auto tone = [&](double hz, double at, double g) { if (t < at) return; const double u = t - at, e = soft(u / 0.004) * std::exp(-u * 2.6); v += g * e * (std::sin(2 * kPi * hz * u) + 0.28 * std::sin(4 * kPi * hz * u) * std::exp(-u * 4) + 0.1 * std::sin(6 * kPi * hz * u) * std::exp(-u * 7)); }; tone(a, 0, 1); p.add(i, v); }
   p.through("million.reverb", {{"decaySec", 1.4f}, {"damping", 0.5f}, {"mix", 0.2f}}); p.finish(0.6, 0, 0.3); return p;
 }
 Page flute(int note) {
-  Page p(1.1); const double hz = hzOf(72 + note); double ph = 0; Dice d{17}; Move a, b;
+  Page p(1.1); const double hz = hzOf(noteOf(note, 72)); double ph = 0; Dice d{17}; Move a, b;
   for (int64_t i = 0; i < p.frames(); ++i) {
     const double t = double(i) / kRate, left = 0.95 - t, e = soft(t / 0.045) * soft(left / 0.12), vib = 0.005 * soft((t - 0.25) / 0.3) * std::sin(2 * kPi * 5.2 * t); ph += hz * (1 - 0.02 * std::exp(-t * 60) + vib) / kRate;
     const double n = d.both(); a.run(n, hz * 2, 3); b.run(n, 4200, 0.8); const double puff = std::exp(-t * 26), v = std::sin(2 * kPi * ph) + 0.32 * std::sin(4 * kPi * ph) * (0.7 + 0.3 * vib * 200) + 0.13 * std::sin(6 * kPi * ph) + 0.04 * std::sin(8 * kPi * ph);
@@ -144,7 +146,7 @@ Page flute(int note) {
   p.through("million.reverb", {{"decaySec", 1.1f}, {"damping", 0.45f}, {"mix", 0.16f}}); p.finish(0.6, 0, 0.05); return p;
 }
 Page pluck(int note) {
-  Page p(1.8); const double hz = hzOf(60 + note), full = kRate / hz; const int n = int(full - 0.5); const double part = full - 0.5 - n, ap = (1 - part) / (1 + part); std::vector<double> line(size_t(n), 0.0); Dice d{88}; double last = 0;
+  Page p(1.8); const double hz = hzOf(noteOf(note, 60)), full = kRate / hz; const int n = int(full - 0.5); const double part = full - 0.5 - n, ap = (1 - part) / (1 + part); std::vector<double> line(size_t(n), 0.0); Dice d{88}; double last = 0;
   for (double& v : line) { const double x = d.both(); v = 0.5 * (x + last); last = x; }
   double mean = 0; for (double v : line) mean += v / n; for (double& v : line) v -= mean;
   double z = 0, x1 = 0, y1 = 0; int at = 0;
@@ -183,7 +185,7 @@ Page field(double seconds) {
 
 Treated makeSound(const std::string& name, const std::string& target, double bpm, int beatsPerBar, int note) {
   Treated out;
-  const double beat = 60 / std::clamp(bpm, 20.0, 300.0); const int beats = std::clamp(beatsPerBar, 1, 16), n = ((note % 12) + 12) % 12;
+  const double beat = 60 / std::clamp(bpm, 20.0, 300.0); const int beats = std::clamp(beatsPerBar, 1, 16), n = note >= 24 ? std::min(note, 108) : ((note % 12) + 12) % 12;
   Page p(0);
   if (name == "match") p = match(); else if (name == "clock") p = clock(beat, beats); else if (name == "alarm") p = alarm(beat, beats); else if (name == "kick") p = kick(); else if (name == "clap") p = clap();
   else if (name == "sub") p = sub(beat, n); else if (name == "drop") p = drop(beat); else if (name == "whoosh") p = whoosh(beat, beats); else if (name == "riser") p = riser(beat, beats, n); else if (name == "glass") p = glass();
