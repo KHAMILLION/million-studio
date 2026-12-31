@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, ScrollView, StyleSheet, useWindowDimensions, View, type GestureResponderEvent, type ScrollViewInstance } from 'react-native';
+import { Animated, PanResponder, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { engine } from '../engine';
@@ -14,13 +14,14 @@ import { editsText, FIRST_LEVEL, HARMONIES, hasLayers, isAdvanced, keyOf, levelW
 import { Icon } from '../ui/icons';
 import { BigKnob } from '../ui/Knob';
 import { KnobDots } from '../ui/KnobDots';
+import { Num } from '../ui/Num';
 import { useLined } from '../ui/lined';
 import { Bare, Button, Dots, Menu, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
 import { C, colorOfTrack, tint } from '../ui/theme';
 import { RATE } from '../ui/time';
 import { Beside, stands } from './Mixer';
 import { PanelTop } from './Panels';
-import { useSongMotion } from '../ui/song';
+import { Pinch, useSongMotion } from '../ui/song';
 import { placeName } from '../trail';
 import { KeptScroll } from '../ui/keep';
 
@@ -120,8 +121,8 @@ function NoteLane({ height, chosen, onChoose, onOpen }: { height: number; chosen
   const [lo, hi] = kept.current, row = height / (hi - lo + 1), y = (midi: number) => (hi - midi) * row;
   const act = useRef({ v, notes, scale, middle, row, hi, allowed, onChoose, onOpen, chosen }); act.current = { v, notes, scale, middle, row, hi, allowed, onChoose, onOpen, chosen };
   const hands = useMemo(() => {
-    const finger = new Finger(); let mode: '' | 'scrub' | 'note' | 'pinch' = '', from = 0, begin = 0, spread = 0, zoom0 = 0, zoomed = 0, gliding = false, on: Placed | null = null, note = 0;
-    const gap = (e: GestureResponderEvent) => { const t = e.nativeEvent.touches; return t.length > 1 ? Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY) : 0; };
+    const finger = new Finger(), pinch = new Pinch(); let mode: '' | 'scrub' | 'note' | 'pinch' = '', from = 0, begin = 0, gliding = false, on: Placed | null = null, note = 0;
+    const gap = Pinch.gap;
     return PanResponder.create({
       // The small picture stands in a page that scrolls, so it lets go of a finger that moves up or down.
       onStartShouldSetPanResponder: () => true, onPanResponderTerminationRequest: () => !act.current.onChoose && mode === '', onShouldBlockNativeResponder: () => !!act.current.onChoose,
@@ -134,7 +135,7 @@ function NoteLane({ height, chosen, onChoose, onOpen }: { height: number; chosen
       },
       onPanResponderMove: (e, g) => {
         const now = act.current, two = gap(e);
-        if (two && mode !== 'note') { if (mode !== 'pinch') { mode = 'pinch'; studio().letGo(); spread = two; zoom0 = now.v.zoom; } else if (Date.now() - zoomed > 28) { zoomed = Date.now(); studio().set({ zoom: Math.max(6, Math.min(400, (zoom0 * two) / spread)) }); } return; }
+        if (two && mode !== 'note') { if (mode !== 'pinch') { mode = 'pinch'; pinch.start(two); } else pinch.move(two); return; }
         if (mode === '' && Math.hypot(g.dx, g.dy) > 6) {
           if (on && Math.abs(g.dy) > Math.abs(g.dx)) { mode = 'note'; note = on.note; engine.feel('lift'); now.onChoose?.(on); setHeld({ id: on.id, note }); } else if (now.onChoose || Math.abs(g.dx) > Math.abs(g.dy)) { mode = 'scrub'; begin = g.dx; }
         }
@@ -148,12 +149,13 @@ function NoteLane({ height, chosen, onChoose, onOpen }: { height: number; chosen
       onPanResponderRelease: () => {
         const st = studio();
         if (mode === 'scrub') { st.fling(finger.speed()); return; }
+        if (mode === 'pinch') pinch.end();
         st.letGo();
         if (mode === 'note' && on) { const n = on; if (Math.abs(note - n.note) > 0.01) moveNote(n, note); setHeld(null); return; }
         if (mode === '' && !gliding) act.current.onOpen?.();
         if (mode === '' && !gliding) act.current.onChoose?.(on && on.id !== act.current.chosen ? on : null);
       },
-      onPanResponderTerminate: () => { studio().letGo(); setHeld(null); },
+      onPanResponderTerminate: () => { if (mode === 'pinch') pinch.end(); studio().letGo(); setHeld(null); },
     }).panHandlers;
   }, []);
   const rows = []; for (let n = lo; n <= hi; n++) { const at = ((n % 12) + 12) % 12, inKey = allowed.includes(at); rows.push(<View key={n} style={{ position: 'absolute', left: 0, right: 0, top: y(n), height: Math.max(1, row - 1), backgroundColor: inKey ? '#101410' : '#060706' }} />); }
@@ -202,7 +204,7 @@ export function PitchPanel() {
   const start = (change: Partial<Tune>) => { if (track.tune) st.tune(change); else void st.tuneStyle('classic', change); };
   return (
     <View style={u.grow}>
-      <PanelTop title={track.name} right={<>{on && <View style={{ marginRight: 4 }}><KnobDots name="Tuning" track={track.id} target="tune/level" note="In percent, from 0 to 100" text={String(Math.round(level * 100))} read={(n) => Math.max(0, Math.min(1, n / 100))} onSet={(n) => st.tune({ level: n })} onReset={level === FIRST_LEVEL ? undefined : () => st.tune({ level: FIRST_LEVEL })} /></View>}<Toggle color={colorOfTrack(track)} label="Pitch correction" value={on} onChange={(x) => start({ on: x })} /></>} />
+      <PanelTop title={track.name} right={<>{on && <View style={{ marginRight: 4 }}><KnobDots name="Tuning" track={track.id} target="tune/level" note="In percent, from 0 to 100" text={String(Math.round(level * 100))} read={(n) => Math.max(0, Math.min(1, n / 100))} onSet={(n) => st.tune({ level: n })} noReset /></View>}<Toggle color={colorOfTrack(track)} label="Pitch correction" value={on} onChange={(x) => start({ on: x })} /></>} />
       {/* The knob takes the room the rest leaves, so nothing has to be scrolled to. */}
       <Beside>
       <ScrollView onLayout={(e) => setTall(Math.round(e.nativeEvent.layout.height))} contentContainerStyle={{ flexGrow: 1, paddingBottom: 10 }}>
@@ -233,7 +235,7 @@ const pc = (v: number) => `${Math.round(v * 100)}%`, KNOBS: Record<Knob['key'], 
 function KnobRow({ k, track }: { k: Knob; track: Track }) {
   const own = useLined(track, `tune/${k.key}`, (track.tune ?? NEW_TUNE)[k.key]), [live, setLive] = useState<number | null>(null), st = studio(), value = live ?? own;
   return (
-    <View style={{ marginTop: 14 }}><View style={s.knobTop}><View style={u.grow}><Txt style={{ fontWeight: '600' }}>{k.name}</Txt><Txt style={u.note}>{k.note}</Txt></View><View style={s.value}><Txt style={{ fontSize: 14, fontVariant: ['tabular-nums'] }}>{k.show(value)}</Txt></View><View style={{ marginRight: -14, marginVertical: -8 }}><KnobDots name={k.name} track={track.tune?.on ? track.id : undefined} target={`tune/${k.key}`} note={k.ask} text={String(Math.round(own * k.typed * 10) / 10)} read={(n) => k.back(Math.max(0, Math.min(1, k.to(n / k.typed))))} onSet={(n) => st.tune({ [k.key]: n })} onReset={own === NEW_TUNE[k.key] ? undefined : () => st.tune({ [k.key]: NEW_TUNE[k.key] })} /></View></View>
+    <View style={{ marginTop: 14 }}><View style={s.knobTop}><View style={u.grow}><Txt style={{ fontWeight: '600' }}>{k.name}</Txt><Txt style={u.note}>{k.note}</Txt></View><Num name={k.name} show={k.show(value)} text={String(Math.round(own * k.typed * 10) / 10)} note={k.ask} onSet={(n) => st.tune({ [k.key]: k.back(Math.max(0, Math.min(1, k.to(n / k.typed)))) })} /><View style={{ marginRight: -14, marginVertical: -8 }}><KnobDots name={k.name} track={track.tune?.on ? track.id : undefined} target={`tune/${k.key}`} note={k.ask} text={String(Math.round(own * k.typed * 10) / 10)} read={(n) => k.back(Math.max(0, Math.min(1, k.to(n / k.typed))))} onSet={(n) => st.tune({ [k.key]: n })} onReset={own === NEW_TUNE[k.key] ? undefined : () => st.tune({ [k.key]: NEW_TUNE[k.key] })} /></View></View>
       <Slider calm label={k.name} value={k.to(own)} text={k.show(value)} color={colorOfTrack(track)} rest={k.rest ?? k.to(NEW_TUNE[k.key])} from={k.from} onChange={(x) => { const n = k.back(x); setLive(n); st.tune({ [k.key]: n }, true); }} onDone={(x) => { setLive(null); st.tune({ [k.key]: k.back(x) }); }} /></View>
   );
 }

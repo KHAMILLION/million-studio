@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { framesPerBeat, snapLine } from '../edit';
+import { crossed, framesPerBeat, snapLine } from '../edit';
 import { engine } from '../engine';
 import type { SongPart } from '../format';
 import { Finger } from '../scroll';
@@ -18,8 +18,8 @@ import { clockText, RATE } from '../ui/time';
 
 // The parts of the song under the ruler: Intro, Verse, Chorus. They are handled
 // like clips: a tap chooses one, a chosen one goes with the finger and has ends
-// to pull, holding lifts any of them. Two quick taps go to its beginning, and a
-// chosen one opens its menu with another tap. Without parts there is nothing.
+// to pull, holding lifts any of them. The
+// menu opens with the tap. Without parts there is nothing.
 
 export const PARTS = 22;
 type Mode = '' | 'left' | 'right' | 'move' | 'scrub' | 'done';
@@ -31,7 +31,7 @@ export function PartStrip() {
   // A clip that is chosen takes over.
   useEffect(() => { if (v.regionId || v.many.length) setChosen(''); }, [v.regionId, v.many.length]);
   const hands = useMemo(() => {
-    let mode: Mode = '', part: SongPart | null = null, from = 0, begin = 0, now = { start: 0, end: 0 }, gliding = false, timer: ReturnType<typeof setTimeout> | null = null, later: ReturnType<typeof setTimeout> | null = null, tapped = { id: '', at: 0 }, want: Mode = '';
+    let mode: Mode = '', part: SongPart | null = null, from = 0, begin = 0, now = { start: 0, end: 0 }, gliding = false, timer: ReturnType<typeof setTimeout> | null = null, want: Mode = '';
     const finger = new Finger(), cancel = () => { if (timer) clearTimeout(timer); timer = null; }, still = () => st.view.mode === 'recording';
     const line = (f: number) => { const a = act.current; return st.view.snap ? snapLine(a.p, f, a.scale) : Math.max(0, f); };
     const lift = (to: Mode) => { cancel(); mode = to; engine.feel('lift'); setChosen(part!.id); st.set({ regionId: '', many: [] }); now = { start: part!.startFrame, end: partEnd(part!) }; setHeld({ id: part!.id, ...now }); };
@@ -51,7 +51,7 @@ export function PartStrip() {
         if (mode === 'scrub') { finger.add(g.dx); st.drag(from - (g.dx - begin) / a.scale, finger.speed()); return; }
         if (!part || mode === '' || mode === 'done') return;
         const old = { start: part.startFrame, end: partEnd(part) }, least = framesPerBeat(a.p);
-        const next = mode === 'left' ? { start: Math.min(old.end - least, line(old.start + by)), end: old.end } : mode === 'right' ? { start: old.start, end: Math.max(old.start + least, line(old.end + by)) } : { start: line(old.start + by), end: line(old.start + by) + old.end - old.start };
+        const next = mode === 'left' ? crossed(old.end, line(old.start + by), least) : mode === 'right' ? crossed(old.start, line(old.end + by), least) : { start: line(old.start + by), end: line(old.start + by) + old.end - old.start };
         if (next.start === now.start && next.end === now.end) return;
         if (st.view.snap) engine.feel();
         now = next; setHeld({ id: part.id, ...next });
@@ -63,13 +63,8 @@ export function PartStrip() {
         if (mode !== '' && part) { if (now.start !== part.startFrame || now.end !== partEnd(part)) st.parts(setPart(act.current.p, part.id, now.start, now.end), mode === 'move' ? 'Moved a part' : 'Changed a part'); return; }
         if (gliding) return;
         if (!part) { setChosen(''); return; }
-        const id = part.id, twice = tapped.id === id && Date.now() - tapped.at < 320, was = act.current.chosen === id;
-        engine.feel(); if (later) clearTimeout(later); later = null;
-        tapped = twice ? { id: '', at: 0 } : { id, at: Date.now() };
-        if (twice) { st.seek(part.startFrame); return; }
-        setChosen(id); st.set({ regionId: '', many: [] });
-        // It waits a moment, in case a second tap follows.
-        if (was && !still()) later = setTimeout(() => setMenu(id), 330);
+        engine.feel(); setChosen(part.id); st.set({ regionId: '', many: [] });
+        if (!still()) setMenu(part.id);
       },
       onPanResponderTerminate: () => { cancel(); setHeld(null); st.letGo(); },
     }).panHandlers;
@@ -95,6 +90,7 @@ function PartMenu({ id, onClose }: { id: string; onClose: () => void }) {
   const rename = (name: string) => st.parts(renamePart(st.view.project, x.id, name), 'Renamed a part');
   return <>
     <Menu pop title={x.name} onClose={onClose} items={id ? [
+      { label: 'Go to its beginning', icon: 'spot', onPress: () => st.seek(x.startFrame) },
       { label: 'Name', icon: 'pen', more: true, onPress: () => { setLast(x.id); setPage(true); } },
       { label: 'Loop this part', icon: 'loop', onPress: () => st.loopPart(x.id) },
       { label: 'Begin at the line', icon: 'shift', disabled: v.mode === 'recording', onPress: () => st.parts(movePart(p, x.id, v.snap ? snapLine(p, st.clock.position, v.zoom / RATE) : st.clock.position), 'Moved a part') },
@@ -104,15 +100,14 @@ function PartMenu({ id, onClose }: { id: string; onClose: () => void }) {
     <AskName title="Name of the part" action="Save" value={own} onClose={() => setOwn(null)} onDone={rename} />
   </>;
 }
-/** The parts to go to, and a new one, which stands beside the last. `at` is where the first one begins: the line, or a place that was held on the ruler. */
-export function PartsMenu({ open, at, onClose }: { open: boolean; at?: number; onClose: () => void }) {
-  const v = useStudio(), st = studio(), p = v.project, all = partsOf(p), [adding, setAdding] = useState(false), [own, setOwn] = useState<string | null>(null), place = useRef(0);
-  if (open) place.current = at ?? st.clock.position;
-  const add = kinds((n) => st.addPart(n, place.current), () => setOwn('')), here = 'New part';
+/** The parts to go to, and a new one, which begins at the line. `fresh`: straight to the new one. */
+export function PartsMenu({ open, fresh, onClose }: { open: boolean; fresh?: boolean; onClose: () => void }) {
+  const v = useStudio(), st = studio(), p = v.project, all = partsOf(p), [adding, setAdding] = useState(false), [own, setOwn] = useState<string | null>(null);
+  const add = kinds((n) => st.addPart(n), () => setOwn('')), here = 'New part';
   return <>
-    <Menu pop title={all.length && at === undefined ? 'Song parts' : here} onClose={onClose} items={open ? (all.length && at === undefined ? [...all.map((x) => ({ label: x.name, dot: shade(kindOfPart(x.name)).bg, value: clockText(x.startFrame).replace(/\.\d$/, ''), onPress: () => st.seek(x.startFrame) })), { label: here, icon: 'plus' as const, line: true, more: true, onPress: () => setAdding(true) }] : add) : null} />
+    <Menu pop title={all.length && !fresh ? 'Song parts' : here} onClose={onClose} items={open ? (all.length && !fresh ? [...all.map((x) => ({ label: x.name, dot: shade(kindOfPart(x.name)).bg, value: clockText(x.startFrame).replace(/\.\d$/, ''), onPress: () => st.seek(x.startFrame) })), { label: here, icon: 'plus' as const, line: true, more: true, onPress: () => setAdding(true) }] : add) : null} />
     <Menu key="add" pop title={here} onClose={() => setAdding(false)} items={adding ? add : null} />
-    <AskName title="Name of the part" action="Add" value={own} onClose={() => setOwn(null)} onDone={(n) => st.addPart(n, place.current)} />
+    <AskName title="Name of the part" action="Add" value={own} onClose={() => setOwn(null)} onDone={(n) => st.addPart(n)} />
   </>;
 }
 

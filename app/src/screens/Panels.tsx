@@ -13,7 +13,7 @@ import { secondsOf } from '../guide';
 import { studio, useStudio } from '../studio';
 import { Icon, type IconName } from '../ui/icons';
 import { TrackIcon } from '../ui/TrackIcon';
-import { Bare, Button, Dots, Menu, Tap, Txt, u } from '../ui/parts';
+import { Bare, Button, Menu, Tap, Txt, u } from '../ui/parts';
 import { placeName } from '../trail';
 import { KeptScroll, useKept } from '../ui/keep';
 import { useClosePanel } from '../ui/slide';
@@ -144,39 +144,35 @@ export function VoicePanel() {
 // ---- Takes ----
 
 export function TakesPanel() {
-  const v = useStudio(), { width } = useWindowDimensions(), [cut, setCut] = useState(4), [menu, setMenu] = useState('');
+  const v = useStudio(), { width } = useWindowDimensions(), [cut, setCut] = useState(4);
   const track = v.project.tracks.find((t) => t.id === v.trackId), list = useMemo(() => (track ? regions(v.project, track) : []), [v.project, track]);
   const r = list.find((x) => x.id === v.regionId && x.takes > 1) ?? list.find((x) => x.takes > 1);
   if (!track || !r) return <View style={u.grow}><PanelTop title={track?.name ?? 'Takes'} /><Txt style={s.none}>Record the same part twice and your takes appear here, one under the other. One is heard and the others stay muted.</Txt></View>;
-  const long = r.end - r.start, cell = (width - 32 - 3 * (cut - 1)) / cut, scale = cell / (long / cut), st = studio(), color = colorOfTrack(track);
+  const long = r.end - r.start, gap = cut > 8 ? 1.5 : 3, cell = (width - 32 - gap * (cut - 1)) / cut, scale = cell / (long / cut), st = studio(), color = colorOfTrack(track);
   const piece = (takeId: string, i: number, color: string, h: number) => {
     const t = r.group.takes.find((k) => k.id === takeId), a = t && v.project.assets.find((x) => x.id === t.asset);
     if (!t || !a) return null;
     const from = Math.max(r.start + (long * i) / cut, t.atFrame), to = Math.min(r.start + (long * (i + 1)) / cut, t.atFrame + a.frames);
     return to > from ? <View style={{ position: 'absolute', left: (from - r.start - (long * i) / cut) * scale, top: 0 }}><ClipWave project={v.project} clip={{ asset: t.asset, sourceStartFrame: Math.round(from - t.atFrame), lengthFrames: Math.round(to - from), gainDb: 0 }} scale={scale} height={h} color={color} /></View> : null;
   };
-  const cells = Array.from({ length: cut }, (_, i) => i), heard = cells.map((i) => takeAt(r.group, r.start + (long * (i + 0.5)) / cut)), item = r.group.takes.find((k) => k.id === menu);
+  const cells = Array.from({ length: cut }, (_, i) => i), heard = cells.map((i) => takeAt(r.group, r.start + (long * (i + 0.5)) / cut)), spare = r.group.takes.some((k) => !r.group.parts.some((q) => q.take === k.id));
   return (
     <View style={u.grow}>
       <PanelTop title={`${track.name}, ${r.takes} takes`} />
       <KeptScroll id={`${placeName(v)}${r.id}/`} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16 }}>
         <View style={[s.between, { marginBottom: 8, alignItems: 'center' }]}><Txt style={{ fontWeight: '600', fontSize: 14 }}>You will hear</Txt>
-          <View style={s.cuts}>{[1, 2, 4, 8].map((n) => <Tap key={n} label={`Cut into ${n} ${n === 1 ? 'part' : 'parts'}`} on={cut === n} onPress={() => setCut(n)} style={[s.cut, cut === n && { backgroundColor: C.white }]}><Txt style={{ fontSize: 13, fontWeight: '700', color: cut === n ? C.black : C.white }}>{n}</Txt></Tap>)}</View></View>
-        <View style={s.cells}>{cells.map((i) => <View key={i} style={{ width: cell }}><View style={[s.cell, { backgroundColor: heard[i] ? color : C.clip }]}>{piece(heard[i], i, C.ink, 56)}</View>{cut < 8 && <Txt style={[s.cellName, { color }]} lines={1}>{r.group.takes.find((k) => k.id === heard[i])?.name ?? 'Silence'}</Txt>}</View>)}</View>
+          <View style={s.cuts}>{[1, 2, 4, 8, 16].map((n) => <Tap key={n} label={`Cut into ${n} ${n === 1 ? 'part' : 'parts'}`} on={cut === n} onPress={() => setCut(n)} style={[s.cut, cut === n && { backgroundColor: C.white }]}><Txt style={{ fontSize: 13, fontWeight: '700', color: cut === n ? C.black : C.white }}>{n}</Txt></Tap>)}</View></View>
+        <View style={[s.cells, { gap }]}>{cells.map((i) => <View key={i} style={{ width: cell }}><View style={[s.cell, { backgroundColor: heard[i] ? color : C.clip }]}>{piece(heard[i], i, C.ink, 56)}</View>{cut < 8 && <Txt style={[s.cellName, { color }]} lines={1}>{r.group.takes.find((k) => k.id === heard[i])?.name ?? 'Silence'}</Txt>}</View>)}</View>
         {[...r.group.takes].reverse().map((t) => (
           <View key={t.id} style={{ marginTop: 10 }}>
-            <View style={[s.between, { alignItems: 'center' }]}><Txt style={{ fontSize: 14, fontWeight: '600' }}>{t.name}</Txt><Dots label={`Options for ${t.name}`} onPress={() => setMenu(t.id)} /></View>
-            <View style={s.cells}>{cells.map((i) => { const on = heard[i] === t.id; return (
-              <Tap key={i} label={`Use ${t.name} for part ${i + 1}`} on={on} onPress={() => st.edit(pickTake(v.project, r.id, t.id, r.start + (long * i) / cut, r.start + (long * (i + 1)) / cut), 'Picked a take')} style={[s.cell, { width: cell, borderWidth: 2, borderColor: on ? color : '#2C302C', backgroundColor: on ? tint(color, 0.22) : '#151715' }]}>{piece(t.id, i, on ? color : 'rgba(255,255,255,0.42)', 52)}</Tap>); })}</View>
+            <View style={[s.between, { alignItems: 'center' }]}><Tap label={`Use ${t.name} everywhere`} onPress={() => { engine.feel(); st.edit(pickTake(v.project, r.id, t.id), 'Picked a take'); }} style={{ height: 40, justifyContent: 'center', flex: 1 }}><Txt style={{ fontSize: 14, fontWeight: '600', color: heard.every((x) => x === t.id) ? color : C.white }}>{t.name}</Txt></Tap><Bare icon="trash" size={18} color={C.soft} label={`Delete ${t.name}`} onPress={() => { engine.feel('press'); st.edit(deleteTake(v.project, r.id, t.id), 'Deleted a take'); st.say(`${t.name} is deleted`, { label: 'Undo', run: st.undo }); }} /></View>
+            <View style={[s.cells, { gap }]}>{cells.map((i) => { const on = heard[i] === t.id; return (
+              <Tap key={i} label={`Use ${t.name} for part ${i + 1}`} on={on} onPress={() => st.edit(pickTake(v.project, r.id, t.id, r.start + (long * i) / cut, r.start + (long * (i + 1)) / cut), 'Picked a take')} style={[s.cell, cut > 8 && { borderRadius: 5 }, { width: cell, borderWidth: cut > 8 ? 1 : 2, borderColor: on ? color : '#2C302C', backgroundColor: on ? tint(color, 0.22) : '#151715' }]}>{piece(t.id, i, on ? color : 'rgba(255,255,255,0.42)', 52)}</Tap>); })}</View>
           </View>
         ))}
-        <Txt style={s.hint}>Tap a part to use it. The rest stays muted.</Txt>
+        <Txt style={s.hint}>Tap a part to use it, or a name to use all of it</Txt>
+        {spare && <Button label="Keep only what is heard" icon="tune" style={{ marginTop: 14 }} onPress={() => { engine.feel('press'); st.edit(keepChosen(v.project, r.id), 'Tidied the takes'); }} />}
       </KeptScroll>
-      <Menu pop title={item?.name} onClose={() => setMenu('')} items={item ? [
-        { label: 'Use this take everywhere', icon: 'check', onPress: () => st.edit(pickTake(v.project, r.id, item.id), 'Picked a take') },
-        { label: 'Keep only what is heard', icon: 'tune', note: 'Removes the takes that are not used', onPress: () => st.edit(keepChosen(v.project, r.id), 'Tidied the takes') },
-        { label: 'Delete this take', icon: 'trash', danger: true, onPress: () => st.edit(deleteTake(v.project, r.id, item.id), 'Deleted a take') },
-      ] : null} />
     </View>
   );
 }
@@ -188,5 +184,5 @@ const s = StyleSheet.create({
   round: { position: 'absolute', right: 20, top: 8, height: 32, borderRadius: 16, paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.brand },
   live: { position: 'absolute', right: 0, top: 0, bottom: 0, backgroundColor: C.brand, borderTopRightRadius: 14, borderBottomRightRadius: 14 }, under: { minHeight: 74, justifyContent: 'center' }, level: { flexDirection: 'row', gap: 3, marginTop: 9 }, levelBit: { flex: 1, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.18)' },
   count: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' }, countText: { fontSize: 84, fontWeight: '800', color: C.brand }, none: { color: C.soft, padding: 20, lineHeight: 22 },
-  cuts: { flexDirection: 'row', gap: 4 }, cut: { width: 34, height: 30, borderRadius: 15, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' }, cells: { flexDirection: 'row', gap: 3 }, cell: { height: 56, borderRadius: 10, overflow: 'hidden' }, cellName: { fontSize: 12, fontWeight: '600', color: C.brand, textAlign: 'center', marginTop: 4 }, hint: { color: C.soft, fontSize: 14, textAlign: 'center', marginTop: 16 },
+  cuts: { flexDirection: 'row', gap: 4 }, cut: { width: 34, height: 30, borderRadius: 15, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' }, cells: { flexDirection: 'row' }, cell: { height: 56, borderRadius: 10, overflow: 'hidden' }, cellName: { fontSize: 12, fontWeight: '600', color: C.brand, textAlign: 'center', marginTop: 4 }, hint: { color: C.soft, fontSize: 14, textAlign: 'center', marginTop: 16 },
 });

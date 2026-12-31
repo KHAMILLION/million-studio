@@ -6,7 +6,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
-import { framesPerBar, framesPerBeat, gridLine, snapLine } from '../edit';
+import { crossed, framesPerBar, framesPerBeat, gridLine, snapLine } from '../edit';
 import { engine } from '../engine';
 import type { TimeFx } from '../format';
 import { soundTracks } from '../routes';
@@ -14,10 +14,11 @@ import { Finger } from '../scroll';
 import { studio, useStudio } from '../studio';
 import { copyTime, kindOf, removeTime, setKind, setTime, STEPS, stepName, TIME_KINDS, timeEnd, timesOf } from '../timefx';
 import { placeName } from '../trail';
+import { Num } from '../ui/Num';
 import { KeptScroll, useKept } from '../ui/keep';
 import { Bare, Slider, Tap, Txt, u } from '../ui/parts';
 import { Sideways } from '../ui/swipe';
-import { Playhead, useSongMotion } from '../ui/song';
+import { Pinch, Playhead, useSongMotion } from '../ui/song';
 import { C, colorOfTrack, tint } from '../ui/theme';
 import { RATE } from '../ui/time';
 import { SongLane } from './Timeline';
@@ -31,13 +32,13 @@ const SIGN: Record<string, string> = {
   stop: 'M2 5C22 6 34 12 52 22', start: 'M2 22C20 12 32 6 52 5', stutter: 'M4 5V21M16 5V21M28 5V21M40 5V21', build: 'M4 5V21M20 5V21M31 5V21M39 5V21M45 5V21M50 5V21',
   half: 'M2 13C9 0 19 0 27 13S45 26 52 13', reverse: 'M50 5 6 21M6 21V11M6 21h10', gate: 'M2 21H9V5H18V21H27V5H36V21H45V5H52', scratch: 'M2 13C8 -2 14 -2 20 13S32 28 38 13 48 2 52 13',
 };
-type Mode = '' | 'left' | 'right' | 'move' | 'scrub';
+type Mode = '' | 'left' | 'right' | 'move' | 'scrub' | 'pinch';
 function TimeLane({ track, held, onHeld }: { track: string; held: { id: string; start: number; end: number } | null; onHeld: (x: { id: string; start: number; end: number } | null) => void }) {
   const v = useStudio(), st = studio(), { width } = useWindowDimensions(), scale = v.zoom / RATE, m = useSongMotion(scale, width), middle = width / 2, p = v.project, sounds = soundTracks(p), shown = sounds.find((t) => t.id === track), color = shown ? colorOfTrack(shown) : C.white;
   const mine = timesOf(p).filter((x) => !track || !x.track || x.track === track), act = useRef({ p, scale, middle, mine, track, chosen: v.time }); act.current = { p, scale, middle, mine, track, chosen: v.time };
   const hands = useMemo(() => {
     let mode: Mode = '', x: TimeFx | null = null, want: Mode = '', from = 0, begin = 0, now = { start: 0, end: 0 }, gliding = false, timer: ReturnType<typeof setTimeout> | null = null;
-    const finger = new Finger(), cancel = () => { if (timer) clearTimeout(timer); timer = null; }, line = (f: number) => { const a = act.current; return st.view.snap ? snapLine(a.p, f, a.scale) : Math.max(0, f); };
+    const finger = new Finger(), pinch = new Pinch(), cancel = () => { if (timer) clearTimeout(timer); timer = null; }, line = (f: number) => { const a = act.current; return st.view.snap ? snapLine(a.p, f, a.scale) : Math.max(0, f); };
     const lift = (to: Mode) => { cancel(); mode = to; engine.feel('lift'); now = { start: x!.startFrame, end: timeEnd(x!) }; st.set({ time: x!.id }); onHeld({ id: x!.id, ...now }); };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true, onPanResponderTerminationRequest: () => false, onShouldBlockNativeResponder: () => false,
@@ -48,13 +49,15 @@ function TimeLane({ track, held, onHeld }: { track: string; held: { id: string; 
         if (x && x === one) want = at < one.startFrame + inner ? 'left' : at > timeEnd(one) - inner ? 'right' : 'move';
         if (x && !gliding) timer = setTimeout(() => { if (mode === '') lift('move'); }, 320);
       },
-      onPanResponderMove: (_, g) => {
-        const a = act.current, by = g.dx / a.scale;
+      onPanResponderMove: (e, g) => {
+        const a = act.current, by = g.dx / a.scale, gap = Pinch.gap(e);
+        if (gap && (mode === '' || mode === 'scrub')) { cancel(); mode = 'pinch'; pinch.start(gap); return; }
+        if (mode === 'pinch') { pinch.move(gap); return; }
         if (mode === '' && Math.abs(g.dx) > 5) { if (x && want) lift(want); else { cancel(); mode = 'scrub'; begin = g.dx; } }
         if (mode === 'scrub') { finger.add(g.dx); st.drag(from - (g.dx - begin) / a.scale, finger.speed()); return; }
         if (!x || !mode) return;
         const old = { start: x.startFrame, end: timeEnd(x) }, least = framesPerBeat(a.p) / 4, start = line(old.start + by);
-        const next = mode === 'left' ? { start: Math.min(old.end - least, start), end: old.end } : mode === 'right' ? { start: old.start, end: Math.max(old.start + least, line(old.end + by)) } : { start, end: start + old.end - old.start };
+        const next = mode === 'left' ? crossed(old.end, start, least) : mode === 'right' ? crossed(old.start, line(old.end + by), least) : { start, end: start + old.end - old.start };
         if (next.start === now.start && next.end === now.end) return;
         if (st.view.snap) engine.feel();
         now = next; onHeld({ id: x.id, ...next });
@@ -62,11 +65,12 @@ function TimeLane({ track, held, onHeld }: { track: string; held: { id: string; 
       onPanResponderRelease: () => {
         cancel(); onHeld(null);
         if (mode === 'scrub') { st.fling(finger.speed()); return; }
+        if (mode === 'pinch') { pinch.end(); st.letGo(); return; }
         st.letGo();
         if (mode && x) { if (now.start !== x.startFrame || now.end !== timeEnd(x)) st.times(setTime(st.view.project, x.id, { startFrame: now.start, lengthFrames: now.end - now.start }), 'Moved a time effect'); return; }
         if (!gliding) { engine.feel(); st.set({ time: x && x.id !== act.current.chosen ? x.id : '' }); }
       },
-      onPanResponderTerminate: () => { cancel(); onHeld(null); st.letGo(); },
+      onPanResponderTerminate: () => { cancel(); if (mode === 'pinch') pinch.end(); onHeld(null); st.letGo(); },
     }).panHandlers;
   }, []);
   const list = held ? timesOf(setTime(p, held.id, { startFrame: held.start, lengthFrames: held.end - held.start })).filter((x) => !track || !x.track || x.track === track) : mine, bar = framesPerBar(p) * scale, lines = gridLine(p, scale) * scale, first = Math.max(0, Math.ceil(m.from / lines));
@@ -89,7 +93,7 @@ export function TimePage() {
   const v = useStudio(), st = studio(), { width } = useWindowDimensions(), p = v.project, sounds = soundTracks(p), [track, setTrack] = useKept('time/track', sounds.some((t) => t.id === v.trackId) ? v.trackId : ''), on = sounds.some((t) => t.id === track) ? track : '', [held, setHeld] = useState<{ id: string; start: number; end: number } | null>(null), [live, setLive] = useState<{ smooth?: number; mix?: number }>({});
   const x = timesOf(p).find((q) => q.id === v.time), kind = x && kindOf(x.kind), shown = sounds.find((t) => t.id === (x ? x.track : on)), color = shown ? colorOfTrack(shown) : C.brand, wide = Math.floor((Math.min(width, 560) - 28 - 24) / 4);
   const change = (c: Partial<TimeFx>) => { if (x) st.times(setTime(st.view.project, x.id, c), 'Changed a time effect'); };
-  const share = (name: string, key: 'smooth' | 'mix') => x && <View style={s.line}><Txt style={{ width: 66, fontWeight: '600' }}>{name}</Txt><View style={u.grow}><Slider calm label={name} color={color} value={x[key]} rest={key === 'mix' ? 1 : kind?.smooth} onChange={(n) => setLive({ [key]: n })} onDone={(n) => { setLive({}); change({ [key]: Math.round(n * 100) / 100 }); }} /></View><Txt style={s.number}>{`${Math.round((live[key] ?? x[key]) * 100)}%`}</Txt></View>;
+  const share = (name: string, key: 'smooth' | 'mix') => x && <View style={s.line}><Txt style={{ width: 66, fontWeight: '600' }}>{name}</Txt><View style={u.grow}><Slider calm label={name} color={color} value={x[key]} rest={key === 'mix' ? 1 : kind?.smooth} onChange={(n) => setLive({ [key]: n })} onDone={(n) => { setLive({}); change({ [key]: Math.round(n * 100) / 100 }); }} /></View><Num plain name={name} show={`${Math.round((live[key] ?? x[key]) * 100)}%`} text={String(Math.round(x[key] * 100))} note="In percent, from 0 to 100" onSet={(n) => change({ [key]: Math.max(0, Math.min(1, n / 100)) })} style={s.number} /></View>;
   return (
     <View style={u.grow}>
       <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Time FX</Txt>{x && <><Bare icon="dup" label="Duplicate this effect" onPress={() => { const r = copyTime(p, x.id); if (r) { engine.feel('press'); st.times(r.project, 'Duplicated a time effect'); st.set({ time: r.id }); } }} /><Bare icon="trash" label="Delete this effect" onPress={() => { engine.feel('press'); st.times(removeTime(p, x.id), 'Deleted a time effect'); }} /></>}</View>

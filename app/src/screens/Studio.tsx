@@ -72,7 +72,7 @@ export function StudioScreen() {
     <View style={[u.grow, { paddingTop: edge.top ? 0 : 8, paddingBottom: edge.bottom || keys ? 0 : 6 }]}>
       <View style={s.head}>
         <Round icon="back" label="Leave the studio" onPress={leave} />
-        <Pills style={s.tabs} mark={{ borderRadius: 18 }} value={v.tab} onPick={(name) => { engine.feel(); st.closeTool(); st.set({ tab: name as Tab, regionId: '' }); }} items={TABS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: s.tab, face: (on) => <Icon name={icon} color={on ? C.black : C.white} /> }))} />
+        <Pills style={s.tabs} mark={{ borderRadius: 18, backgroundColor: C.brand }} value={v.tab} onPick={(name) => { engine.feel(); st.closeTool(); st.set({ tab: name as Tab, regionId: '' }); }} items={TABS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: s.tab, face: (on) => <Icon name={icon} color={on ? C.ink : C.white} /> }))} />
         <Round icon="share" label="Export" disabled={recording} onPress={async () => { await st.stop(); nav.go({ name: 'export' }); }} />
       </View>
       {(v.tab === 'tracks' || v.tab === 'lyrics' || (v.tab === 'advanced' && v.page === 'automation')) && <Ruler />}

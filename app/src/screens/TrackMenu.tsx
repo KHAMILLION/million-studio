@@ -69,9 +69,9 @@ export function TrackMenu({ trackId, onClose }: { trackId: string; onClose: () =
   </>;
 }
 /** What the three dots beside any knob offer. */
-export const dotItems = ({ onLine, onType, onReset }: { onLine?: () => void; onType: () => void; onReset?: () => void }): MenuItem[] => [
+export const dotItems = ({ onLine, onType, onReset, noReset }: { onLine?: () => void; onType: () => void; onReset?: () => void; /** Where switching it off does the same. */ noReset?: boolean }): MenuItem[] => [
   ...(onLine ? [{ label: 'Automation', icon: 'curve' as const, more: true, onPress: onLine }] : []),
   { label: 'Type a value', icon: 'pen', onPress: onType },
-  { label: 'Reset', icon: 'undo', disabled: !onReset, onPress: () => { engine.feel(); onReset?.(); } },
+  ...(noReset ? [] : [{ label: 'Reset', icon: 'undo' as const, disabled: !onReset, onPress: () => { engine.feel(); onReset?.(); } }]),
 ];
 const s = StyleSheet.create({ colors: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'center' }, color: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' } });

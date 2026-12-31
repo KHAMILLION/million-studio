@@ -10,7 +10,6 @@ import { comingOf, PRO, type Coming } from '../later';
 import { soundTracks } from '../routes';
 import { studio, useStudio } from '../studio';
 import { keyName } from '../tune';
-import { Plate } from '../ui/hard';
 import { Icon } from '../ui/icons';
 import { KeptScroll } from '../ui/keep';
 import { Later, Tap, Txt } from '../ui/parts';
@@ -40,7 +39,6 @@ function Tool({ x, wide }: { x: Coming; wide: number }) {
   const tone = TONE[x.id] ?? C.brand;
   return (
     <Tap label={x.name} onPress={() => { engine.feel(); studio().set({ page: x.id }); }} style={[s.tool, { width: wide }]}>
-      <Plate color="#1A1D1A" radius={18} />
       <View style={s.screen}><Works id={x.id} width={wide - 16} height={((wide - 16) * 96) / 320} /></View>
       <View style={s.under}><View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: x.ready ? tone : '#3A403A' }} /><View style={{ flex: 1 }}><Txt lines={1} style={{ fontSize: 16, fontWeight: '800' }}>{x.name}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft, marginTop: 1 }}>{x.note}</Txt></View>{!x.ready && <Later />}<Icon name="right" size={17} color={C.soft} /></View>
     </Tap>
@@ -59,6 +57,6 @@ export function Advanced() {
   );
 }
 const s = StyleSheet.create({
-  desk: { height: 54, borderRadius: 14, backgroundColor: '#070907', borderWidth: 1, borderColor: '#1E221E', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
-  tool: { borderRadius: 18, padding: 8, overflow: 'hidden' }, screen: { borderRadius: 11, overflow: 'hidden', backgroundColor: '#050605', borderTopWidth: 1, borderColor: '#000000' }, under: { height: 50, flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 9, marginBottom: -4 },
+  desk: { height: 54, borderRadius: 18, backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
+  tool: { borderRadius: 22, padding: 8, overflow: 'hidden', backgroundColor: C.card }, screen: { borderRadius: 15, overflow: 'hidden', backgroundColor: '#050605' }, under: { height: 50, flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 9, marginBottom: -4 },
 });

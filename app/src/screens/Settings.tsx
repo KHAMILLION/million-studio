@@ -18,6 +18,7 @@ import type { LaterId } from '../later';
 import { NOTES, SCALES } from '../tune';
 import { Icon, type IconName } from '../ui/icons';
 import { AskName, Card, Later, Line, MenuButton, Radio, Row, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
+import { Num } from '../ui/Num';
 import { KeptScroll, useKept } from '../ui/keep';
 import { Hold } from '../ui/Hold';
 import { Pages, Pills } from '../ui/swipe';
@@ -116,7 +117,7 @@ function RecordingPart({ inside }: { inside: boolean }) {
     <Microphones />
     <Block><View style={s.line}><View style={u.grow}><Txt style={u.rowTitle}>Delay fix</Txt><Txt style={u.note}>{ms === undefined ? 'Lines your voice up with the beat' : 'Voice on the beat'}</Txt></View>{ms !== undefined && <Txt style={{ fontWeight: '700', color: C.brand }}>{`${ms.toFixed(0)} ms`}</Txt>}<Tap label="Delay fix" onPress={askDelay} style={s.pill}><Txt style={{ fontSize: 14, fontWeight: '600' }}>Measure</Txt></Tap></View></Block>
     <Block><View style={s.line}><Txt style={[u.grow, u.rowTitle]}>Metronome</Txt>{inside && <Toggle label="Metronome" value={v.click} onChange={st.toggleClick} />}</View>
-      <View style={[s.line, { marginTop: 4 }]}><Txt style={{ fontSize: 14, color: C.soft }}>Volume</Txt><View style={u.grow}><Slider calm label="Metronome volume" value={volume} rest={0.5} onChange={setLive} onDone={(clickVolume) => { setLive(null); void st.changeSettings({ clickVolume }); }} /></View><Txt style={s.percent}>{`${Math.round((live ?? volume) * 100)}%`}</Txt></View>
+      <View style={[s.line, { marginTop: 4 }]}><Txt style={{ fontSize: 14, color: C.soft }}>Volume</Txt><View style={u.grow}><Slider calm label="Metronome volume" value={volume} rest={0.5} onChange={setLive} onDone={(clickVolume) => { setLive(null); void st.changeSettings({ clickVolume }); }} /></View><Num plain name="Metronome volume" show={`${Math.round((live ?? volume) * 100)}%`} text={String(Math.round(volume * 100))} note="In percent, from 0 to 100" onSet={(n) => void st.changeSettings({ clickVolume: Math.max(0, Math.min(1, n / 100)) })} style={s.percent} /></View>
       <View style={{ marginTop: 8 }}><Choice value={v.settings.clickSound ?? 'beep'} items={CLICKS.map((x) => [x.id, x.name])} onPick={(x) => void st.setClickSound(x)} /></View></Block>
     <Block title="Count in before recording"><View style={{ marginTop: 8 }}><Choice value={String(v.settings.countInBars ?? 1)} items={[['0', 'Off'], ['1', '1 bar'], ['2', '2 bars']]} onPick={(n) => void st.changeSettings({ countInBars: Number(n) })} /></View></Block>
     {inside && <Block><View style={s.line}><Txt style={[u.grow, u.rowTitle]}>Snap to beat</Txt><Toggle label="Snap to beat" value={v.snap} onChange={(snap) => st.set({ snap })} /></View></Block>}

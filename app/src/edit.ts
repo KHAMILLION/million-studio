@@ -316,6 +316,34 @@ export function mergePlan(p: Project, ids: string[]): Merge | null {
   const joined = follows ? edit(deleteRegions(p, list.slice(1).map((r) => r.id)), first.id, (g) => [{ ...g, lengthFrames: end - start, fadeOutFrames: list[list.length - 1].group.fadeOutFrames }]) : undefined;
   return { trackId: track.id, start, end, ids: list.map((r) => r.id), song, mono: p.assets.filter((a) => used.has(a.id)).every((a) => a.channels === 1), ...(joined ? { joined } : {}) };
 }
+/**
+ * Clips that were cut out of the same recording become that recording again,
+ * with everything that was taken away between them. The piece that comes first
+ * in the recording stays where it is, and the others go back to it. Null when
+ * they do not belong together.
+ */
+export function rejoin(p: Project, ids: string[]): { project: Project; id: string } | null {
+  const found = ids.map((id) => findRegion(p, id)).filter((f) => !!f), track = found[0]?.track;
+  if (found.length < 2 || !track || found.some((f) => f.track !== track)) return null;
+  // Where the beginning of the recording lies in the song, for every piece.
+  const sound = found[0].region.group.takes.map((k) => k.asset).find((a) => found.every((f) => f.region.group.takes.some((k) => k.asset === a)));
+  if (!sound) return null;
+  const list = found.map((f) => { const g = f.region.group, at = g.takes.find((k) => k.asset === sound)!.atFrame; return { g, at, from: g.startFrame - at, to: g.startFrame + g.lengthFrames - at }; }).sort((a, b) => a.from - b.from || b.to - a.to);
+  const first = list[0], pieces = list.map((x) => slide(x.g, first.at - x.at)), end = first.at + Math.max(...list.map((x) => x.to)), last = list.reduce((k, x) => (x.to > k.to ? x : k));
+  // Takes keep their place in the recording, also those only one of the pieces has.
+  const takes: Take[] = [], names = new Map<string, string>(), parts: Part[] = [];
+  let reached = first.at + first.from;
+  pieces.forEach((g, i) => {
+    for (const k of g.takes) { const same = takes.find((t) => t.asset === k.asset && t.atFrame === k.atFrame); if (same) names.set(k.id, same.id); else { const id = takes.some((t) => t.id === k.id) ? newId('k') : k.id; names.set(k.id, id); takes.push({ ...k, id }); } }
+    const stop = g.startFrame + g.lengthFrames;
+    if (i > 0 && stop <= reached) return;
+    for (const [j, q] of g.parts.entries()) { const start = j === 0 ? Math.max(g.startFrame, i ? reached : g.startFrame) : q.startFrame; if (start >= (parts.at(-1)?.startFrame ?? -Infinity) && q.startFrame < stop) { if (parts.at(-1)?.startFrame === start) parts.pop(); parts.push({ startFrame: start, take: names.get(q.take) ?? '' }); } }
+    reached = Math.max(reached, stop);
+  });
+  const whole: TakeGroup = { ...pieces[0], lengthFrames: end - pieces[0].startFrame, fadeOutFrames: last.g.fadeOutFrames, takes, parts };
+  const rest = deleteRegions(p, list.slice(1).map((x) => x.g.id));
+  return { project: cutUnder(edit(rest, first.g.id, () => [whole]), [first.g.id]), id: first.g.id };
+}
 /** Puts the one file in place of the clips it was made from. */
 export function finishMerge(p: Project, m: Merge, asset: Asset): { project: Project; id: string } {
   const q = { ...deleteRegions(p, m.ids), assets: [...p.assets, asset] }, group = single(newId('c'), asset, m.start, 0, Math.min(asset.frames, m.end - m.start));
@@ -464,12 +492,40 @@ export const framesPerBeat = (p: Project) => (p.sampleRate * 60) / tempoOf(p);
 export const framesPerBar = (p: Project) => framesPerBeat(p) * beatsPerBar(p);
 export const snapFrame = (p: Project, frame: number, stepsPerBeat = 1): number => { const s = framesPerBeat(p) / stepsPerBeat; return Math.max(0, Math.round(Math.round(frame / s) * s)); };
 
-/** The finest line that can be seen at this zoom, in frames. What snaps lands on what is seen. */
-export const gridLine = (p: Project, scale: number): number => { const beat = framesPerBeat(p), bar = framesPerBar(p); return [beat / gridSteps(p, scale), beat, bar, bar * 2, bar * 4, bar * 8, bar * 16].find((n) => n * scale >= 11) ?? bar * 32; };
-export const snapLine = (p: Project, frame: number, scale: number): number => { const s = gridLine(p, scale); return Math.max(0, Math.round(Math.round(frame / s) * s)); };
+// ---- Lines and snap ----
+//
+// Every line halves the one above it: four bars, a bar, half a bar, a beat, half
+// a beat, a step. The closer the song is looked at, the more of them there are.
+// What snaps lands on the finest line that can be seen. Very close up, where
+// steps are far apart, it goes in ticks between the lines, which feels free.
 
-/** How many lines the ruler and the snap have for each beat, so that they are never too close to use. */
-export const gridSteps = (p: Project, scale: number): number => { const w = framesPerBeat(p) * scale; return w > 160 ? 4 : w > 90 ? 2 : 1; };
+const LEAST = 9; // points between two lines, or they are not drawn
+const CLOSE = 44; // points from step to step from which on ticks can be used
+export const TICKS = 24; // in a step
+/** All lines from the coarsest to the finest one, in frames. */
+export function gridLevels(p: Project): number[] {
+  const beat = framesPerBeat(p), beats = beatsPerBar(p), bar = beat * beats;
+  return [bar * 32, bar * 16, bar * 8, bar * 4, bar * 2, bar, ...(beats % 2 === 0 && beats > 2 ? [bar / 2] : []), beat, beat / 2, beat / 4];
+}
+/** The finest line that can be seen at this zoom, in frames. */
+export const gridLine = (p: Project, scale: number): number => { const all = gridLevels(p); return [...all].reverse().find((n) => n * scale >= LEAST) ?? all[0]; };
+/** What a finger snaps to. */
+export const snapStep = (p: Project, scale: number): number => { const step = framesPerBeat(p) / 4; return step * scale >= CLOSE ? step / TICKS : gridLine(p, scale); };
+export const snapLine = (p: Project, frame: number, scale: number): number => { const s = snapStep(p, scale); return Math.max(0, Math.round(Math.round(frame / s) * s)); };
+/**
+ * An end that is pulled over the other one becomes the other one, and goes on
+ * there. `still` is the end that nobody holds, `to` the one under the finger.
+ * `low` and `last` are where the first and the last sound of a clip lie.
+ */
+export function crossed(still: number, to: number, least: number, low = 0, last = Infinity): { start: number; end: number } {
+  const left = still - low >= least, right = last - still >= least, gap = to - still;
+  return (gap < 0 && left) || !right ? { start: Math.max(low, Math.min(to, still - least)), end: still } : { start: still, end: Math.max(to, still + least) };
+}
+/** Where the first and the last sound of a clip can lie, when its ends are pulled as far as they go. */
+export function reachOf(p: Project, r: Region): { low: number; last: number } {
+  const frames = new Map(p.assets.map((a) => [a.id, a.frames]));
+  return { low: Math.max(0, Math.min(...r.group.takes.map((k) => k.atFrame))), last: Math.max(...r.group.takes.map((k) => k.atFrame + (frames.get(k.asset) ?? 0))) };
+}
 
 export const vocalIndex = (p: Project) => p.tracks.findIndex((t) => t.role === 'voice' && t.type === 'audio');
 

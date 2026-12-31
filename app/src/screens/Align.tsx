@@ -11,6 +11,7 @@ import { engine } from '../engine';
 import { studio, useStudio } from '../studio';
 import { placeName } from '../trail';
 import { Icon } from '../ui/icons';
+import { Num } from '../ui/Num';
 import { KeptScroll, useKept } from '../ui/keep';
 import { Bare, Button, Dots, Menu, Slider, Tap, Txt, u } from '../ui/parts';
 import { Playhead } from '../ui/song';
@@ -32,7 +33,7 @@ export function AlignPage() {
   // The voices are looked at, so the line goes to them when it stands somewhere else.
   useEffect(() => { const spots = lead ? regions(p, lead) : [], at = st.clock.position; if (spots.length && st.view.mode === 'stopped' && !spots.some((r) => at >= r.start && at < r.end)) st.seek(spots[0].start + Math.min(spots[0].end - spots[0].start, 2 * RATE) / 2); }, []);
   const others = all.filter((t) => t.id !== lead?.id), on = others.filter((t) => !off.includes(t.id)), busy = share >= 0;
-  const slider = (name: string, key: keyof Shares) => <View style={s.line}><Txt style={{ width: 78, fontWeight: '600' }}>{name}</Txt><View style={u.grow}><Slider calm disabled={busy} label={name} color={C.brand} value={shares[key]} rest={SHARES[key]} onChange={(n) => setLive({ [key]: n })} onDone={(n) => { setLive({}); setShares({ ...shares, [key]: Math.round(n * 100) / 100 }); }} /></View><Txt style={s.number}>{`${Math.round((live[key] ?? shares[key]) * 100)}%`}</Txt></View>;
+  const slider = (name: string, key: keyof Shares) => <View style={s.line}><Txt style={{ width: 78, fontWeight: '600' }}>{name}</Txt><View style={u.grow}><Slider calm disabled={busy} label={name} color={C.brand} value={shares[key]} rest={SHARES[key]} onChange={(n) => setLive({ [key]: n })} onDone={(n) => { setLive({}); setShares({ ...shares, [key]: Math.round(n * 100) / 100 }); }} /></View><Num plain disabled={busy} name={name} show={`${Math.round((live[key] ?? shares[key]) * 100)}%`} text={String(Math.round(shares[key] * 100))} note="In percent, from 0 to 100" onSet={(n) => setShares({ ...shares, [key]: Math.max(0, Math.min(1, n / 100)) })} style={s.number} /></View>;
   if (!lead || !others.length) return <View style={u.grow}><Head /><View style={s.empty}><Icon name="align" size={34} color={C.faint} /><Txt style={{ color: C.soft, textAlign: 'center', lineHeight: 22 }}>{lead ? 'Sing a double on another track' : 'There is no voice in this song yet'}</Txt><Button label="Record" icon="mic" onPress={() => st.set({ tab: 'tracks', panel: 'voice' })} /></View></View>;
   return (
     <View style={u.grow}>

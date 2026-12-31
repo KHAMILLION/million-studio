@@ -83,6 +83,7 @@ export interface View {
   regionId: string;
   snap: boolean;
   zoom: number; // points per second
+  pinching: boolean; // two fingers are zooming
   click: boolean;
   canUndo: boolean;
   canRedo: boolean;
@@ -103,7 +104,7 @@ interface Step { p: Project; what: string }
 export class Studio {
   readonly phone: DeviceInfo = engine.deviceInfo();
   view: View = {
-    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', message: '', good: false, copied: null, many: [], spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', inner: '', rack: '', unit: '', mixer: false, strip: false, lines: {}, time: '', dot: null, writing: false, fix: null, round: 0, trackId: '', regionId: '', snap: true, zoom: 48,
+    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', message: '', good: false, copied: null, many: [], spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', inner: '', rack: '', unit: '', mixer: false, strip: false, lines: {}, time: '', dot: null, writing: false, fix: null, round: 0, trackId: '', regionId: '', snap: true, zoom: 48, pinching: false,
     click: false, canUndo: false, canRedo: false, lastTake: '', settings: {},
   };
   clock: Clock = { position: 0, output: 0, input: 0, mode: 'stopped', at: 0, glide: null, hand: false, mark: 0, touched: 0 };
@@ -440,7 +441,7 @@ export class Studio {
   private grab1: { key: string; base: Project; points: ReturnType<typeof L.pointsOf>; from: number } | null = null; // a line that goes with its knob
   private moves: { key: string; id: string; g: L.Target; base: Project; old: ReturnType<typeof L.pointsOf>; list: { frame: number; value: number }[]; what: string } | null = null;
   /** Where the song is right now, between two looks at the engine. */
-  private now = (): number => { const c = this.clock; return Math.round(c.position + (c.mode === 'stopped' ? 0 : Math.min(160, Date.now() - c.at) * 48)); };
+  now = (): number => { const c = this.clock; return Math.round(c.position + (c.mode === 'stopped' ? 0 : Math.min(160, Date.now() - c.at) * 48)); };
   /**
    * A knob is turned. Without a line, or while nothing is written, this is not
    * for here and the answer is false. While writing, the line takes every
@@ -549,8 +550,9 @@ export class Studio {
 
   // ---- Song parts ----
   /** A new part beside the last one. The first begins at the line, with a bar when snap is on. */
-  addPart = (name: string, at = this.clock.position): void => {
-    const p = this.view.project, bar = E.framesPerBar(p), frame = this.view.snap ? Math.round(Math.round(at / bar) * bar) : at;
+  /** A new part begins exactly at the line and is one bar long. */
+  addPart = (name: string): void => {
+    const p = this.view.project, frame = Math.max(0, Math.round(this.clock.position));
     engine.feel('press');
     this.edit(P.addPart(p, frame, P.partName(p, name)).project, 'Added a part', { sound: false });
   };
@@ -881,6 +883,8 @@ export class Studio {
       void S.findNotes(r.project).catch(() => {});
     });
   };
+  /** Clips cut out of one recording become that recording again. */
+  rejoin = (ids: string[]): void => { const r = E.rejoin(this.view.project, ids); if (!r) return; engine.feel('press'); this.edit(r.project, 'Rejoined clips'); this.choose([r.id]); this.say('The clip is whole again', null, true); };
   /** The clip that comes after this one on its track. */
   nextClip = (id: string): string => { const f = E.findRegion(this.view.project, id); return (f && E.regions(this.view.project, f.track).filter((r) => r.start >= f.region.end - 2).sort((a, b) => a.start - b.start)[0]?.id) ?? ''; };
   /** Puts the copied clips exactly at the line, on the chosen track. What lies there makes room. The line and the screen stay where they are. */
@@ -1326,7 +1330,8 @@ export class Studio {
     const now = E.treatmentOf(this.view.project, r.id), g = r.group;
     this.toolBase = this.view.project;
     this.toolUsed = false;
-    this.set({ panel: '', mixer: false, tab: 'tracks', tool: { kind, regionId: r.id, working: -1, second: g.fadeOutFrames, value: { gain: g.gainDb, transpose: now.semitones, stretch: now.speed, shift: 0, fade: g.fadeInFrames, denoise: now.denoise }[kind] } });
+    // In the voice panel the clip is seen there, bigger, so the tool stays with it.
+    this.set({ panel: this.view.panel === 'voice' ? 'voice' : '', mixer: false, tab: 'tracks', tool: { kind, regionId: r.id, working: -1, second: g.fadeOutFrames, value: { gain: g.gainDb, transpose: now.semitones, stretch: now.speed, shift: 0, fade: g.fadeInFrames, denoise: now.denoise }[kind] } });
   };
   private toolUsed = false;
   /** `live`: the finger is still on the slider. The clip is drawn, and heard once it lifts. */

@@ -22,6 +22,7 @@ import { Pages, Pills, Sideways } from '../ui/swipe';
 import { C, colorOfTrack } from '../ui/theme';
 import { canListen, isSound } from '../routes';
 import { KnobDots } from '../ui/KnobDots';
+import { Num } from '../ui/Num';
 import { useLinedParams } from '../ui/lined';
 import { UnitPicture } from '../ui/Unit';
 import { Beside, useRoom } from './Mixer';
@@ -38,7 +39,7 @@ export const Star = ({ id, name, color = C.brand }: { id: string; name: string; 
 /** How much of all effects together is heard. Two taps bring back all of it. */
 const Blend = memo(function Blend({ track }: { track: Track }) {
   const [live, setLive] = useState<number | null>(null), st = studio(), v = useStudio(), now = live ?? blendOf(track), round = (x: number) => Math.round(x * 100) / 100;
-  return <View style={s.blend}><Txt style={{ fontSize: 14, fontWeight: '600' }}>Blend</Txt><View style={u.grow}><Slider label="Blend" value={blendOf(track)} rest={1} text={pc(now)} color={colorOfTrack(track)} onChange={(x) => { setLive(round(x)); st.fx(setBlend(v.project, track.id, round(x)), '', true); }} onDone={(x) => { setLive(null); st.fx(setBlend(v.project, track.id, round(x)), 'Changed effects'); }} /></View><Txt style={s.percent}>{pc(now)}</Txt></View>;
+  return <View style={s.blend}><Txt style={{ fontSize: 14, fontWeight: '600' }}>Blend</Txt><View style={u.grow}><Slider label="Blend" value={blendOf(track)} rest={1} text={pc(now)} color={colorOfTrack(track)} onChange={(x) => { setLive(round(x)); st.fx(setBlend(v.project, track.id, round(x)), '', true); }} onDone={(x) => { setLive(null); st.fx(setBlend(v.project, track.id, round(x)), 'Changed effects'); }} /></View><Num plain name="Blend" show={pc(now)} text={String(Math.round(blendOf(track) * 100))} note="In percent, from 0 to 100" onSet={(n) => st.fx(setBlend(v.project, track.id, Math.max(0, Math.min(1, n / 100))), 'Changed effects')} style={{ width: 44, textAlign: 'right' }} /></View>;
 });
 
 /** One preset in a small file. A friend taps it, and it stands in their own presets. */
@@ -164,7 +165,7 @@ const Strip = memo(function Strip({ track, unit }: { track: Track; unit: string 
 
 function Value({ knob, value, text, onTurn, onDone, small, track, effect }: { track: string; effect: string; knob: Knob; value: number; text: (v: number) => string; onTurn: (v: number) => void; onDone: (v: number) => void; small: boolean }) {
   const [live, setLive] = useState<number | null>(null), now = live ?? value;
-  return <View style={[s.tile, small && { paddingTop: 9, paddingBottom: 1 }]}><View style={{ flexDirection: 'row', alignItems: 'center' }}><Txt lines={1} style={[s.tileTitle, { flexShrink: 1 }]}>{knob.name}</Txt><View style={u.grow} /><Txt lines={1} style={[s.tileValue, { flexShrink: 0 }]}>{text(now)}</Txt><View style={{ width: 22, height: 18, alignItems: 'center', justifyContent: 'center', marginRight: -8 }}><KnobDots small track={track} target={`effects/${effect}/${knob.key}`} name={knob.name} text={String(Math.round(value * typed(knob) * 100) / 100)} note={`From ${knob.show(knob.min)} to ${knob.show(knob.max)}`} read={(n) => typedIn(knob, n)} onSet={onDone} onReset={Math.abs(value - knob.rest) < 1e-6 ? undefined : () => onDone(knob.rest)} /></View></View>
+  return <View style={[s.tile, small && { paddingTop: 9, paddingBottom: 1 }]}><View style={{ flexDirection: 'row', alignItems: 'center' }}><Txt lines={1} style={[s.tileTitle, { flexShrink: 1 }]}>{knob.name}</Txt><View style={u.grow} /><View style={{ marginVertical: -8 }}><Num plain name={knob.name} show={text(now)} text={String(Math.round(value * typed(knob) * 100) / 100)} note={`From ${knob.show(knob.min)} to ${knob.show(knob.max)}`} onSet={(n) => onDone(typedIn(knob, n))} style={s.tileValue} /></View><View style={{ width: 22, height: 18, alignItems: 'center', justifyContent: 'center', marginRight: -8 }}><KnobDots small track={track} target={`effects/${effect}/${knob.key}`} name={knob.name} text={String(Math.round(value * typed(knob) * 100) / 100)} note={`From ${knob.show(knob.min)} to ${knob.show(knob.max)}`} read={(n) => typedIn(knob, n)} onSet={onDone} onReset={Math.abs(value - knob.rest) < 1e-6 ? undefined : () => onDone(knob.rest)} /></View></View>
     <Slider calm label={knob.name} value={placeOf(knob, value)} rest={placeOf(knob, knob.rest)} text={text(now)} onChange={(x) => { const n = valueAt(knob, x); setLive(n); onTurn(n); }} onDone={(x) => { setLive(null); onDone(valueAt(knob, x)); }} /></View>;
 }
 

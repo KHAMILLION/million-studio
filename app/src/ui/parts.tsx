@@ -5,12 +5,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type StyleProp, type TextStyle, type ViewInstance, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle } from 'react-native-svg';
+import Svg from 'react-native-svg';
 
 import { engine } from '../engine';
 import { gentle } from '../scroll';
 import { Come, coming, Shade, useComing } from './come';
-import { Cap, Groove, KnobCap } from './hard';
+import { Arc, Glass, THICK } from './glass';
 import { Icon, type IconName } from './icons';
 import { Layer } from './layer';
 import { C } from './theme';
@@ -72,8 +72,8 @@ export const Line = () => <View style={u.line} />;
  * the end. With `rest`, it holds on to that value for a moment as it passes,
  * and two quick taps go back to it.
  */
-export function Slider({ label, value, min = 0, max = 1, rest, from, onChange, onDone, color = C.white, track = 'rgba(255,255,255,0.24)', text, disabled, big, calm, hard }: {
-  label: string; value: number; min?: number; max?: number; rest?: number; from?: number; onChange?: (v: number) => void; onDone?: (v: number) => void; color?: string; track?: string; text?: string; disabled?: boolean; big?: boolean; /** Stands in a page that scrolls: takes the finger only when it moves sideways. */ calm?: boolean; /** Looks like the fader of a desk. */ hard?: boolean;
+export function Slider({ label, value, min = 0, max = 1, rest, from, onChange, onDone, color = C.white, track = 'rgba(255,255,255,0.24)', text, disabled, big, calm, glass, dim }: {
+  label: string; value: number; min?: number; max?: number; rest?: number; from?: number; onChange?: (v: number) => void; onDone?: (v: number) => void; color?: string; track?: string; text?: string; disabled?: boolean; big?: boolean; /** Stands in a page that scrolls: takes the finger only when it moves sideways. */ calm?: boolean; /** A thick one of the mixer. */ glass?: boolean; dim?: boolean;
 }) {
   const [live, setLive] = useState<number | null>(null), box = useRef({ width: 1, at: 0, dx: 0, time: 0, tapped: 0 });
   const act = useRef({ onChange, onDone, min, max, value, disabled, rest, calm }); act.current = { onChange, onDone, min, max, value, disabled, rest, calm };
@@ -101,23 +101,22 @@ export function Slider({ label, value, min = 0, max = 1, rest, from, onChange, o
       onPanResponderTerminate: (_, g) => end(g.dx),
     });
   }, []);
-  const v = live ?? value, part = (x: number) => Math.max(0, Math.min(1, (x - min) / (max - min))), share = part(v), start = part(from ?? min), step = (max - min) / 20, dot = big || hard ? 20 : 14;
+  const v = live ?? value, part = (x: number) => Math.max(0, Math.min(1, (x - min) / (max - min))), share = part(v), start = part(from ?? min), step = (max - min) / 20, dot = glass ? 0 : big ? 20 : 14, zero = rest === undefined ? undefined : part(rest);
   return (
     <View {...pan.panHandlers} accessible accessibilityRole="adjustable" accessibilityLabel={label} accessibilityValue={{ text: text ?? `${Math.round(share * 100)}%` }}
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]} onAccessibilityAction={(e) => { const n = Math.max(min, Math.min(max, v + (e.nativeEvent.actionName === 'increment' ? step : -step))); onChange?.(n); onDone?.(n); }}
       onLayout={(e) => { box.current.width = Math.max(1, e.nativeEvent.layout.width - dot); }} style={[u.slider, big && { height: 48 }, disabled && u.off]}>
-      <View pointerEvents="none" style={{ marginHorizontal: dot / 2, height: dot, justifyContent: 'center' }}>
-        {hard ? <Groove /> : <View style={[u.track, { backgroundColor: track }]} />}
+      {glass ? <View pointerEvents="none" style={{ height: THICK }}><Glass share={share} zero={zero} color={color} dim={dim} /></View> : <View pointerEvents="none" style={{ marginHorizontal: dot / 2, height: dot, justifyContent: 'center' }}>
+        <View style={[u.track, { backgroundColor: track }]} />
         <View style={[u.bar, { left: `${Math.min(start, share) * 100}%`, width: `${Math.abs(share - start) * 100}%`, backgroundColor: color }]} />
-        {hard ? <View style={{ position: 'absolute', marginLeft: -10, left: `${share * 100}%` }}><Cap mark={color} /></View> : <View style={{ position: 'absolute', width: dot, height: dot, borderRadius: dot / 2, marginLeft: -dot / 2, left: `${share * 100}%`, backgroundColor: color }} />}
-      </View>
+        <View style={{ position: 'absolute', width: dot, height: dot, borderRadius: dot / 2, marginLeft: -dot / 2, left: `${share * 100}%`, backgroundColor: color }} />
+      </View>}
     </View>
   );
 }
 
-const MARKS = [-130, -87, -43, 0, 43, 87, 130].map((d) => { const a = (d * Math.PI) / 180; return [20 + 16.2 * Math.sin(a), 18 - 16.2 * Math.cos(a)] as const; });
 /** Left and right. Drag to turn, tap twice to go back to the middle. */
-export function PanKnob({ label, value, onChange, onDone, color, needle }: { label: string; value: number; onChange: (v: number) => void; onDone: (v: number) => void; color: string; needle: string }) {
+export function PanKnob({ label, value, onChange, onDone, color }: { label: string; value: number; onChange: (v: number) => void; onDone: (v: number) => void; color: string }) {
   const [live, setLive] = useState<number | null>(null), act = useRef({ value, onChange, onDone, from: 0, tapped: 0 }); act.current = { ...act.current, value, onChange, onDone };
   const pan = useMemo(() => {
     let last = 0;
@@ -141,8 +140,8 @@ export function PanKnob({ label, value, onChange, onDone, color, needle }: { lab
   return (
     <View {...pan.panHandlers} accessible accessibilityRole="adjustable" accessibilityLabel={label} accessibilityValue={{ text: words }} accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
       onAccessibilityAction={(e) => { const n = Math.max(-1, Math.min(1, v + (e.nativeEvent.actionName === 'increment' ? 0.1 : -0.1))); onChange(n); onDone(n); }} style={u.panKnob} hitSlop={6}>
-      <Svg width={40} height={38} viewBox="0 0 40 38" pointerEvents="none">{MARKS.map(([x, y], i) => <Circle key={i} cx={x} cy={y} r={0.9} fill={color} fillOpacity={0.75} />)}<KnobCap a={a} mark={needle} /></Svg>
-      <Text style={[u.lr, { color, left: 0 }]}>L</Text><Text style={[u.lr, { color, right: 0 }]}>R</Text>
+      <Svg width={40} height={38} viewBox="0 0 40 38" pointerEvents="none"><Arc a={a} color={color} rest="rgba(255,255,255,0.16)" /></Svg>
+      <Text style={[u.lr, { left: 0 }]}>L</Text><Text style={[u.lr, { right: 0 }]}>R</Text>
       {/* While it is turned, the value stands above the finger, minus for left and plus for right. */}
       {live !== null && <View pointerEvents="none" style={u.panValue}><Text style={u.panText}>{`${v > 0 ? '+' : v < 0 ? '-' : ''}${Math.round(Math.abs(v) * 100)}`}</Text></View>}
     </View>

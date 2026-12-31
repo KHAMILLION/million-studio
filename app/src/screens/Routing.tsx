@@ -13,6 +13,7 @@ import { dbText, fromSlider, pointsOf, toSlider } from '../lanes';
 import { feeding, groupsOf, isShared, MOST_GROUPS, MOST_SENDS, sendOf, setOut, SHARES, sharedOf, soundTracks } from '../routes';
 import { studio, useStudio } from '../studio';
 import { Icon } from '../ui/icons';
+import { Num } from '../ui/Num';
 import { useLined } from '../ui/lined';
 import { Bare, Dots, Menu, MenuButton, Slider, Tap, Txt, u } from '../ui/parts';
 import { C, colorOfTrack, tint } from '../ui/theme';
@@ -75,7 +76,7 @@ export function Ways({ track: t }: { track: Track }) {
 }
 function Share({ from, to }: { from: Track; to: Track }) {
   const st = studio(), [live, setLive] = useState<number | null>(null), own = useLined(from, `sends/${to.id}`, sendOf(from, to.id) ?? -60), db = live ?? own, color = colorOfTrack(to);
-  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Txt lines={1} style={{ width: 84, fontSize: 13, fontWeight: '600' }}>{to.name}</Txt><View style={u.grow}><Slider calm label={`${from.name} into ${to.name}`} value={toSlider(own)} text={`${dbText(db)} dB`} color={color} track={tint(color, 0.35)} onChange={(x) => { const n = fromSlider(x); setLive(n); st.liveSend(from.id, to.id, n); }} onDone={(x) => { setLive(null); const n = fromSlider(x); st.send(from.id, to.id, n <= -59.5 && !pointsOf(from, `sends/${to.id}`).length ? null : n); }} /></View><Txt style={{ width: 36, fontSize: 12, textAlign: 'right', color: C.soft, fontVariant: ['tabular-nums'] }}>{dbText(db)}</Txt></View>;
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Txt lines={1} style={{ width: 84, fontSize: 13, fontWeight: '600' }}>{to.name}</Txt><View style={u.grow}><Slider calm label={`${from.name} into ${to.name}`} value={toSlider(own)} text={`${dbText(db)} dB`} color={color} track={tint(color, 0.35)} onChange={(x) => { const n = fromSlider(x); setLive(n); st.liveSend(from.id, to.id, n); }} onDone={(x) => { setLive(null); const n = fromSlider(x); st.send(from.id, to.id, n <= -59.5 && !pointsOf(from, `sends/${to.id}`).length ? null : n); }} /></View><Num plain name={`${from.name} into ${to.name}`} show={dbText(db)} text={String(Math.round(db * 10) / 10)} note="In dB, from -60 to 12" onSet={(n) => st.send(from.id, to.id, Math.max(-60, Math.min(12, n)))} style={{ width: 36, fontSize: 12, textAlign: 'right', color: C.soft }} /></View>;
 }
 
 const s = StyleSheet.create({

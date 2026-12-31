@@ -7,6 +7,7 @@ import { PanResponder, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import { engine } from '../engine';
+import { Num } from './Num';
 import { Txt } from './parts';
 import { C } from './theme';
 
@@ -43,7 +44,7 @@ export function BigKnob({ label, word, rest, size, value, on, onChange, onDone, 
           <Circle cx={mid} cy={mid} r={mid - 24} fill={C.clip} /><Path d={`M${spot(turn, mid - 48)}L${spot(turn, mid - 32)}`} stroke={C.white} strokeWidth={4} strokeLinecap="round" fill="none" />
         </Svg>
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, height: 24, marginTop: 2 }}><Txt style={{ fontSize: 17, fontWeight: '800', fontVariant: ['tabular-nums'] }}>{on ? `${Math.round(at * 100)}%` : 'Off'}</Txt>{on && <Txt style={{ fontSize: 14, color: C.soft }}>{word(at)}</Txt>}</View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 28, marginTop: 2 }}>{on ? <Num plain name={label} show={`${Math.round(at * 100)}%`} text={String(Math.round(at * 100))} note="In percent, from 0 to 100" onSet={(n) => onDone(Math.max(0, Math.min(1, n / 100)))} style={{ fontSize: 17, fontWeight: '800' }} /> : <Txt style={{ fontSize: 17, fontWeight: '800' }}>Off</Txt>}{on && <Txt style={{ fontSize: 14, color: C.soft }}>{word(at)}</Txt>}</View>
     </View>
   );
 }

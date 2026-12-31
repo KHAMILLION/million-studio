@@ -27,11 +27,10 @@ function lay(p: Project, x: SongPart): Project {
 }
 /** "Verse" becomes "Verse 2" when there is one before. */
 export const partName = (p: Project, kind: string): string => { const n = partsOf(p).filter((x) => x.name.replace(/ \d+$/, '') === kind).length; return n && PART_NAMES.includes(kind) && kind !== 'Intro' && kind !== 'Outro' ? `${kind} ${n + 1}` : kind; };
-const FIRST = 8; // bars of the first part. The next ones are as long as the last.
-/** A new part stands right beside the last one. The very first begins at `frame`. */
+/** A new part begins at `frame` and is one bar long. What lies there makes room. */
 export function addPart(p: Project, frame: number, name: string): { project: Project; id: string } {
-  const last = partsOf(p).at(-1), x: SongPart = { id: newId('s'), name, startFrame: last ? partEnd(last) : Math.max(0, Math.round(frame)), lengthFrames: last?.lengthFrames ?? Math.round(framesPerBar(p) * FIRST) };
-  return { id: x.id, project: put(p, [...partsOf(p), x]) };
+  const x: SongPart = { id: newId('s'), name, startFrame: Math.max(0, Math.round(frame)), lengthFrames: Math.round(framesPerBar(p)) };
+  return { id: x.id, project: lay(p, x) };
 }
 export const renamePart = (p: Project, id: string, name: string): Project => put(p, partsOf(p).map((x) => (x.id === id ? { ...x, name } : x)));
 export const removePart = (p: Project, id: string): Project => put(p, partsOf(p).filter((x) => x.id !== id));
