@@ -343,10 +343,11 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     const made = await engine.treat(target.uri, double.uri, { from: 0, length: r.frames, ...UNTREATED, speed: 1.05, voice: true });
     const notes = async (uri: string) => { await engine.findPitch(uri, `${uri}.pitch`); const list = readNotes(await engine.notes(`${uri}.pitch`, 'amount=0;', '')).notes.filter((n) => n.to - n.from > 9600); deleteFile(`${uri}.pitch`); return list.map((n) => n.from); };
     const done = await engine.alignVoice({ guide: [{ uri: target.uri, start: 0, source: 0, length: r.frames, gain: 1 }], voice: double.uri, start: 2400, source: 0, length: made.frames, timing: 1, pitch: 0.4, loudness: 0.6 }, put.uri), took = (Date.now() - begin) / 1000;
+    // Where a note begins is only known to about 30 ms when it slides in, so most of them count, and the worst with room.
     // The new sound may begin earlier than the old one, so it says where it stands.
-    const lead = await notes(target.uri), before = (await notes(double.uri)).map((x) => x + 2400), after = (await notes(put.uri)).map((x) => x + 2400 - done.before), off = (list: number[]) => Math.max(...lead.slice(1).map((x, i) => Math.abs((list[i + 1] ?? 1e6) - x))) / 48;
+    const lead = await notes(target.uri), before = (await notes(double.uri)).map((x) => x + 2400), after = (await notes(put.uri)).map((x) => x + 2400 - done.before), away = (list: number[]) => lead.slice(1).map((x, i) => Math.abs((list[i + 1] ?? 1e6) - x) / 48).sort((x, y) => x - y), off = (list: number[]) => Math.max(...away(list)), usual = away(after)[Math.floor((lead.length - 1) / 2)];
     for (const f of [target, double, put]) deleteFile(f.uri);
-    return { pass: done.found && lead.length === 8 && off(after) < 30 && off(before) > 60, detail: `The furthest note was ${off(before).toFixed(0)} ms away and is ${off(after).toFixed(0)} ms away now. ${(r.frames / 48000).toFixed(0)} seconds of voice in ${took.toFixed(1)}` };
+    return { pass: done.found && lead.length === 8 && usual < 15 && off(after) < 45 && off(before) > 100, detail: `A note is usually ${usual.toFixed(0)} ms from the lead. The furthest note was ${off(before).toFixed(0)} ms away and is ${off(after).toFixed(0)} ms away now. ${(r.frames / 48000).toFixed(0)} seconds of voice in ${took.toFixed(1)}` };
   });
 
   await check('Time effects, the metronome and the loudness of every second', async () => {
