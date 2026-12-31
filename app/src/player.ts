@@ -54,7 +54,7 @@ export class Player {
   private card(): void {
     const v = this.view;
     if (!v.id || v.state === 'loading') return;
-    engine.showPlayer({ title: v.title, artist: this.artist, cover: v.cover, length: Math.round(v.length / 48), position: Math.round(this.position / 48), playing: v.state === 'playing', before: v.before, after: v.after });
+    engine.showPlayer({ title: v.title, artist: this.artist, cover: v.cover, seed: v.seed, length: Math.round(v.length / 48), position: Math.round(this.position / 48), playing: v.state === 'playing', before: v.before, after: v.after });
   }
   private artist = '';
 

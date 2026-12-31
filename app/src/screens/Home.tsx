@@ -4,18 +4,19 @@
 
 import * as DocumentPicker from 'expo-document-picker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { ask } from '../ask';
 import { songLength } from '../edit';
 import type { Project } from '../format';
-import { greeting, ofTheDay } from '../greeting';
+import { greeting, ofTheDay, type Hello } from '../greeting';
 import { PROMPTS, SECTIONS } from '../guide';
 import type { LaterId } from '../later';
 import { useNav } from '../nav';
 import { player, usePlayer } from '../player';
 import * as S from '../storage';
 import { studio, useStudio } from '../studio';
+import { Avatar } from '../ui/Avatar';
 import { Cover } from '../ui/Cover';
 import { Icon, type IconName } from '../ui/icons';
 import { anchorAt, AskName, Button, Dots, Heading, Later, Menu, Round, Sheet, Tap, Txt, u } from '../ui/parts';
@@ -23,7 +24,7 @@ import { KeptScroll, useKept } from '../ui/keep';
 import { Sideways } from '../ui/swipe';
 import { C } from '../ui/theme';
 import { cloud } from '../drive';
-import { useBackup } from './Account';
+import { pickProject, useShare } from './Project';
 import { useBelow } from './Bottom';
 import { dayText, lengthText, momentText } from '../ui/time';
 
@@ -49,21 +50,34 @@ function useNaming() {
 
 /** What is held in a list of songs can be played, opened and exported right there. */
 function useHeld() {
-  const open = useOpen(), [held, setHeld] = useState<S.SongInfo | null>(null);
-  return { hold: (x: S.SongInfo) => (px: number, py: number) => { anchorAt(px, py); setHeld(x); }, menu: <Menu pop title={held?.title} onClose={() => setHeld(null)} items={held && [{ label: 'Play', icon: 'play', disabled: !held.frames, onPress: () => player().toggle(held.id, '') }, { label: 'Open in studio', icon: 'mixer', onPress: () => open.studio(held.id) }, { label: 'Export', icon: 'down', disabled: !held.frames, onPress: () => open.export(held.id) }]} /> };
+  const open = useOpen(), share = useShare(), [held, setHeld] = useState<S.SongInfo | null>(null);
+  return { hold: (x: S.SongInfo) => (px: number, py: number) => { anchorAt(px, py); setHeld(x); }, menu: <>{share.sheet}<Menu pop title={held?.title} onClose={() => setHeld(null)} items={held && [{ label: 'Play', icon: 'play', disabled: !held.frames, onPress: () => player().toggle(held.id, '') }, { label: 'Open in studio', icon: 'mixer', onPress: () => open.studio(held.id) }, { label: 'Export', icon: 'down', disabled: !held.frames, onPress: () => open.export(held.id) }, { label: 'Share project', icon: 'share', onPress: () => share.make([held.id], held.title) }]} /></> };
 }
-const TURN = Math.floor(Math.random() * 1000); // another hello every time the app opens
+/** What Home says now. It stays for a while, so it does not change under the eyes of whoever comes and goes. */
+let said: (Hello & { at: number }) | null = null;
+const STAYS = 15 * 60 * 1000, nigeria = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone === 'Africa/Lagos'; } catch { return false; } })();
+function useHello(ready: boolean, last?: S.SongInfo): Hello {
+  const [, again] = useState(0);
+  useEffect(() => { const sub = AppState.addEventListener('change', (x) => { if (x === 'active' && said && Date.now() - said.at > STAYS) { said = null; again((n) => n + 1); } }); return () => sub.remove(); }, []);
+  if (ready && (!said || Date.now() - said.at > STAYS)) {
+    const now = new Date(), before = studio().view.settings.seen ?? '';
+    said = { ...greeting({ now, dice: Math.random, seen: before, song: last?.title, days: last ? (now.getTime() - Date.parse(last.modifiedAt)) / 86400e3 : undefined, nigeria }), at: Date.now() };
+  }
+  const seen = said?.seen;
+  useEffect(() => { if (seen && seen !== studio().view.settings.seen) void studio().changeSettings({ seen }); }, [seen]);
+  return said ?? { hello: '', line: '', seen: '' };
+}
 /** The first screen: hello, back into the last song with one tap, or on to a new one. */
 export function Home() {
   const nav = useNav(), open = useOpen(), below = useBelow(), { songs } = useSongs(), naming = useNaming(), held = useHeld(), last = songs?.[0], me = useStudio().settings.me, [now] = useState(() => new Date()), playing = usePlayer();
   const start = (then?: () => unknown) => naming.ask(async () => { nav.go({ name: 'studio' }); await then?.(); });
-  const hi = greeting({ now, name: me?.name ?? '', turn: TURN + now.getHours(), song: last?.title, days: last ? (now.getTime() - Date.parse(last.modifiedAt)) / 86400e3 : undefined }), idea = ofTheDay(PROMPTS, now), on = !!last && playing.id === last.id && playing.state !== 'paused';
+  const hi = useHello(!!songs, last), idea = ofTheDay(PROMPTS, now), on = !!last && playing.id === last.id && playing.state !== 'paused';
   const quick = (label: string, icon: IconName, go: () => void, main = false) => <Tap key={label} label={label} onPress={go} style={s.quick}><View style={[s.quickIcon, main && { backgroundColor: C.brand }]}><Icon name={icon} size={24} color={main ? C.ink : C.white} /></View><Txt lines={1} style={{ fontSize: 13, fontWeight: '600' }}>{label}</Txt></Tap>;
   return (
     <View style={u.grow}>
       <KeptScroll id={'screen/home//'} showsVerticalScrollIndicator={false} contentContainerStyle={[s.page, { paddingBottom: below }]}>
         <View style={s.hello}><View style={u.grow}><Txt style={{ fontSize: 17, fontWeight: '600', color: C.soft }}>{me?.name ? `${hi.hello},` : hi.hello}</Txt>{me?.name ? <Txt lines={1} style={s.name}>{me.name}</Txt> : null}</View>
-          <Tap label="Your account" onPress={() => nav.go({ name: 'account' })} style={s.face}>{me?.name ? <Txt style={{ fontSize: 20, fontWeight: '800', color: C.ink }}>{me.name[0].toUpperCase()}</Txt> : <Icon name="user" size={22} color={C.ink} />}</Tap></View>
+          <Tap label="Your account" onPress={() => nav.go({ name: 'account' })} style={s.face}><Avatar photo={me?.photo} name={me?.name} size={46} /></Tap></View>
         {songs && <Txt lines={2} style={s.line}>{hi.line}</Txt>}
         {last && <View style={s.last}>
           <Tap label={`Open ${last.title}`} onPress={() => nav.go({ name: 'song', id: last.id })} onLongPress={held.hold(last)} style={s.lastSong}><Cover seed={last.id} uri={last.cover} size={92} /><View style={u.grow}><Txt style={{ fontSize: 13, fontWeight: '700', color: C.brand }}>Where you stopped</Txt><Txt lines={2} style={{ fontSize: 21, lineHeight: 26, fontWeight: '800', marginTop: 3 }}>{last.title}</Txt><Txt style={u.note}>{[last.frames ? lengthText(last.frames) : '', `${last.bpm} BPM`, dayText(last.modifiedAt).split(',')[0]].filter(Boolean).join(', ')}</Txt></View></Tap>
@@ -74,7 +88,7 @@ export function Home() {
           <Sideways><KeptScroll id="screen/home//recent/" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recent}>
             {songs.slice(1, 9).map((x) => <Tap key={x.id} label={`Open ${x.title}`} onPress={() => nav.go({ name: 'song', id: x.id })} onLongPress={held.hold(x)} style={{ width: 124 }}><Cover seed={x.id} uri={x.cover} size={124} /><Txt style={[u.rowTitle, { marginTop: 8 }]} lines={1}>{x.title}</Txt><Txt style={u.note} lines={1}>{dayText(x.modifiedAt).split(',')[0]}</Txt></Tap>)}
           </KeptScroll></Sideways></View>}
-        <View style={s.pad}><Tap label={`Idea for today. ${idea}`} onPress={() => nav.go({ name: 'guide', kind: 'Ideas' })} style={s.idea}><Txt style={{ fontSize: 13, fontWeight: '800', color: C.ink, opacity: 0.7 }}>Idea for today</Txt><Txt style={{ fontSize: 20, lineHeight: 26, fontWeight: '800', color: C.ink, marginTop: 6 }}>{idea}</Txt></Tap></View>
+        <View style={s.pad}><View accessible accessibilityLabel={`Idea for today. ${idea}`} style={s.idea}><Txt style={{ fontSize: 13, fontWeight: '800', color: C.ink, opacity: 0.7 }}>Idea for today</Txt><Txt style={{ fontSize: 20, lineHeight: 26, fontWeight: '800', color: C.ink, marginTop: 6 }}>{idea}</Txt></View></View>
         <View><View style={s.pad}><Heading>Learn</Heading></View>
           <Sideways><KeptScroll id="screen/home//learn/" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recent}>
             {[...SECTIONS.filter((x) => ['Chorus', 'Verse', 'Bridge', 'Hook'].includes(x.kind)).reverse().map((x) => [x.kind, `Write a ${x.kind.toLowerCase()}`, x.job]), ['Shapes', 'Song shapes that work', 'The order big songs follow']].map(([kind, title, job]) => <Tap key={kind} label={title} onPress={() => nav.go({ name: 'guide', kind })} style={s.learn}><Txt style={{ fontSize: 16, fontWeight: '800' }}>{title}</Txt><Txt lines={3} style={{ fontSize: 13, lineHeight: 18, color: C.soft, marginTop: 6 }}>{job}</Txt></Tap>)}
@@ -103,6 +117,7 @@ export function Create() {
             {way('Record audio', 'mic', () => start(() => { studio().addVoice(); studio().set({ panel: 'voice' }); }))}{way('Import file', 'note', () => start(() => studio().importFile()))}
             {way('Lyrics', 'pen', () => start(() => studio().set({ tab: 'lyrics' })))}{way('Sound from a video', 'image', () => start(() => studio().importFile()))}
             {way('Drum machine', 'pads', () => nav.go({ name: 'later', id: 'drums' }), true)}{way('Instrument', 'keys', () => nav.go({ name: 'later', id: 'instrument' }), true)}
+            {way('Open a .million file', 'folder', () => void pickProject(nav))}
           </View>
         </View>
       </KeptScroll>
@@ -112,7 +127,7 @@ export function Create() {
 }
 
 export function Songs() {
-  const nav = useNav(), open = useOpen(), below = useBelow(), playing = usePlayer(), naming = useNaming(), [deleted, setDeleted] = useKept('screen/songs//deleted', false), { songs, load } = useSongs(deleted);
+  const nav = useNav(), open = useOpen(), below = useBelow(), playing = usePlayer(), naming = useNaming(), share = useShare(), [deleted, setDeleted] = useKept('screen/songs//deleted', false), { songs, load } = useSongs(deleted);
   const [find, setFind] = useKept<string | null>('screen/songs//find', null), [byName, setByName] = useKept('screen/songs//byName', false), [menu, setMenu] = useState<S.SongInfo | null>(null), [rename, setRename] = useState<S.SongInfo | null>(null);
   const shown = useMemo(() => {
     const list = (songs ?? []).filter((x) => !find || x.title.toLowerCase().includes(find.toLowerCase()));
@@ -139,7 +154,7 @@ export function Songs() {
           </View>
         ))}
       </KeptScroll>
-      {naming.dialog}
+      {naming.dialog}{share.sheet}
       <Menu pop title={menu?.title} onClose={() => setMenu(null)} items={menu && (deleted ? [
         { label: 'Bring back', icon: 'undo', onPress: () => { S.restoreProject(menu.id); void load(); } },
         { label: 'Delete for good', icon: 'trash', danger: true, onPress: async () => { if (await ask({ title: 'Delete for good?', text: `"${menu.title}" and all its recordings will be erased. This cannot be undone.`, yes: 'Delete', no: 'Cancel', danger: true })) { S.deleteProject(menu.id); cloud().erased(menu.id); await load(); } } },
@@ -147,6 +162,7 @@ export function Songs() {
         { label: 'Play', icon: 'play', disabled: !menu.frames, onPress: () => player().toggle(menu.id, '') },
         { label: 'Open in studio', icon: 'mixer', onPress: () => open.studio(menu.id) },
         { label: 'Export', icon: 'down', disabled: !menu.frames, onPress: () => open.export(menu.id) },
+        { label: 'Share project', icon: 'share', onPress: () => share.make([menu.id], menu.title) },
         { label: 'Rename', icon: 'pen', onPress: () => setRename(menu) },
         { label: menu.cover ? 'Change cover' : 'Add a cover', icon: 'image', onPress: async () => { await pickCover(menu.id); await load(); } },
         { label: 'Delete', icon: 'trash', danger: true, line: true, onPress: async () => { if (playing.id === menu.id) await player().close(); await S.trashProject(menu.id); await load(); studio().say(`"${menu.title}" is in Deleted for 30 days`, { label: 'Undo', run: () => { S.restoreProject(menu.id); void load(); } }); } },
@@ -185,7 +201,7 @@ function VersionRow({ songId, seed, cover, version, title, note, frames, onOpen,
 
 export function SongPage({ id }: { id: string }) {
   const nav = useNav(), open = useOpen(), below = useBelow(), [song, setSong] = useState<Project | null>(null), [versions, setVersions] = useState<S.Version[]>([]);
-  const [menu, setMenu] = useState<'' | 'song' | 'now' | 'old'>(''), [old, setOld] = useState<S.Version | null>(null), [rename, setRename] = useState<'' | 'song' | 'old' | 'now'>(''), backup = useBackup();
+  const [menu, setMenu] = useState<'' | 'song' | 'now' | 'old'>(''), [old, setOld] = useState<S.Version | null>(null), [rename, setRename] = useState<'' | 'song' | 'old' | 'now'>(''), share = useShare();
   const load = useCallback(async () => {
     try { const { project, warnings } = await S.openProject(id); setSong(project); setVersions(await S.listVersions(id)); if (warnings[0]) studio().say(warnings[0]); }
     catch (e) { nav.back(); studio().say(e instanceof Error ? e.message : String(e)); }
@@ -216,7 +232,7 @@ export function SongPage({ id }: { id: string }) {
         ...(cover ? [{ label: 'Remove cover', icon: 'x' as const, onPress: later(async () => { await S.changeCover((await S.openProject(id)).project); player().refresh(id, { cover: '' }); }) }] : []),
         { label: 'Export', icon: 'down', disabled: !frames, onPress: () => open.export(id) },
         { label: 'Make a copy', icon: 'dup', onPress: () => studio().run('Copying', async () => { const copy = await S.copyProject(id); nav.go({ name: 'song', id: copy }); }) },
-        { label: 'Save as a .million file', icon: 'folder', onPress: () => backup.make([id], p.title) },
+        { label: 'Share project', icon: 'share', onPress: () => share.make([id], p.title) },
         { label: 'Delete song', icon: 'trash', danger: true, line: true, onPress: erase },
       ] : null} />
       <Menu pop title="Current version" onClose={() => setMenu('')} items={menu === 'now' ? [
@@ -235,7 +251,7 @@ export function SongPage({ id }: { id: string }) {
       <AskName title={rename === 'song' ? 'Rename song' : 'Name this version'} action="Save" value={rename === 'song' ? p.title : rename === 'now' ? `${p.title} ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : rename === 'old' && old ? old.title ?? '' : null} onClose={() => setRename('')} onDone={(title) => {
         void later(async () => { if (rename === 'song') { await S.saveProject({ ...(await S.openProject(id)).project, title }, true); player().refresh(id, { title }); } else if (rename === 'now') await studio().saveVersion(title, id); else if (old) await S.renameVersion(id, old.name, title); })();
       }} />
-      {backup.sheet}
+      {share.sheet}
     </View>
   );
 }

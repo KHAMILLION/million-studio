@@ -12,6 +12,7 @@ const native = requireNativeModule('MillionEngine');
 
 export interface Reply { ok: boolean; error: string }
 export interface Take extends Reply { path: string; frames: number; startFrame: number; delayMs: number; lostFrames: number }
+export interface Shared { uri: string; name: string; type: string }
 export interface Imported extends Reply { frames: number; channels: number; decoder: 'mp3' | 'wav' | 'android' }
 export interface Encoded extends Reply { frames: number; bytes: number; encoder: string }
 export interface Alignment extends Reply { match: number; lagFrames: number; framesA: number; framesB: number }
@@ -179,9 +180,12 @@ export const engine = {
   cloudShare: (): number => native.cloudShare(),
   cloudStop: (): void => native.cloudStop(),
   /** The card outside the app while a finished song plays. Times in milliseconds. */
-  showPlayer: (card: { title: string; artist: string; cover: string; length: number; position: number; playing: boolean; before: boolean; after: boolean }): void => native.showPlayer(JSON.stringify(card)),
+  showPlayer: (card: { title: string; artist: string; cover: string; seed: string; length: number; position: number; playing: boolean; before: boolean; after: boolean }): void => native.showPlayer(JSON.stringify(card)),
   hidePlayer: (): void => native.hidePlayer(),
   /** What was pressed on that card, or what happened while the app was away. */
+  /** What another app has handed over, from the share menu or by tapping a file. `shared` is what the app was opened with. */
+  shared: (): Shared[] => JSON.parse(native.shared() || '[]'),
+  onShared: (f: (list: Shared[]) => void): (() => void) => { const x = native.addListener('onShared', (e: { files: string }) => f(JSON.parse(e.files))); return () => x.remove(); },
   onPlayer: (f: (what: string, at: number) => void): void => { native.addListener('onPlayer', (e: { what: string; at: number }) => f(e.what, e.at)); },
   keepScreenOn: (on: boolean): void => native.keepScreenOn(on),
   network: (): 'none' | 'wifi' | 'mobile' => native.network(),

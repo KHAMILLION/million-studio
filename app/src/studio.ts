@@ -272,6 +272,8 @@ export class Studio {
     return '';
   };
   /** Puts the song back as it was saved last. The message has a way back for a moment. */
+  /** A song that never came to be, because its first sound could not be read. */
+  abandon = async (): Promise<void> => { const { id } = this.view.project; if (this.saving) await this.saving; this.open = false; S.clearSession(); await S.dropBefore(id); S.deleteProject(id); };
   private async discard(bring: () => void): Promise<void> {
     const now = this.view.project, base = this.base, born = this.born, place = placeOf(this.view), { trackId, zoom } = this.view, position = this.clock.position, known = new Set(base.assets.map((a) => a.id));
     if (this.saving) await this.saving;
@@ -926,7 +928,7 @@ export class Studio {
   addVoice = (): string => { const t = E.voiceTrack(this.view.project); if (this.full()) return ''; this.edit(E.addTrack(this.view.project, t), 'Added a track'); this.set({ trackId: t.id, regionId: '' }); return t.id; };
   /** Is there room for one more track? Says so when there is not. */
   room = (): boolean => !this.full();
-  private full(): boolean {
+  full(): boolean {
     const most = LEVELS[this.level()].tracks;
     if (R.soundTracks(this.view.project).length < most) return false;
     this.say(`This phone is set to ${most} tracks. Settings, Audio Engine, Balanced allows 24.`);
@@ -937,10 +939,14 @@ export class Studio {
     if (this.full()) return;
     await Promise.all([this.save(), this.writeSession()]); // the file list can push us out of memory
     const picked = await DocumentPicker.getDocumentAsync({ type: ['audio/*', 'video/*'], copyToCacheDirectory: false });
-    if (picked.canceled) return;
+    if (!picked.canceled) await this.bring(picked.assets[0], role);
+  };
+  /** Puts the sound of an audio or video file on a track of its own. */
+  bring = async (from: { uri: string; name: string }, role: Track['role'] = 'beat'): Promise<boolean> => {
+    let done = false;
     await this.run('Importing', async () => {
-      const p = this.view.project, target = S.newAudioFile(p), name = picked.assets[0].name;
-      const r = await engine.importAudio(picked.assets[0].uri, target.uri);
+      const p = this.view.project, target = S.newAudioFile(p), name = from.name;
+      const r = await engine.importAudio(from.uri, target.uri);
       const asset = { id: target.id, file: target.file, kind: 'import' as const, name, channels: r.channels, frames: r.frames, sampleRate: 48000 };
       let next = E.addImport(p, asset, role);
       const track = next.tracks[next.tracks.length - 1], first = !p.tracks.some((t) => t.clips.length);
@@ -956,12 +962,14 @@ export class Studio {
       const lone = role === 'voice' ? first : role === 'beat' && !p.tracks.some((t) => t.role !== 'voice' && t.clips.length), sung = lone || (!next.key && role !== 'other') ? await this.keyOf(next, asset, role === 'voice').catch(() => null) : null;
       if (sung && !next.key) next = T.setKey(next, sung, 'free');
       this.edit(next, 'Added a beat');
+      done = true;
       if (sung && p.key) void this.offerKey(next.id, asset.id, sung);
       this.set({ trackId: track.id });
       const key = next.key && !p.key ? `, ${T.keyName(next.key)}` : '';
       if (first) this.say(bpm ? `${next.tempoMap[0].bpm} BPM${key}` : `No steady beat found. The tempo stays at ${p.tempoMap[0].bpm} BPM${key}`);
       else if (bpm && Math.abs(bpm - p.tempoMap[0].bpm) >= 0.5) this.say(`This is ${bpm} BPM, your song is ${p.tempoMap[0].bpm}`, { label: 'Match', run: () => this.matchTempo(E.regions(this.view.project, this.view.project.tracks.find((t) => t.id === track.id)!)[0]?.id ?? '') });
     });
+    return done;
   };
 
   // ---- Sound ----

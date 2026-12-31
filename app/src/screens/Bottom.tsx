@@ -10,7 +10,7 @@ import { useNav, type Screen } from '../nav';
 import { player, usePlayer } from '../player';
 import { studio } from '../studio';
 import { engine } from '../engine';
-import { useComing } from '../ui/come';
+import { COMING, SOFT, useComing } from '../ui/come';
 import { Cover } from '../ui/Cover';
 import { Icon } from '../ui/icons';
 import { Bare, Dots, Later, Menu, Slider, Tap, Txt, u } from '../ui/parts';
@@ -38,8 +38,8 @@ function Progress() {
   return <View style={s.thin}><View style={{ height: 2, borderRadius: 1, width: `${part * 100}%`, backgroundColor: C.brand }} /></View>;
 }
 function MiniPlayer() {
-  const now = usePlayer(), y = useRef(new Animated.Value(80)).current, open = !!now.id;
-  useEffect(() => { if (open) Animated.timing(y, { toValue: 0, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); else y.setValue(80); }, [open, y]);
+  const now = usePlayer(), y = useRef(new Animated.Value(0)).current, come = useRef(new Animated.Value(0)).current, open = !!now.id;
+  useEffect(() => { y.setValue(0); if (open) Animated.timing(come, { toValue: 1, duration: COMING, easing: SOFT, useNativeDriver: true }).start(); else come.setValue(0); }, [open, y, come]);
   const hands = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx), onPanResponderTerminationRequest: () => false,
     onPanResponderMove: (_, g) => y.setValue(Math.max(-40, g.dy)),
@@ -49,7 +49,7 @@ function MiniPlayer() {
   if (!open) return null;
   const playing = now.state !== 'paused';
   return (
-    <Animated.View {...hands} style={[s.mini, { transform: [{ translateY: y }] }]}>
+    <Animated.View {...hands} style={[s.mini, { opacity: come, transform: [{ translateY: Animated.add(y, come.interpolate({ inputRange: [0, 1], outputRange: [-46, 0] })) }] }]}>
       <Tap label={`Open the player. ${now.title}`} onPress={() => player().setFull(true)} style={s.miniMain}><Cover seed={now.seed} uri={now.cover} size={44} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 14, fontWeight: '700' }}>{now.title}</Txt><Txt lines={1} style={{ fontSize: 12, color: now.message ? C.warn : C.soft, marginTop: 1 }}>{now.message || now.about}</Txt></View></Tap>
       <Bare icon={playing ? 'pause' : 'play'} size={22} label={playing ? 'Pause' : 'Play'} onPress={() => player().toggle()} /><Bare icon="x" size={17} color={C.soft} label="Close the player" onPress={() => player().close()} />
       <Progress />

@@ -397,7 +397,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     await saveProject({ ...again, title: 'Changed' });
     const second = await openBackup(file.uri), beside = (await openProject(second.first)).project.title;
     deleteProject(second.first); deleteFile(file.uri);
-    return { pass: same.same === 1 && same.added === 0 && r.added === 1 && r.first === id && !warnings.length && again.assets.map((a) => a.frames).join() === before && wav.frames === again.assets[0].frames && second.added === 1 && beside === `${project.title} (backup)`, detail: `${(size / 1e6).toFixed(1)} MB there and back in ${((Date.now() - begin) / 1000).toFixed(1)} seconds` };
+    return { pass: same.same === 1 && same.added === 0 && r.added === 1 && r.first === id && !warnings.length && again.assets.map((a) => a.frames).join() === before && wav.frames === again.assets[0].frames && second.added === 1 && beside === `${project.title} (copy)`, detail: `${(size / 1e6).toFixed(1)} MB there and back in ${((Date.now() - begin) / 1000).toFixed(1)} seconds` };
   });
 
   deleteProject(project.id);

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Animated, BackHandler, Easing, Modal, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
+import { Come } from './come';
 import { Logo } from './Logo';
 import { Button, Txt } from './parts';
 import { C } from './theme';
@@ -54,8 +55,8 @@ export function Working({ title, note, share, onCancel }: { title: string; note:
   const { width } = useWindowDimensions();
   useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', () => { onCancel?.(); return true; }); return () => sub.remove(); }, [onCancel]);
   return (
-    <Modal visible animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onCancel}>
-      <View style={s.screen}>
+    <Modal visible transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onCancel}>
+      <Come from={70} ms={340} style={s.screen}>
         <View style={s.middle}>
           <Logo />
           <View style={{ height: 44 }} />
@@ -64,7 +65,7 @@ export function Working({ title, note, share, onCancel }: { title: string; note:
           <Txt style={s.title}>{title}</Txt><Txt style={s.note}>{note}</Txt>
         </View>
         {onCancel && <Button label="Cancel" onPress={onCancel} style={s.cancel} />}
-      </View>
+      </Come>
     </Modal>
   );
 }

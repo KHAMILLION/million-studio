@@ -19,6 +19,25 @@ import java.io.IOException
 import java.io.InputStream
 
 internal object Pictures {
+  /** The cover of a song that has no picture of its own. The same bars as in the app (ui/Cover.tsx), worked out from its id. */
+  fun drawn(seed: String): Bitmap {
+    val size = 512f
+    val bars = 7
+    var n = 7L
+    for (c in seed) n = (n * 31 + c.code) % 1000003
+    val picture = Bitmap.createBitmap(size.toInt(), size.toInt(), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(picture).apply { drawColor(Color.parseColor("#1C1F1B")) }
+    val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#66FF00"); strokeWidth = size * 0.05f; strokeCap = Paint.Cap.ROUND }
+    val wide = size * 0.6f
+    for (i in 0 until bars) {
+      n = (n * 1103 + 377) % 1000003
+      val high = size * 0.46f * (0.25f + 0.75f * ((n % 100) / 100f)) / 2
+      val x = (size - wide) / 2 + wide / bars * (i + 0.5f)
+      canvas.drawLine(x, size / 2 - high, x, size / 2 + high, brush)
+    }
+    return picture
+  }
+
   /** Turns any picture into a square cover: its middle, upright, as a JPEG. */
   fun makeCover(context: Context, source: String, path: String, size: Int) {
     val uri = Uri.parse(source)

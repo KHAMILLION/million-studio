@@ -14,6 +14,7 @@ import { Account } from './screens/Account';
 import { Create, Home, NewTrack, SongPage, Songs } from './screens/Home';
 import { LaterScreen } from './screens/Later';
 import { Export, Guide, Licences, PhoneTest } from './screens/More';
+import { Received } from './screens/Project';
 import { Settings } from './screens/Settings';
 import { Welcome } from './screens/Welcome';
 import { StudioScreen } from './screens/Studio';
@@ -92,7 +93,7 @@ export default function App() {
           {top && <Notice low={top.name === 'studio' ? 128 : home ? 84 : 24} />}
           </View>
           {/* These reach under Android's own bars. */}
-          {listening && <FullPlayer />}<LayerHost /><Asking />
+          {listening && <FullPlayer />}{top && <Received stack={stack} />}<LayerHost /><Asking />
         </NavContext.Provider>
       </SafeAreaView>
       </View>

@@ -124,12 +124,17 @@ class PlayerService : Service() {
     val card = session ?: return
     val playing = now.optBoolean("playing")
     val cover = now.optString("cover")
-    if (cover != pictureOf) { pictureOf = cover; picture = if (cover.isEmpty()) null else runCatching { BitmapFactory.decodeFile(Files.path(cover), BitmapFactory.Options().apply { inSampleSize = 2 }) }.getOrNull() }
+    val seed = now.optString("seed")
+    if (pictureOf != "$cover|$seed") {
+      pictureOf = "$cover|$seed"
+      picture = (if (cover.isEmpty()) null else runCatching { BitmapFactory.decodeFile(Files.path(cover), BitmapFactory.Options().apply { inSampleSize = 2 }) }.getOrNull()) ?: runCatching { Pictures.drawn(seed) }.getOrNull()
+    }
     card.setMetadata(MediaMetadata.Builder()
       .putString(MediaMetadata.METADATA_KEY_TITLE, now.optString("title"))
       .putString(MediaMetadata.METADATA_KEY_ARTIST, now.optString("artist"))
+      .putString(MediaMetadata.METADATA_KEY_ALBUM, "Million Studio")
       .putLong(MediaMetadata.METADATA_KEY_DURATION, now.optLong("length"))
-      .apply { picture?.let { putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it) } }.build())
+      .apply { picture?.let { putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it); putBitmap(MediaMetadata.METADATA_KEY_ART, it) } }.build())
     var can = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_SKIP_TO_PREVIOUS
     if (now.optBoolean("after")) can = can or PlaybackState.ACTION_SKIP_TO_NEXT
     card.setPlaybackState(PlaybackState.Builder().setActions(can)

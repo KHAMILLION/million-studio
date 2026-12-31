@@ -41,7 +41,7 @@ class MillionEngineModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("MillionEngine")
-    Events("onPlayer")
+    Events("onPlayer", "onShared")
 
     // The card of the player, outside the app and on the lock screen.
     OnCreate { PlayerService.pressed = { what, at -> sendEvent("onPlayer", mapOf("what" to what, "at" to at.toDouble())) } }
@@ -53,6 +53,9 @@ class MillionEngineModule : Module() {
     Function("status") { JSONObject(Native.status()).put("interrupted", interrupted).toString() }
     Function("setEffectEnabled") { track: Int, effect: Int, on: Boolean -> Native.setEffectEnabled(track, effect, on) }
     Function("setEffectParams") { track: Int, effect: Int, params: String -> Native.setEffectParams(track, effect, params) }
+    // Another app hands a file over, while this one is open or by opening it.
+    OnNewIntent { intent -> Incoming.take(context, intent).let { if (it.isNotEmpty()) sendEvent("onShared", mapOf("files" to it)) } }
+    Function("shared") { Incoming.take(context, appContext.currentActivity?.intent) }
     OnActivityResult { _, answer -> Cloud.answered(answer.requestCode, answer.resultCode, answer.data) }
     AsyncFunction("cloudSignIn") Coroutine { -> Cloud.signIn(appContext.throwingActivity) }
     AsyncFunction("cloudCall") Coroutine { name: String, method: String, path: String, body: String -> Cloud.call(context, name, method, path, body) }

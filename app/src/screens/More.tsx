@@ -22,6 +22,7 @@ import { KeptScroll, useKept } from '../ui/keep';
 import { Button, Card, Heading, Line, Round, Tap, Toggle, Txt, u } from '../ui/parts';
 import { C } from '../ui/theme';
 import { Working } from '../ui/Working';
+import { PROJECT_NOTE, useShare } from './Project';
 import { Choice } from './Settings';
 
 // Export, the app's own settings, the phone test, the guide and the licences.
@@ -48,7 +49,7 @@ function partsOf(p: Project): { key: string; title: string; note: string; files:
 }
 export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
   const v = useStudio(), st = studio(), p = v.project, parts = partsOf(p), [form, setForm] = useKept<Choices>('export//form', START), [open, setOpen] = useState(false), [on, setOn] = useState<Record<string, boolean>>(Object.fromEntries(asked.map((x) => [x, true]))), [made, setMade] = useState<Made[]>([]), [step, setStep] = useState(''), [share, setShare] = useState(0), [check, setCheck] = useState<Loudness | null>(null), [placed, setPlaced] = useState(''), [left, setLeft] = useState('');
-  const list = useRef<ScrollViewInstance>(null);
+  const list = useRef<ScrollViewInstance>(null), project = useShare();
   const files = parts.filter((x) => on[x.key]).flatMap((x) => x.files), loop = loopOf(p), whole = songLength(p), rest = whole - soundEnd(p) > 4800, part = { from: Math.min(loop.start, whole), to: Math.min(loop.end, whole) }, format = form.type, minutes = whole / 48000 / 60, sized = form.part ? (part.to - part.from) / 48000 / 60 : minutes, size = Math.max(1, Math.round(sized * mbPerMinute(form) * files.length));
   const bar = (f: number) => Math.round(f / framesPerBar(p)), choose = (c: Partial<Choices>) => { setForm({ ...form, ...c }); setMade([]); };
   // One export is a row of steps (mixing, then encoding, for each file). The bar shows all of them together.
@@ -104,6 +105,7 @@ export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
         <Card style={{ paddingVertical: 6 }}>{parts.map((x) => <Tap key={x.key} label={`${x.title}. ${x.note}`} on={!!on[x.key]} disabled={!x.files.length || !!v.busy} onPress={() => { setOn({ ...on, [x.key]: !on[x.key] }); setMade([]); }} style={s.pick}><View style={u.grow}><Txt style={{ fontSize: 16, fontWeight: '600' }}>{x.title}</Txt><Txt style={u.note}>{x.note}</Txt></View><View style={[s.tick, on[x.key] && x.files.length ? { backgroundColor: C.brand, borderColor: C.brand } : null]}>{on[x.key] && x.files.length ? <Icon name="check" size={17} color={C.ink} /> : null}</View></Tap>)}</Card>
         <View style={[s.in, s.gap]}><Heading>Format</Heading></View>
         <View style={s.formats}>{FORMATS.map((f) => <Tap key={f.type} label={`${f.name}, ${f.note}`} on={format === f.type} disabled={!!v.busy} onPress={() => choose(withType(form, f.type))} style={[s.format, format === f.type && { borderColor: C.brand, backgroundColor: '#0B2605' }]}><Txt style={{ fontSize: 16, fontWeight: '700', color: format === f.type ? C.brand : C.white }}>{f.name}</Txt><Txt style={{ fontSize: 12, marginTop: 1 }}>{f.note}</Txt></Tap>)}</View>
+        <Tap label={`Million project. ${PROJECT_NOTE}`} disabled={!!v.busy} onPress={() => void project.make([p.id], p.title)} style={[s.format, s.project]}><Icon name="folder" size={22} /><View style={u.grow}><Txt style={{ fontSize: 16, fontWeight: '700' }}>Million project (.million)</Txt><Txt style={{ fontSize: 12, marginTop: 1, lineHeight: 17 }}>{PROJECT_NOTE}</Txt></View><Icon name="right" size={16} color={C.soft} /></Tap>
         <Card style={{ marginTop: 8 }}><Tap label={`Quality: ${inWords(form)}`} on={open} onPress={() => setOpen(!open)} style={u.row}><View style={u.grow}><Txt style={u.rowTitle}>Quality</Txt><Txt style={u.note}>{inWords(form)}</Txt></View><Icon name={open ? 'up' : 'chev'} size={18} color={C.soft} /></Tap>
           {open && <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 14 }} pointerEvents={v.busy ? 'none' : 'auto'}>
             {lossless(format) ? <Choice value={String(form.bits)} items={format === 'wav' ? [['16', '16-bit'], ['24', '24-bit'], ['32', '32 float']] : [['16', '16-bit'], ['24', '24-bit']]} onPick={(x) => choose({ bits: Number(x) as 16 | 24 | 32 })} /> : <Choice value={String(form.kbps)} items={KBPS[format as 'mp3' | 'm4a'].map((x): [string, string] => [String(x), String(x)])} onPick={(x) => choose({ kbps: Number(x) })} />}
@@ -120,7 +122,7 @@ export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
         <Txt style={{ textAlign: 'center', fontSize: 14, color: C.soft, marginBottom: 10 }}>{!minutes ? 'Record or import something first' : files.length ? `About ${size} MB` : 'Pick at least one'}</Txt>
         <Button label={files.length > 1 ? `Export ${files.length} files` : 'Export'} kind="main" disabled={!files.length || !minutes || !!v.busy} style={{ minHeight: 56, borderRadius: 28 }} onPress={go} />
       </View>
-      {step ? <Working title={step === 'Checking the loudness' ? step : 'Exporting your song'} note={step === 'Checking the loudness' ? '' : [step, left].filter(Boolean).join('. ')} share={share} onCancel={cancel} /> : null}
+      {step ? <Working title={step === 'Checking the loudness' ? step : 'Exporting your song'} note={step === 'Checking the loudness' ? '' : [step, left].filter(Boolean).join('. ')} share={share} onCancel={cancel} /> : null}{project.sheet}
     </View>
   );
 }
@@ -153,6 +155,6 @@ export function Licences() {
 
 const s = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, height: 56 }, in: { paddingHorizontal: 6 }, gap: { marginTop: 24 }, title: { fontSize: 30, fontWeight: '800', letterSpacing: -0.6, paddingHorizontal: 6, marginBottom: 18 }, pick: { minHeight: 60, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  tick: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: C.faint, alignItems: 'center', justifyContent: 'center' }, formats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, format: { flexBasis: '48%', flexGrow: 1, height: 58, borderRadius: 16, borderWidth: 2, borderColor: C.card, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
+  tick: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: C.faint, alignItems: 'center', justifyContent: 'center' }, project: { flexBasis: 'auto', height: undefined, minHeight: 64, marginTop: 8, paddingHorizontal: 14, paddingVertical: 9, flexDirection: 'row', gap: 12 }, formats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, format: { flexBasis: '48%', flexGrow: 1, height: 58, borderRadius: 16, borderWidth: 2, borderColor: C.card, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
   pair: { flexDirection: 'row', marginBottom: 10 }, number: { fontSize: 18, fontWeight: '600', marginTop: 2 }, hint: { color: C.soft, fontSize: 13, lineHeight: 19, paddingHorizontal: 6, marginTop: 10 },
 });

@@ -349,19 +349,19 @@ export async function openBackup(source: string): Promise<{ added: number; same:
   const temp = new Directory(Paths.cache, 'unpacked');
   try {
     let note: { app?: string; presets?: Preset[] };
-    try { note = JSON.parse(await engine.unpackFolders(source, temp.uri)); } catch (e) { if (e instanceof SyntaxError) throw new Error('This is not a Million Studio backup'); throw e; }
-    if (note.app !== 'million-studio') throw new Error('This is not a Million Studio backup');
+    try { note = JSON.parse(await engine.unpackFolders(source, temp.uri)); } catch (e) { if (e instanceof SyntaxError) throw new Error('This is not a Million Studio project'); throw e; }
+    if (note.app !== 'million-studio') throw new Error('This is not a Million Studio project');
     const songs = new Directory(temp, 'songs');
     let added = 0, same = 0, first = '';
     for (const d of songs.exists ? songs.list() : []) {
       if (!(d instanceof Directory)) continue;
       const { project } = parseProject(await new File(d, 'project.json').text());
-      if (!/^[\w-]+$/.test(project.id)) throw new Error('This backup is damaged');
+      if (!/^[\w-]+$/.test(project.id)) throw new Error('This file is damaged');
       let id = project.id, title = project.title;
       if (folder(id).exists) {
         const here = await readProject(id).catch(() => null);
-        if (here && here.project.modifiedAt === project.modifiedAt) { if (deletedNote(id).exists) { restoreProject(id); added++; first ||= id; } else same++; continue; }
-        id = newId('p'); title = `${project.title} (backup)`;
+        if (here && here.project.modifiedAt === project.modifiedAt) { if (deletedNote(id).exists) { restoreProject(id); added++; first ||= id; } else { same++; first ||= id; } continue; }
+        id = newId('p'); title = `${project.title} (copy)`;
       }
       ensure(root());
       await d.copy(folder(id));
@@ -375,6 +375,15 @@ export async function openBackup(source: string): Promise<{ added: number; same:
 
 // ---- Settings that belong to this phone, not to a song ----
 
+/** The artist who uses this phone. `kind` is from before several could be picked. */
+export interface Artist { name: string; age?: string; kind?: string; kinds?: string[]; photo?: string }
+export const kindsOf = (a: Artist | undefined): string[] => a?.kinds ?? (a?.kind ? [a.kind] : []);
+const profile = () => new Directory(Paths.document, 'profile');
+export const photoUri = (name: string): string => new File(profile(), name).uri;
+/** Keeps a square copy of a picture as the photo of the artist. The one before goes when the new one is saved. */
+export async function makePhoto(picture: string): Promise<string> { const name = `${newId('i')}.jpg`; await engine.makeCover(picture, new File(ensure(profile()), name).uri, 512); return name; }
+export function tidyPhotos(keep = ''): void { const d = profile(); if (d.exists) for (const f of d.list()) if (f instanceof File && f.name !== keep) f.delete(); }
+
 export interface PhoneSettings {
   level?: Level;
   speakerDelayMs?: number; // measured by the delay test
@@ -384,7 +393,8 @@ export interface PhoneSettings {
   chains?: Preset[]; // effect chains of one's own
   loved?: string[]; // starred units and presets
   recent?: string[]; // units, the last one first
-  me?: { name: string; age?: string; kind?: string }; // the artist, only on this phone
+  me?: Artist; // only on this phone
+  seen?: string; // the greetings that were seen, see greeting.ts
   clock?: string; // how the studio's clock counts
   cloud?: { account: string; mobile?: boolean; at?: string; base: Record<string, string>; gone: string[] }; // the user's own Google Drive, once signed in
 }

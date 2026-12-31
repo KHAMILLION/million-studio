@@ -30,6 +30,8 @@ internal object Backup {
   private const val NOTE = "backup.json"
   // What the app works out again by itself, or what was already given away.
   private val left = setOf("cache", "exports")
+  // Notes about changes nobody has saved yet. They belong to this phone.
+  private val notes = setOf("before.json", "discarded.json")
 
   fun pack(folders: List<String>, note: String, target: String) {
     val temp = File("$target.part")
@@ -39,14 +41,14 @@ internal object Backup {
         zip.putNextEntry(ZipEntry(NOTE)); zip.write(note.toByteArray(Charsets.UTF_8)); zip.closeEntry()
         for (path in folders) {
           val folder = File(path)
-          folder.walkTopDown().onEnter { it == folder || it.parentFile != folder || it.name !in left }.filter { it.isFile && !it.name.endsWith(".bak") && !it.name.endsWith(".tmp") && !it.name.endsWith(".part") }.forEach { file ->
+          folder.walkTopDown().onEnter { it == folder || it.parentFile != folder || it.name !in left }.filter { it.isFile && !(it.parentFile == folder && it.name in notes) && !it.name.endsWith(".bak") && !it.name.endsWith(".tmp") && !it.name.endsWith(".part") }.forEach { file ->
             zip.putNextEntry(ZipEntry("songs/${folder.name}/${file.relativeTo(folder).invariantSeparatorsPath}"))
             FileInputStream(file).use { it.copyTo(zip, 1 shl 16) }
             zip.closeEntry()
           }
         }
       }
-      if (!temp.renameTo(File(target))) throw IOException("The backup could not be saved")
+      if (!temp.renameTo(File(target))) throw IOException("The file could not be saved")
     } finally { temp.delete() }
   }
 
@@ -62,14 +64,14 @@ internal object Backup {
         val entry = zip.nextEntry ?: break
         if (entry.isDirectory) continue
         if (entry.name == NOTE) { note = zip.readBytes().toString(Charsets.UTF_8); continue }
-        if (note.isEmpty()) throw IOException("This is not a Million Studio backup")
+        if (note.isEmpty()) throw IOException("This is not a Million Studio project")
         val file = File(root, entry.name).canonicalFile
-        if (!file.path.startsWith(root.path + File.separator)) throw IOException("This backup is damaged")
+        if (!file.path.startsWith(root.path + File.separator)) throw IOException("This file is damaged")
         file.parentFile!!.mkdirs()
         FileOutputStream(file).use { zip.copyTo(it, 1 shl 16) }
       }
     }
-    if (note.isEmpty()) throw IOException("This is not a Million Studio backup")
+    if (note.isEmpty()) throw IOException("This is not a Million Studio project")
     return note
   }
 
