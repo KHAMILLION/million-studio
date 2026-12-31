@@ -14,7 +14,7 @@ import { studio } from './studio';
 // itself: when a song is left, when the app opens, and every few minutes. It
 // never begins while something plays, and lets go when the microphone is on.
 
-export interface CloudView { account: string; state: 'out' | 'idle' | 'working' | 'offline' | 'wifi' | 'problem'; text: string; share: number; at: string; mobile: boolean }
+export interface CloudView { account: string; state: 'out' | 'idle' | 'working' | 'offline' | 'wifi' | 'problem'; text: string; share: number; at: string; mobile: boolean; /** The picture of the account, once it is on the phone. */ face: string }
 const FIELDS = 'nextPageToken,files(id,name,size,md5Checksum,appProperties)', FOLDER = 'application/vnd.google-apps.folder';
 const drive = (account: string): Drive => ({
   list: async () => {
@@ -34,7 +34,7 @@ const drive = (account: string): Drive => ({
 });
 
 class Cloud {
-  view: CloudView = { account: '', state: 'out', text: '', share: 0, at: '', mobile: false };
+  view: CloudView = { account: '', state: 'out', text: '', share: 0, at: '', mobile: false, face: '' };
   private watchers = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running: Promise<void> | null = null;
@@ -51,7 +51,7 @@ class Cloud {
   private memory = () => studio().view.settings.cloud;
   private keep = async (change: Partial<NonNullable<S.PhoneSettings['cloud']>>): Promise<void> => { const now = this.memory(); if (now) await studio().changeSettings({ cloud: { ...now, ...change } }); };
   /** Once the settings are read: is somebody signed in? */
-  begin = (): void => { const c = this.memory(); if (c?.account) { this.set({ account: c.account, state: 'idle', text: '', at: c.at ?? '', mobile: !!c.mobile }); this.soon(5000); } };
+  begin = (): void => { const c = this.memory(); if (c?.account) { this.set({ account: c.account, state: 'idle', text: '', at: c.at ?? '', mobile: !!c.mobile, face: c.face ?? '' }); this.soon(5000); } };
   signIn = async (): Promise<void> => {
     this.set({ text: '' });
     try {
@@ -59,13 +59,25 @@ class Cloud {
       if (!account) return;
       const old = this.memory();
       await studio().changeSettings({ cloud: old?.account === account ? old : { account, base: {}, gone: [] } });
-      this.set({ account, state: 'idle', mobile: !!this.memory()?.mobile, at: this.memory()?.at ?? '' });
+      this.set({ account, state: 'idle', mobile: !!this.memory()?.mobile, at: this.memory()?.at ?? '', face: this.memory()?.face ?? '' });
       studio().say('Signed in', null, true);
-      this.soon(0);
+      this.looked = false; void this.face(); this.soon(0);
     } catch (e) { this.set({ text: explain(e instanceof Error ? e.message : String(e)), state: this.view.account ? 'problem' : 'out' }); }
   };
+  private looked = false;
+  /** The picture of the account, fetched once each time the app is used, as it may be another one by now. Without it the first letter stands there. */
+  private face = async (): Promise<void> => {
+    const c = this.memory();
+    if (!c?.account || this.looked) return;
+    this.looked = true;
+    const to = S.newFace();
+    try {
+      if (!await engine.cloudFace(c.account, to.uri) || this.memory()?.account !== c.account) { S.deleteFile(to.uri); return; }
+      await this.keep({ face: to.name }); this.set({ face: to.name }); S.tidyFaces(to.name);
+    } catch { this.looked = false; S.deleteFile(to.uri); }
+  };
   /** The songs stay where they are, here and in Drive. */
-  signOut = async (): Promise<void> => { engine.cloudStop(); await this.running?.catch(() => {}); await studio().changeSettings({ cloud: undefined }); this.set({ account: '', state: 'out', text: '', at: '', share: 0 }); };
+  signOut = async (): Promise<void> => { engine.cloudStop(); await this.running?.catch(() => {}); await studio().changeSettings({ cloud: undefined }); S.tidyFaces(); this.set({ account: '', face: '', state: 'out', text: '', at: '', share: 0 }); };
   setMobile = async (mobile: boolean): Promise<void> => { await this.keep({ mobile }); this.set({ mobile }); if (mobile) this.soon(0); else if (engine.network() === 'mobile') engine.cloudStop(); };
   /** The user erased a song for good, so Drive puts it in its bin too. */
   erased = (id: string): void => { const c = this.memory(); if (c) void this.keep({ gone: [...c.gone.filter((x) => x !== id), id] }).then(() => this.soon(1000)); };
@@ -83,6 +95,7 @@ class Cloud {
       this.set({ state: 'working', text: '', share: 0 });
       const r = await sync(d, S.cloudPhone((id) => id === inStudio() || S.isUnsaved(id), () => { if (st.view.mode === 'recording') throw new Error('Stopped'); return this.allowed(); }), memory, (m) => this.keep(m), (p) => { if (p) { part = p; this.set({ text: `${p.way === 'up' ? 'Saving' : 'Bringing back'} ${p.title}` }); } });
       await this.presets(d);
+      void this.face();
       const at = new Date().toISOString();
       await this.keep({ at });
       this.seen = seen;

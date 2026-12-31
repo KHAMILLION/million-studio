@@ -335,7 +335,7 @@ export const cloudPhone = (open: (id: string) => boolean, allowed: Phone['allowe
 /** A small file of our own on its way to or from Drive. */
 export const cloudNote = (name: string): File => new File(ensure(new Directory(Paths.cache, 'cloud')), name);
 
-export const backupFile = (title: string): { uri: string; name: string } => { const name = `${clean(title) || 'Songs'} ${new Date().toISOString().slice(0, 10)}.million`; return { uri: new File(ensure(new Directory(Paths.cache, 'backup')), name).uri, name }; };
+export const backupFile = (title: string, what = new Date().toISOString().slice(0, 10)): { uri: string; name: string } => { const name = `${clean(title) || 'Songs'} ${what}.million`; return { uri: new File(ensure(new Directory(Paths.cache, 'backup')), name).uri, name }; };
 /** Every song with its recordings, covers and versions, and the presets of one's own. */
 export async function packSongs(ids: string[], uri: string, presets: Preset[]): Promise<void> {
   await afterWrites(() => engine.packFolders(ids.map((id) => folder(id).uri), JSON.stringify({ app: 'million-studio', kind: 'backup', version: 1, at: new Date().toISOString(), songs: ids, presets }), uri));
@@ -383,6 +383,12 @@ export const photoUri = (name: string): string => new File(profile(), name).uri;
 /** Keeps a square copy of a picture as the photo of the artist. The one before goes when the new one is saved. */
 export async function makePhoto(picture: string): Promise<string> { const name = `${newId('i')}.jpg`; await engine.makeCover(picture, new File(ensure(profile()), name).uri, 512); return name; }
 export function tidyPhotos(keep = ''): void { const d = profile(); if (d.exists) for (const f of d.list()) if (f instanceof File && f.name !== keep) f.delete(); }
+
+/** The picture of the Google account. It lies apart from the photo of the artist. */
+const account = () => new Directory(Paths.document, 'account');
+export const faceUri = (name: string): string => new File(account(), name).uri;
+export const newFace = (): { name: string; uri: string } => { const name = `${newId('i')}.jpg`; return { name, uri: new File(ensure(account()), name).uri }; };
+export function tidyFaces(keep = ''): void { const d = account(); if (d.exists) for (const f of d.list()) if (f instanceof File && f.name !== keep) f.delete(); }
 
 export interface PhoneSettings {
   level?: Level;

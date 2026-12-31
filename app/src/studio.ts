@@ -800,22 +800,33 @@ export class Studio {
   // ---- The tuner ----
   private ears = false;
   /** Listens to the microphone, or lets go of it. */
-  tuner = async (on: boolean): Promise<void> => {
+  tuner = (on: boolean): Promise<void> => this.listening(on, () => this.view.panel === 'tuner');
+  /** The page that finds the right distance to the microphone. It is over when the page is gone. */
+  private levelling = false;
+  inputLevel = (on: boolean): Promise<void> => { this.levelling = on; return this.listening(on, () => this.levelling); };
+  private listening = async (on: boolean, wanted: () => boolean): Promise<void> => {
     if (!on) { if (this.ears) { this.ears = false; await engine.stop(); } return; }
     if (this.view.mode !== 'stopped') await this.stop();
     await this.run('', async () => {
-      if ((await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) !== PermissionsAndroid.RESULTS.GRANTED) throw new Error('The tuner needs the microphone. Please allow it in Android settings.');
-      if (this.view.panel !== 'tuner') return;
+      if ((await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) !== PermissionsAndroid.RESULTS.GRANTED) throw new Error('This needs the microphone. Please allow it in Android settings.');
+      if (!wanted()) return;
       await player().close();
       const chosen = this.view.settings.input ?? 'phone', input = engine.inputs().find((x) => x.kind === chosen);
       engine.setInputDevice(input ? input.id : 0);
       await engine.listenStart();
       this.ears = true;
       // Gone again before it was open.
-      if ((this.view.panel as Panel) !== 'tuner') await this.tuner(false);
+      if (!wanted()) await this.listening(false, wanted);
     });
   };
-  hear = (): { hz: number; level: number } => (this.ears ? engine.listen() : { hz: 0, level: 0 });
+  hear = (): { hz: number; level: number; peak: number; on: boolean } => (this.ears ? { ...engine.listen(), on: true } : { hz: 0, level: 0, peak: 0, on: false });
+  /** How loud every second of the song is, as it would be exported. Null when it did not work. */
+  levels = async (): Promise<Awaited<ReturnType<typeof engine.measureLevels>> | null> => {
+    let r: Awaited<ReturnType<typeof engine.measureLevels>> | null = null;
+    if (this.view.mode !== 'stopped') await this.stop();
+    await this.run('', async () => { const p = await this.matchMaster(); await S.findNotes(p); engine.exportBegin(); r = await engine.measureLevels(this.plain({ ...p, tracks: p.tracks.map((t) => ({ ...t, solo: false })) })); });
+    return r;
+  };
 
   /** Points the level meter at a track, or at the whole song with ''. */
   meter = (metered: string): void => { this.set({ metered }); this.applyMeter(); };

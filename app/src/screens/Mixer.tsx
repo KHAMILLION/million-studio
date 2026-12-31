@@ -67,8 +67,8 @@ export function Mixer() {
         { label: 'Type a value', icon: 'pen', value: `${dbText(v.project.master.gainDb)} dB`, onPress: () => setTyping(String(v.project.master.gainDb)) },
         { label: 'Reset volume', icon: 'undo', disabled: !v.project.master.gainDb, onPress: () => st.master(0) },
         { label: v.writing ? 'Stop recording moves' : 'Record my moves', icon: 'curve', line: true, on: v.writing, onPress: st.toggleWriting },
-        { label: 'Level history', icon: 'tracks', later: true, onPress: () => { void st.stop().then(() => nav.go({ name: 'later', id: 'history' })); } },
-        { label: 'Mix snapshots', icon: 'layers', later: true, onPress: () => st.set({ tab: 'advanced', page: 'snapshots', mixer: false }) },
+        { label: 'Level history', icon: 'tracks', onPress: () => nav.go({ name: 'levels' }) },
+        { label: 'Mix snapshots', icon: 'layers', onPress: () => st.set({ tab: 'advanced', page: 'snapshots', mixer: false }) },
       ] : null} />
       <AskName title="Whole song" note="Volume in dB, from -60 to 12" numeric action="Set" value={typing} onClose={() => setTyping(null)} onDone={(x) => { const n = readNumber(x); if (n !== null) st.master(Math.max(-60, Math.min(12, n))); else st.say('Please type a number.'); }} />
       <AskName title="Rename track" action="Save" value={rename?.name ?? null} onClose={() => setRename(null)} onDone={(name) => st.edit(setTrack(st.view.project, rename!.id, { name }), 'Renamed a track', { sound: false })} />

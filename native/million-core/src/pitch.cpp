@@ -64,7 +64,7 @@ Heard hearPitch(const float* mono, int frames) {
   const std::vector<float> x(mono, mono + frames), low = lowered(x);
   constexpr int kLook = 420;  // 35 ms, calmer than for a recording
   if (int(low.size()) < kLook + 2 * kLong) return r;
-  double e = 0; for (float v : x) e += double(v) * v;
+  double e = 0; for (float v : x) { e += double(v) * v; r.peak = std::max(r.peak, std::abs(v)); }
   r.level = float(std::sqrt(e / double(frames)));
   if (r.level < 1e-3f) return r;
   std::vector<float> n(size_t(kLong + 2), 1.0f);

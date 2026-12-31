@@ -28,7 +28,7 @@ struct PitchTrack {
 bool analysePitch(const std::string& wav, PitchTrack& out, std::string& error,
                   const std::function<bool(float)>& progress = {});
 /** The note in a short piece of sound that ends right now, for the tuner. `hz` 0 is no note. At least 3400 samples. */
-struct Heard { float hz = 0, level = 0; };
+struct Heard { float hz = 0, level = 0, peak = 0; };
 Heard hearPitch(const float* mono, int frames);
 bool savePitch(const PitchTrack& p, const std::string& path);
 std::shared_ptr<const PitchTrack> loadPitch(const std::string& path);

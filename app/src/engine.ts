@@ -96,7 +96,7 @@ export const engine = {
   /** The tuner: opens the microphone until stop() or play(). */
   listenStart: () => read<Reply>(native.listenStart()),
   /** The note right now, 0 is none. */
-  listen: (): { hz: number; level: number } => JSON.parse(native.listen()),
+  listen: (): { hz: number; level: number; peak: number } => JSON.parse(native.listen()),
   /** How loud the mix is without mastering. */
   measureMix: (s: EngineSong) => read<Loudness>(native.measureMix(JSON.stringify(s))),
   setTrackGain: (track: number, gain: number): boolean => native.setTrackGain(track, gain),

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { engine } from '../engine';
@@ -16,13 +16,18 @@ import { KeptScroll } from '../ui/keep';
 import { Later, Tap, Txt } from '../ui/parts';
 import { C } from '../ui/theme';
 import { TONE, Works } from '../ui/Works';
+import { AlignPage } from './Align';
+import { ArrangerPage } from './Arranger';
 import { LaterPage } from './Later';
 import { AutomationPage } from './Lines';
+import { MixesPage } from './Mixes';
 import { RoutingPage } from './Routing';
+import { TimePage } from './TimeFx';
 
 // Advanced: only the tools of people who do this for a living. Everything that
 // ordinary work needs is somewhere else: in the track, the mixer, the panels.
 
+const PAGES: Record<string, () => ReactNode> = { automation: AutomationPage, routing: RoutingPage, align: AlignPage, timefx: TimePage, snapshots: MixesPage, arranger: ArrangerPage };
 /** One line about the song and the engine, like the display of a big desk. */
 function Desk() {
   const v = useStudio(), p = v.project, [load, setLoad] = useState(0);
@@ -43,8 +48,8 @@ function Tool({ x, wide }: { x: Coming; wide: number }) {
 }
 export function Advanced() {
   const v = useStudio(), st = studio(), { width } = useWindowDimensions(), open = comingOf(v.page);
-  if (v.page === 'automation') return <AutomationPage />;
-  if (v.page === 'routing') return <RoutingPage />;
+  const Page = PAGES[v.page];
+  if (Page) return <Page />;
   if (open) return <LaterPage id={open.id} onBack={st.back} />;
   return (
     <KeptScroll id={'studio/advanced//////'} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 4, paddingBottom: 24, gap: 10 }}>

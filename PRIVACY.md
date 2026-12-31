@@ -14,7 +14,7 @@ Deleting the app deletes all of it from the phone.
 
 ## The microphone
 
-It is used only to record while you press Record, and for the tuner and the delay test while they are open. Recordings are saved on your phone.
+It is used only to record while you press Record, and for the tuner, the input level and the delay test while they are open. Recordings are saved on your phone.
 
 ## Google Drive, only if you sign in
 
@@ -22,7 +22,7 @@ Signing in with Google is a choice. The app works without it. When you sign in:
 
 - The app asks for one permission: to see, change and delete **only the files it made itself** in your Google Drive (`drive.file`). It cannot see any of your other files.
 - Your songs are copied straight from your phone to a folder called "Million Studio" in your own Google Drive, and back to your phone when you ask for them. They never pass through us.
-- Your email address is kept on your phone, so the app knows which account to use.
+- Your email address and a small copy of your Google picture are kept on your phone, so the app knows which account to use and can show it to you. Both are deleted from the app when you sign out.
 
 Million Studio's use of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. This information is not used for adverts, is not sold, and is not passed on to anyone.
 

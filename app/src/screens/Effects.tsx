@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import * as Sharing from 'expo-sharing';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Image, PanResponder, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 
@@ -10,6 +11,7 @@ import { engine } from '../engine';
 import type { Effect, Track } from '../format';
 import type { LaterId } from '../later';
 import { useNav } from '../nav';
+import { backupFile, packSongs } from '../storage';
 import { studio, useStudio } from '../studio';
 import { placeName } from '../trail';
 import { coverOf, FACE, TALL } from '../ui/art';
@@ -39,6 +41,13 @@ const Blend = memo(function Blend({ track }: { track: Track }) {
   return <View style={s.blend}><Txt style={{ fontSize: 14, fontWeight: '600' }}>Blend</Txt><View style={u.grow}><Slider label="Blend" value={blendOf(track)} rest={1} text={pc(now)} color={colorOfTrack(track)} onChange={(x) => { setLive(round(x)); st.fx(setBlend(v.project, track.id, round(x)), '', true); }} onDone={(x) => { setLive(null); st.fx(setBlend(v.project, track.id, round(x)), 'Changed effects'); }} /></View><Txt style={s.percent}>{pc(now)}</Txt></View>;
 });
 
+/** One preset in a small file. A friend taps it, and it stands in their own presets. */
+const sharePreset = (x: Preset) => studio().run('', async () => {
+  const file = backupFile(x.name, 'preset'), { auto: _a, ...rest } = x;
+  // One of ours becomes one of theirs, so it also opens in an app that does not have it.
+  await packSongs([], file.uri, [x.own ? rest : { ...rest, id: `${x.id}-shared`, own: true, tabs: [] }]);
+  await Sharing.shareAsync(file.uri, { mimeType: 'application/octet-stream' });
+});
 /** What can be done with a preset, from its dots and by holding it. */
 function usePresetMenu(saved?: () => void) {
   const st = studio(), v = useStudio(), [open, setOpen] = useState<Preset | 'chain' | null>(null), [name, setName] = useState<{ text: string; id: string } | null>(null), track = st.track();
@@ -52,7 +61,7 @@ function usePresetMenu(saved?: () => void) {
     ];
     const loved = st.loves(open.id);
     return [{ label: loved ? 'Remove from favourites' : 'Add to favourites', icon: loved ? 'starred' : 'star', onPress: () => st.love(open.id) },
-      { label: 'Share preset', icon: 'share', later: true, onPress: () => st.say('Sharing presets comes later') },
+      { label: 'Share with a friend', icon: 'share', onPress: () => void sharePreset(open) },
       ...(open.own ? [{ label: 'Rename', icon: 'pen' as const, onPress: () => setName({ text: open.name, id: open.id }) }, { label: 'Delete', icon: 'trash' as const, danger: true, line: true, onPress: () => st.deleteChain(open.id) }] : [])];
   };
   return {

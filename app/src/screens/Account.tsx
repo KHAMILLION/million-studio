@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 
 import { ask } from '../ask';
 import { cloud, useCloud, type CloudView } from '../drive';
@@ -34,13 +34,19 @@ function Me() {
   const photo = (x: string) => { const { photo: _old, ...rest } = me ?? { name: '' }; void studio().changeSettings({ me: { ...rest, ...(x ? { photo: x } : {}) } }).then(() => S.tidyPhotos(x)); };
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, borderRadius: 22, backgroundColor: C.card, padding: 18 }}><EditAvatar photo={me?.photo} name={me?.name} size={72} onChange={photo} /><Tap label={me?.name ? `${me.name}. Change your profile` : 'Add your artist name'} onPress={() => nav.go({ name: 'welcome' })} style={{ flex: 1, minHeight: 60, flexDirection: 'row', alignItems: 'center' }}><View style={u.grow}><Txt lines={1} style={{ fontSize: 19, fontWeight: '800' }}>{me?.name || 'Your artist name'}</Txt><Txt lines={2} style={u.note}>{kinds.join(', ') || 'Shown on Home and when your songs play'}</Txt></View><Icon name="pen" size={18} color={C.soft} /></Tap></View>;
 }
+/** The picture of the Google account, or its first letter as long as there is none. */
+function Face() {
+  const v = useCloud(), [lost, setLost] = useState('');
+  if (v.account && v.face && lost !== v.face) return <Image source={{ uri: S.faceUri(v.face) }} accessibilityLabel="Your Google picture" style={s.face} onError={() => setLost(v.face)} />;
+  return <View style={[s.face, !!v.account && { backgroundColor: C.brand }]}>{v.account ? <Txt style={{ fontSize: 24, fontWeight: '800', color: C.ink }}>{v.account[0].toUpperCase()}</Txt> : <Icon name="user" size={26} color={C.soft} />}</View>;
+}
 /** Who is signed in, and whether the songs are safe. */
 function Person() {
   const v = useCloud(), on = !!v.account, [busy, setBusy] = useState(false);
   const go = async () => { setBusy(true); try { await cloud().signIn(); } finally { setBusy(false); } };
   return <>
     <Card style={{ padding: 18, gap: 14 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}><View style={[s.face, on && { backgroundColor: C.brand }]}>{on ? <Txt style={{ fontSize: 24, fontWeight: '800', color: C.ink }}>{v.account[0].toUpperCase()}</Txt> : <Icon name="user" size={26} color={C.soft} />}</View><View style={u.grow}><Txt lines={1} style={{ fontSize: on ? 15 : 17, fontWeight: '700' }}>{on ? v.account : 'Not signed in'}</Txt><Txt style={[u.note, v.state === 'problem' && { color: C.warn }]}>{on ? cloudWords(v) : v.text || 'Your songs live on this phone'}</Txt></View>{on && v.state === 'idle' && !!v.at && <Icon name="check" color={C.brand} />}</View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}><Face /><View style={u.grow}><Txt lines={1} style={{ fontSize: on ? 15 : 17, fontWeight: '700' }}>{on ? v.account : 'Not signed in'}</Txt><Txt style={[u.note, v.state === 'problem' && { color: C.warn }]}>{on ? cloudWords(v) : v.text || 'Your songs live on this phone'}</Txt></View>{on && v.state === 'idle' && !!v.at && <Icon name="check" color={C.brand} />}</View>
       {on ? (v.state === 'working' ? <View style={s.rail}><View style={{ width: `${Math.max(3, v.share * 100)}%`, height: 4, borderRadius: 2, backgroundColor: C.brand }} /></View> : null)
         : <Button label="Sign in with Google" icon="cloud" kind="white" disabled={busy} onPress={go} />}
     </Card>

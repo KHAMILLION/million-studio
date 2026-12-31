@@ -13,7 +13,7 @@ import { engine, LEVELS, suggestedLevel, type InputKind, type Level } from '../e
 import { useNav } from '../nav';
 import { gentle } from '../scroll';
 import { listVersions, sizeOf, tidyFiles } from '../storage';
-import { studio, useStudio, type Page } from '../studio';
+import { CLICKS, studio, useStudio, type Page } from '../studio';
 import type { LaterId } from '../later';
 import { NOTES, SCALES } from '../tune';
 import { Icon, type IconName } from '../ui/icons';
@@ -111,15 +111,16 @@ function Microphones() {
   return <Block title="Microphone"><View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>{one('phone', 'mic', 'Phone', 'Best sound')}{one('earphones', 'phones', 'Earphones', wired ? 'Plugged in' : 'Not plugged in', !wired && chosen !== 'earphones')}{(usb || chosen === 'usb') && one('usb', 'mixer', 'USB', usb ? 'Plugged in' : 'Not plugged in')}</View></Block>;
 }
 function RecordingPart({ inside }: { inside: boolean }) {
-  const v = useStudio(), st = studio(), ms = v.settings.speakerDelayMs, volume = v.settings.clickVolume ?? 0.5, [live, setLive] = useState<number | null>(null);
+  const v = useStudio(), st = studio(), nav = useNav(), ms = v.settings.speakerDelayMs, volume = v.settings.clickVolume ?? 0.5, [live, setLive] = useState<number | null>(null);
   return <>
     <Microphones />
     <Block><View style={s.line}><View style={u.grow}><Txt style={u.rowTitle}>Delay fix</Txt><Txt style={u.note}>{ms === undefined ? 'Lines your voice up with the beat' : 'Voice on the beat'}</Txt></View>{ms !== undefined && <Txt style={{ fontWeight: '700', color: C.brand }}>{`${ms.toFixed(0)} ms`}</Txt>}<Tap label="Delay fix" onPress={askDelay} style={s.pill}><Txt style={{ fontSize: 14, fontWeight: '600' }}>Measure</Txt></Tap></View></Block>
     <Block><View style={s.line}><Txt style={[u.grow, u.rowTitle]}>Metronome</Txt>{inside && <Toggle label="Metronome" value={v.click} onChange={st.toggleClick} />}</View>
-      <View style={[s.line, { marginTop: 4 }]}><Txt style={{ fontSize: 14, color: C.soft }}>Volume</Txt><View style={u.grow}><Slider calm label="Metronome volume" value={volume} rest={0.5} onChange={setLive} onDone={(clickVolume) => { setLive(null); void st.changeSettings({ clickVolume }); }} /></View><Txt style={s.percent}>{`${Math.round((live ?? volume) * 100)}%`}</Txt></View></Block>
+      <View style={[s.line, { marginTop: 4 }]}><Txt style={{ fontSize: 14, color: C.soft }}>Volume</Txt><View style={u.grow}><Slider calm label="Metronome volume" value={volume} rest={0.5} onChange={setLive} onDone={(clickVolume) => { setLive(null); void st.changeSettings({ clickVolume }); }} /></View><Txt style={s.percent}>{`${Math.round((live ?? volume) * 100)}%`}</Txt></View>
+      <View style={{ marginTop: 8 }}><Choice value={v.settings.clickSound ?? 'beep'} items={CLICKS.map((x) => [x.id, x.name])} onPick={(x) => void st.setClickSound(x)} /></View></Block>
     <Block title="Count in before recording"><View style={{ marginTop: 8 }}><Choice value={String(v.settings.countInBars ?? 1)} items={[['0', 'Off'], ['1', '1 bar'], ['2', '2 bars']]} onPick={(n) => void st.changeSettings({ countInBars: Number(n) })} /></View></Block>
     {inside && <Block><View style={s.line}><Txt style={[u.grow, u.rowTitle]}>Snap to beat</Txt><Toggle label="Snap to beat" value={v.snap} onChange={(snap) => st.set({ snap })} /></View></Block>}
-    <Card><Soon title="Input level" note="Finds the right distance to the microphone" to="calibrate" /></Card>
+    <Card><Row title="Input level" note="Finds the right distance to the microphone" onPress={async () => { await st.stop(); nav.go({ name: 'inputLevel' }); }} /></Card>
   </>;
 }
 

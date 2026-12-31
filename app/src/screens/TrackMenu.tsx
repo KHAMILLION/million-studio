@@ -51,7 +51,7 @@ export function TrackMenu({ trackId, onClose }: { trackId: string; onClose: () =
     input: MICS.filter((x) => x.kind !== 'usb' || t.input === 'usb' || inputs.some((i) => i.kind === 'usb')).map((x) => { const here = !x.kind || x.kind === 'phone' || inputs.some((i) => i.kind === x.kind); return { label: x.name, note: here ? undefined : x.note, on: (t.input ?? '') === x.kind, disabled: !here && t.input !== x.kind, onPress: () => change({ input: x.kind || undefined }, 'Changed a track') }; }),
     mix: [
       { label: 'Volume', icon: 'gain', value: volume, more: true, onPress: () => setPage('volume') }, { label: 'Left and right', icon: 'shift', value: pan, more: true, onPress: () => setPage('pan') },
-      { label: 'Freeze', icon: 'cloud', later: true, line: true, onPress: () => st.say('Freeze comes later') }, { label: 'Solo safe', icon: 'check', later: true, onPress: () => st.say('Solo safe comes later') },
+      { label: 'Freeze', icon: 'cloud', later: true, line: true, onPress: () => st.say('Freeze comes later') }, { label: 'Solo safe', icon: 'safe', on: !!t.safe, note: 'Heard when others play alone', onPress: () => st.mix(t.id, { safe: !t.safe }) },
     ],
     volume: dotItems({ onLine: () => st.openLine(t.id, 'gainDb'), onType: () => setAsk({ what: 'gainDb', text: String(t.gainDb) }), onReset: t.gainDb || pointsOf(t, 'gainDb').length ? () => st.mix(t.id, { gainDb: 0 }) : undefined }),
     pan: dotItems({ onLine: () => st.openLine(t.id, 'pan'), onType: () => setAsk({ what: 'pan', text: String(Math.round(t.pan * 100)) }), onReset: t.pan || pointsOf(t, 'pan').length ? () => st.mix(t.id, { pan: 0 }) : undefined }),

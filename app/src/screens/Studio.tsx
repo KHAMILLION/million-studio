@@ -12,11 +12,11 @@ import { fxOn } from '../effects';
 import { newId, type LyricSection } from '../format';
 import { nameSections, SECTIONS, syllables } from '../guide';
 import { useNav } from '../nav';
-import { studio, useStudio, type Panel, type Tab } from '../studio';
+import { CLICKS, studio, useStudio, type Panel, type Tab } from '../studio';
 import { placeName, ROOT } from '../trail';
 import { tuned } from '../tune';
 import { Icon, type IconName } from '../ui/icons';
-import { Bare, Button, Dots, Menu, MenuButton, Round, Tap, Txt, u } from '../ui/parts';
+import { anchorAt, Bare, Button, Dots, Menu, MenuButton, Round, Tap, Txt, u } from '../ui/parts';
 import { Pills } from '../ui/swipe';
 import { C, colorOfTrack, shade } from '../ui/theme';
 import { useKeyboard } from '../ui/keyboard';
@@ -99,7 +99,7 @@ function FixBar() {
   return <View style={s.fix}><Bare icon="back" label="The line before" disabled={recording} onPress={() => void st.stepFix(-1)} /><View style={{ flex: 1, alignItems: 'center' }}><Txt style={{ fontWeight: '700' }}>{recording ? (v.counting ? String(v.counting) : 'Sing the red line') : 'Sing this line'}</Txt></View><Bare icon="right" label="The next line" disabled={recording} onPress={() => void st.stepFix(1)} /><Bare icon={playing ? 'stop' : 'phones'} label={playing ? 'Stop' : 'Hear this line'} disabled={recording} onPress={st.hearFix} /><Button label="Done" disabled={recording} onPress={st.closeFix} style={{ minHeight: 36, height: 36, paddingHorizontal: 14 }} /></View>;
 }
 function Transport() {
-  const v = useStudio(), st = studio(), recording = v.mode === 'recording', playing = v.mode === 'playing', { width } = useWindowDimensions(), mixing = v.mixer && v.tab === 'tracks' && !v.panel, over = v.tab !== 'tracks' || ['voice', 'effects', 'pitch'].includes(v.panel);
+  const [clicks, setClicks] = useState(false), v = useStudio(), st = studio(), recording = v.mode === 'recording', playing = v.mode === 'playing', { width } = useWindowDimensions(), mixing = v.mixer && v.tab === 'tracks' && !v.panel, over = v.tab !== 'tracks' || ['voice', 'effects', 'pitch'].includes(v.panel);
   return (
     <View style={s.transport}>
       <Bare icon="mixer" label="Mixer" on={mixing || v.strip} disabled={recording} onPress={() => { if (mixing) closeMixer(width); else if (over && v.project.tracks.length) st.set({ strip: !v.strip }); else st.set({ mixer: true, tab: 'tracks', panel: '', regionId: '' }); }} />
@@ -108,7 +108,8 @@ function Transport() {
       {recording ? <Tap label="Stop recording" onPress={() => { engine.feel('press'); void st.stop(); }} style={[s.rec, { backgroundColor: C.brandDark }]}><Icon name="stop" size={22} color={C.brand} /></Tap> : <Tap label="Record" onPress={() => { engine.feel('press'); void st.record(); }} style={s.rec} />}
       <Bare icon={playing ? 'stop' : 'play'} size={23} label={playing ? 'Stop' : 'Play'} disabled={recording} onPress={() => st.toggle()} />
       <Bare icon="redo" label="Redo" disabled={!v.canRedo || recording} onPress={st.redo} />
-      <Bare icon="metro" label={v.click ? 'Metronome is on' : 'Metronome is off'} color={v.click ? C.brand : C.white} onPress={st.toggleClick} />
+      <Tap label={v.click ? 'Metronome is on. Hold for its sound' : 'Metronome is off. Hold for its sound'} onPress={st.toggleClick} onLongPress={(x, y) => { anchorAt(x, y); setClicks(true); }} style={u.bare}><Icon name="metro" size={20} color={v.click ? C.brand : C.white} /></Tap>
+      <Menu pop title="Metronome" onClose={() => setClicks(false)} items={clicks ? CLICKS.map((x) => ({ label: x.name, on: (v.settings.clickSound ?? 'beep') === x.id, stay: true, onPress: () => void st.setClickSound(x.id) })) : null} />
     </View>
   );
 }

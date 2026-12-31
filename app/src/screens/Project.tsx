@@ -49,11 +49,11 @@ export const PROJECT_NOTE = ONE;
 /** Takes the songs out of a project file and goes to them. Nothing on the phone is replaced. */
 export async function openProjectFile(uri: string, nav: Nav): Promise<void> {
   const st = studio();
-  await st.run('Opening the song', async () => {
+  await st.run('Opening', async () => {
     await player().close();
     const r = await S.openBackup(uri), mine = st.chains(), fresh = r.presets.filter((x) => !mine.some((m) => m.id === x.id)), all = r.added + r.same;
     if (fresh.length) await st.changeSettings({ chains: [...mine, ...fresh] });
-    if (!all) { st.say('There is no song in this file'); return; }
+    if (!all) { st.say(fresh.length === 1 ? `${fresh[0].name} is in My presets` : fresh.length ? `${fresh.length} presets are in My presets` : r.presets.length ? 'You have this preset already' : 'There is no song in this file', null, fresh.length > 0); return; }
     cloud().soon();
     if (all === 1) nav.start({ name: 'home' }, { name: 'songs' }, { name: 'song', id: r.first }); else nav.start({ name: 'home' }, { name: 'songs' });
     st.say(!r.added ? (all === 1 ? 'This song is here already' : 'All of these songs are here already') : r.added === 1 ? 'The song is here' : `${r.added} songs are here`, null, r.added > 0);

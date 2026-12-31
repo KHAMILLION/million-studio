@@ -226,7 +226,7 @@ FN(jdouble, effectCost)(JNIEnv* env, jobject, jstring type) { return effectCost(
 FN(jstring, listenStart)(JNIEnv* env, jobject) { return result(env, engine().listenStart()); }
 FN(jstring, listen)(JNIEnv* env, jobject) {
   const Heard h = engine().listen();
-  return Json().add("hz", double(h.hz)).add("level", double(h.level)).done(env);
+  return Json().add("hz", double(h.hz)).add("level", double(h.level)).add("peak", double(h.peak)).done(env);
 }
 FN(jboolean, setTrackGain)(JNIEnv*, jobject, jint track, jfloat gain) { return engine().setTrackGain(track, gain); }
 FN(jboolean, setTrackPan)(JNIEnv*, jobject, jint track, jfloat pan) { return engine().setTrackPan(track, pan); }
