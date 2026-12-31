@@ -402,7 +402,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   deleteProject(project.id);
   return {
-    app: '0.12.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: '0.13.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }

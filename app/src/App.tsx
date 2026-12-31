@@ -19,7 +19,7 @@ import { Settings } from './screens/Settings';
 import { Welcome } from './screens/Welcome';
 import { StudioScreen } from './screens/Studio';
 import { runSelfTest, voiceSong } from './selftest';
-import { clearSession, lastSession, saveSession } from './storage';
+import { clearSession, lastSession, listProjects, saveSession } from './storage';
 import { studio, useStudio } from './studio';
 import { forget, goTo, screenName } from './trail';
 import { Come } from './ui/come';
@@ -36,7 +36,7 @@ export default function App() {
   const [stack, setStack] = useState<Screen[]>([]), [opening, setOpening] = useState('');
   const [shownAt] = useState(() => Date.now());
   const nav = useMemo(() => ({
-    go: (s: Screen) => { if (s.name !== 'studio') forget(screenName(s)); setStack((x) => goTo(x, s)); }, back: () => setStack((x) => (x.length > 1 ? x.slice(0, -1) : x)), close: (name: Screen['name']) => setStack((x) => (x.length > 1 && x[x.length - 1].name === name ? x.slice(0, -1) : x)), start: (...s: Screen[]) => setStack(s),
+    go: (s: Screen) => { if (s.name !== 'studio' && !HOME.includes(s.name as (typeof HOME)[number])) forget(screenName(s)); setStack((x) => goTo(x, s)); }, back: () => setStack((x) => (x.length > 1 ? x.slice(0, -1) : x)), close: (name: Screen['name']) => setStack((x) => (x.length > 1 && x[x.length - 1].name === name ? x.slice(0, -1) : x)), start: (...s: Screen[]) => setStack(s),
     out: (id: string) => setStack((x) => (x.length > 1 ? x.slice(0, -1) : [{ name: 'songs' }, { name: 'song', id }])),
   }), []);
 
@@ -53,6 +53,7 @@ export default function App() {
       if (scheme === 'millionstudio-poc' && order === 'selftest') { nav.start({ name: 'create' }); return void automaticTest(); }
       if (scheme === 'millionstudio-poc' && order === 'record') { await st.newSong('Automatic test'); nav.start({ name: 'studio' }); await st.record(); return; }
       if (scheme === 'millionstudio-poc' && order === 'voice') { const p = await voiceSong(); await st.openSong(p.id); st.set({ panel: 'pitch' }); nav.start({ name: 'studio' }); return; }
+      if (scheme === 'millionstudio-poc' && order === 'close-up') { const [x] = await listProjects(); if (x) { await st.openSong(x.id); st.set({ zoom: 400 }); st.seek(48000 * 200); nav.start({ name: 'studio' }); return; } }
       const last = await lastSession();
       // If opening it closed the app twice, stop trying: the song is safe in the list.
       if (last && (last.tries ?? 0) < 2) {

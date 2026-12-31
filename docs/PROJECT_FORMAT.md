@@ -1,8 +1,8 @@
-# Million Studio project format, version 0.12.0
+# Million Studio project format, version 0.13.0
 
 This document may be used by anyone, for any program, under CC BY 4.0. The reference implementation is `app/src/format.ts`.
 
-A project is a folder. For sharing it is packed as a zip file ending in `.million`: the project file and every sound it needs. In Google Drive a song stays a folder, because sounds are only sent once, and its project file there is called "Name of the song.million".
+A project is a folder. For sharing it is packed as a zip file ending in `.million`: the project file, its pictures and every sound it needs, but not `before.json`, `discarded.json`, `exports/` or `cache/`. In Google Drive a song stays a folder, because sounds are only sent once, and its project file there is called "Name of the song.million".
 
 | Item | Contents |
 | --- | --- |
@@ -25,7 +25,7 @@ A project is a folder. For sharing it is packed as a zip file ending in `.millio
 | `ticksPerBeat` | Musical resolution, normally 960 |
 | `tempoMap` | List of `{ tick, bpm }`. The first is at tick 0 |
 | `timeSignatures` | List of `{ tick, numerator, denominator }` |
-| `key` | May be left out. `{ root, scale, notes?, cents? }`. `root` 0 is C. `scale` is `major`, `minor`, `dorian` and so on, or `own` with the allowed notes in `notes`. `cents` is the distance from A = 440 Hz. There is one key, and every tuned track uses it |
+| `key` | May be left out. `{ root, scale, notes?, cents? }`. `root` 0 is C. `scale` is `major`, `minor`, `dorian` and so on, or `own` with the allowed notes in `notes`. `cents` is the distance from A = 440 Hz. Every tuned track without a `key` of its own uses it |
 | `master` | `{ gainDb, effects, automation }` for the whole song |
 | `assets` | Audio files: `{ id, file, kind, name, channels, frames, sampleRate }`. `kind` is `import` or `recording`. `bpm`, its own tempo, may be there. `origin` says how a sound was made from another one: `{ asset, from, length, semitones, speed, reverse, denoise }`, always from a first recording, never from another made sound |
 | `cover` | May be left out. A square JPEG inside the project folder. It belongs to the song, so every version shows it |
@@ -46,6 +46,10 @@ May be left out. `{ on, color, amount, lufs, mix }`. `color` is `clean`, `warm`,
 ### Effect preset (`preset`)
 
 May be left out. `{ id, edited? }`: the name of the preset the effects of this track come from, and whether something in them was changed by hand since. The effects themselves always stand in `effects`, so a song never needs a preset to be there.
+
+### Key of one track (`key`)
+
+May be left out. The same shape as the `key` of the song. When it is there, this track is tuned to it and not to the key of the song.
 
 ### Blend (`blend`)
 
@@ -114,7 +118,7 @@ A note is `{ tick, lengthTicks, pitch, velocity }`, with ticks counted from the 
 
 ### Song part (`parts`)
 
-May be left out. A list of `{ id, name, startFrame }` in order. Each part goes on until the next one, and the last until the song ends.
+May be left out. A list of `{ id, name, startFrame, lengthFrames }` in order. Parts never lie on each other, and there may be empty room between them.
 
 ## Rules for programs
 
@@ -146,3 +150,4 @@ Sound is placed in frames and notes in ticks. A vocal must stay exactly where it
 | 0.10.0 | `color` ("#5AA9FF") and `input` ("phone", "earphones", "usb") on a track, and lyrics whose `kind` and `name` are empty. All may be left out |
 | 0.11.0 | Tracks of type `group` and `shared`, `out` and `sends` on a track, `key` on an effect, automation of switches, shares and pitch correction, and song `parts`. All may be left out |
 | 0.12.0 | A clip may be longer than its sound. It is silent there |
+| 0.13.0 | `lengthFrames` on a song part. Older parts go on until the next one, and the last until the song ends. `key` on a track, which may be left out |

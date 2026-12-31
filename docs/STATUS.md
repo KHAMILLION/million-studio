@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 30 December 2026, version 0.12.0.
+Last updated: 31 December 2026, version 0.13.0.
 
 A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
 
@@ -66,7 +66,13 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Groups and shared effects | Engine tests: volumes add up exactly, solo is heard all the way, another way while playing does not click. A shared reverb, echo or chorus gives exactly what it would add on the track itself |
 | A compressor or gate that listens to another track | Engine test: the bass goes down with the kick, whichever track comes first |
 | Finding the lines of a voice by its pauses, singing one again | Editing tests, preview, self test |
-| Song parts on the ruler | Editing tests, preview |
+| Song parts with a beginning and an end: moved, made longer, cut by another | Editing tests, preview |
+| A key for each track, or for all | Tuning tests, preview |
+| Waves that stay at every zoom and place, also in clips of many pieces | Preview, at four zooms and four places |
+| Sounds and `.million` files shared into the app, one or several at once | Tests for the names and kinds, preview, and a shared sound on the virtual phone. Not tried from WhatsApp or a file app on a real phone |
+| Greetings: 1,029 lines, none twice until all that fit were seen, with days of the year | Greeting tests |
+| Photo of the artist | Preview. Picking a real photo needs a real phone to prove |
+| Cover drawn for a song without a picture, on the lock screen | Written, looked at on the virtual phone |
 | Clips that cut what is under them, clips longer than their sound, merging, choosing several with a frame | Editing tests, engine test for the silent end, preview |
 | Save, Discard and Undo of a discard | Preview, storage tests. A crash loses nothing either way |
 | Autotune styles that fade to nothing | Engine test: at Untouched no difference to the recorded voice is measured in any style, at a tenth of the knob it differs by 1.7 to 2.9 dB, and it grows from there |
@@ -82,7 +88,7 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Loudness and peak measurement | Matches the reference values of ITU-R BS.1770 |
 | MP3 and WAV import | Five real kinds of MP3 match the original sound |
 | Takes in groups, picking takes by part, split, trim, copy, move, fades | Editing tests, and 10,000 random edits that always leave a song that can be saved |
-| Project format 0.12, with an upgrade from 0.11, 0.10, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2 and 0.1 | Format tests |
+| Project format 0.13, with an upgrade from 0.12, 0.11, 0.10, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2 and 0.1 | Format tests |
 | Export progress across all files and steps, and cancelling | Engine tests, and the computer preview |
 | Last session, deleted songs, earlier versions | Storage tests |
 | The screens and gestures | A computer preview with a pretend engine: hold and drag, snap, trim, mixer order, undo, and being killed during a recording and while writing |
@@ -95,7 +101,7 @@ See the newest release for the result of its own run. A release is only made whe
 
 | Feature | What is missing |
 | --- | --- |
-| Everything new in 0.5.0 to 0.12.0 on a real phone | Not measured |
+| Everything new in 0.5.0 to 0.13.0 on a real phone | Not measured |
 | Signing in with Google | Written the way Android offers it, without any library of Google. It needs a phone with a Google account, so it has never run. The owner's phone will be the first |
 | Songs in Google Drive while the app is closed | Not there. It goes on when the app is opened again, from where it stopped |
 | Clip changes, covers and tempo finding from 0.3.0 and 0.4.0 on a real phone | Not measured. The engine test covers them |

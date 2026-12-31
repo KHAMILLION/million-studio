@@ -162,7 +162,7 @@ export function TakesPanel() {
       <KeptScroll id={`${placeName(v)}${r.id}/`} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16 }}>
         <View style={[s.between, { marginBottom: 8, alignItems: 'center' }]}><Txt style={{ fontWeight: '600', fontSize: 14 }}>You will hear</Txt>
           <View style={s.cuts}>{[1, 2, 4, 8].map((n) => <Tap key={n} label={`Cut into ${n} ${n === 1 ? 'part' : 'parts'}`} on={cut === n} onPress={() => setCut(n)} style={[s.cut, cut === n && { backgroundColor: C.white }]}><Txt style={{ fontSize: 13, fontWeight: '700', color: cut === n ? C.black : C.white }}>{n}</Txt></Tap>)}</View></View>
-        <View style={s.cells}>{cells.map((i) => <View key={i} style={{ width: cell }}><View style={[s.cell, { backgroundColor: heard[i] ? color : C.clip }]}>{piece(heard[i], i, C.ink, 56)}</View>{cut < 8 && <Txt style={s.cellName} lines={1}>{r.group.takes.find((k) => k.id === heard[i])?.name ?? 'Silence'}</Txt>}</View>)}</View>
+        <View style={s.cells}>{cells.map((i) => <View key={i} style={{ width: cell }}><View style={[s.cell, { backgroundColor: heard[i] ? color : C.clip }]}>{piece(heard[i], i, C.ink, 56)}</View>{cut < 8 && <Txt style={[s.cellName, { color }]} lines={1}>{r.group.takes.find((k) => k.id === heard[i])?.name ?? 'Silence'}</Txt>}</View>)}</View>
         {[...r.group.takes].reverse().map((t) => (
           <View key={t.id} style={{ marginTop: 10 }}>
             <View style={[s.between, { alignItems: 'center' }]}><Txt style={{ fontSize: 14, fontWeight: '600' }}>{t.name}</Txt><Dots label={`Options for ${t.name}`} onPress={() => setMenu(t.id)} /></View>

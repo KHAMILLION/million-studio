@@ -99,6 +99,18 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 92 | The first start asks for the artist name, what they do and their age group. It stays on the phone | `screens/Welcome.tsx` |
 | 93 | Tapping the clock changes what it counts: time, bars, milliseconds or film frames | `ui/time.ts` |
 | 94 | Things come in from the top with a short fade | `ui/come.tsx` |
+| 95 | A key change counts for one track. Settings, Song changes it for all | `keyOf`, `setKey` in `tune.ts` and their tests |
+| 96 | Everything that belongs to a track has the colour of the track | The gesture checks |
+| 97 | There is no automatic microphone: Phone or Earphone, and USB only while one is plugged in | `screens/Panels.tsx` |
+| 98 | Song parts are moved and made longer like clips, begin beside the last one, and have nothing to do with the loop | `sections.ts`, `tests/edit.test.ts` |
+| 99 | Bar lines get finer close up, with a shade every four bars. Things click into the lines that can be seen | `gridLine` in `edit.ts` |
+| 100 | The app stands in the share menu of the phone for any sound or video, asks for the name and opens the song | `Incoming.kt`, `received.ts`, the virtual phone |
+| 101 | Every song can be shared as a `.million` file, also from the export page, with a line that says what it is. Sending to a friend inside the app is marked Later | `screens/Project.tsx` |
+| 102 | The first start takes several occupations, and a photo that can be skipped. The photo can be changed or removed in Account | `screens/Welcome.tsx`, `ui/Avatar.tsx` |
+| 103 | A new greeting every time, from more than 1,000 lines written for this app, with the days of the year. For any gender, not childish | `lines.ts`, `greeting.ts` and its tests |
+| 104 | Back, and every tab, opens where it was left, without a jump | `ui/keep.tsx`, the gesture checks |
+| 105 | A press on the empty side of a track only chooses it. Only FX opens the effects | The gesture checks |
+| 106 | Paste, and a mark, never move the screen | The gesture checks |
 
 Also standing: everything works without internet and without an account; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 

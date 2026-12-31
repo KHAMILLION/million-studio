@@ -105,6 +105,14 @@ Every edit is written down at once, so a crash loses nothing. Text is written ha
 
 The song player belongs to an Android service (`PlayerService.kt`) that shows the card in the notifications and on the lock screen, with pause, next, previous and the place in the song. The service holds no sound itself: it asks the engine where it is twice a second and passes the buttons on. It ends when the player is closed, or ten minutes after a pause. Pulling out the earphones pauses. The studio does not play on outside, and a recording ends when the app is left.
 
+## Files from other apps
+
+`app.json` tells Android which files the app takes: any sound, any video, and `.million` files. `Incoming.kt` keeps what was shared until the interface asks, so nothing is lost when the app was closed. The interface decides by name and content whether it is a project or a sound (`received.ts`), asks about a song with open changes first, and then for the name. A file that cannot be read leaves no song behind.
+
+## What is drawn
+
+A clip only draws the part of its wave that can be seen, with some room on both sides. A clip as wide as a whole song close up would be larger than Android can draw, and vanish.
+
 ## Adding iPhone later
 
 Write one class that implements `AudioDevice` (`native/million-core/include/million/audio_device.h`) with Core Audio, and one Swift module that offers the same functions as `MillionEngineModule.kt`. The engine, effects, project format, editing steps and most of the screen stay as they are. The tests' `SimDevice` is already a second implementation of that interface, which shows the boundary holds.
@@ -125,4 +133,4 @@ The app suggests a level from the phone's memory, and the user can change it. A 
 
 - A recording larger than 4 GB is not supported. That is over 8 hours.
 - Takes stop when the app goes to the background, because Android silences the microphone then.
-- There is no limiter on the song. Export counts samples that are too loud and says so.
+- Without mastering there is no limiter on the song. Export counts samples that are too loud and says so.

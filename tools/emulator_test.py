@@ -66,6 +66,8 @@ def main():
     failed += not killed_while_recording()
     screenshots()
     pitch()
+    sharing()
+    welcome()
     return 1 if failed else 0
 
 
@@ -128,8 +130,6 @@ def killed_while_recording():
 
 def screenshots():
     """Pictures of the real screens, and a check that the buttons can be found."""
-    # The first start asks for a name once.
-    shot("0-welcome"); note("The first start asks who is here", tap("Skip for now", 3))
     tap("Close panel")
     # A tap in the middle of the first track picks the clip that was just recorded.
     x0, y0, x1, y1 = bounds("Timeline with 1 tracks")
@@ -199,7 +199,7 @@ def screenshots():
     background()
     step("10-song-menu", "Options for this song")
     for _ in range(2): adb("shell", "input", "keyevent", "BACK"); time.sleep(1.5)
-    step("11-create", "Create"); step("11-account", "Account"); step("11-google", "Sign in with Google", 6); adb("shell", "input", "keyevent", "BACK"); time.sleep(2); shot("11-google-back"); step("11-backup", "Back up all songs", 5); adb("shell", "input", "keyevent", "BACK"); time.sleep(1); step("11-home", "Home"); tap("Continue", 3); step("11-new-track", "Add track", last=True); step("11-drums", "Drum machine")
+    step("11-create", "Create"); step("11-account", "Account"); step("11-google", "Sign in with Google", 6); adb("shell", "input", "keyevent", "BACK"); time.sleep(2); shot("11-google-back"); step("11-backup", "Share all songs", 5); adb("shell", "input", "keyevent", "BACK"); time.sleep(1); step("11-home", "Home"); tap("Continue", 3); step("11-new-track", "Add track", last=True); step("11-drums", "Drum machine")
 
 
 def background():
@@ -218,6 +218,35 @@ def background():
     adb("shell", "input", "keyevent", "127"); time.sleep(1)
     adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1", check=False); time.sleep(3); shot("10-back-inside")
     fatal = [l for l in adb("logcat", "-d", "-v", "raw", check=False).splitlines() if "FATAL EXCEPTION" in l or "ForegroundService" in l]; print("\n".join(fatal[:10]))
+
+
+def sharing():
+    """Another app shares a sound: it becomes a song. Then that long song is looked at from close up."""
+    import math, struct, wave
+    for kind, action in (("audio/mpeg", "SEND"), ("audio/x-wav", "SEND"), ("audio/mp4", "SEND"), ("audio/ogg", "SEND"), ("audio/flac", "SEND"), ("video/mp4", "SEND"), ("application/octet-stream", "SEND"), ("audio/mpeg", "SEND_MULTIPLE"), ("application/octet-stream", "VIEW")):
+        found = adb("shell", "cmd", "package", "query-activities", "--brief", "-a", f"android.intent.action.{action}", *(["-d", "content://any/1"] if action == "VIEW" else []), "-t", kind, check=False)
+        note(f"The share menu lists the app for {kind}, {action}", PACKAGE in found)
+    with wave.open("build/shared beat 100bpm.wav", "wb") as f:
+        f.setnchannels(1); f.setsampwidth(2); f.setframerate(8000)
+        f.writeframes(b"".join(struct.pack("<h", int(12000 * math.exp(-6 * ((i / 8000) % 0.6)) * math.sin(i * 0.4))) for i in range(8000 * 240)))
+    adb("push", "build/shared beat 100bpm.wav", "/sdcard/Music/shared beat 100bpm.wav")
+    adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary", check=False); time.sleep(4)
+    ids = re.findall(r"_id=(\d+)", adb("shell", "content", "query", "--uri", "content://media/external/audio/media", "--projection", "_id:_display_name", check=False))
+    print("      sounds on the phone:", ids)
+    if not ids: return
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.SEND", "-t", "audio/x-wav", "--eu", "android.intent.extra.STREAM", f"content://media/external/audio/media/{ids[-1]}", "--grant-read-uri-permission", "-p", PACKAGE)
+    time.sleep(9); shot("13-shared-name"); note("A shared sound asks for the name of the song", tap("Create", 14, True)); shot("13-shared-in"); note("And is in the studio", bounds("Timeline with 1 tracks") != (0, 300, 1080, 1500))
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "millionstudio-poc://close-up", PACKAGE); time.sleep(9); shot("13-close-up")
+
+
+def welcome():
+    """What somebody sees who opens the app for the first time."""
+    adb("shell", "pm", "clear", PACKAGE); adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1", check=False); time.sleep(7); shot("0-welcome")
+    note("The first start asks who is here", tap("Artist name", 1)); adb("shell", "input", "text", "Khamillion"); time.sleep(1); adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Singer", 1); tap("Rapper", 1); shot("0-welcome-filled")
+    for _ in range(2): adb("shell", "input", "swipe", "300", "1000", "300", "200", "400"); time.sleep(1)
+    tap("Next", 2); shot("0-welcome-photo"); tap("Skip for now", 3); shot("0-welcome-home")
 
 
 def pitch():

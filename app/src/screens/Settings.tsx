@@ -160,7 +160,7 @@ function EnginePart({ inside }: { inside: boolean }) {
 }
 function AboutPart() {
   const nav = useNav(), d = studio().phone;
-  return <Card><Row title="Million Studio" note="Test version 0.12.0. Works without internet. No adverts." /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /></Card>;
+  return <Card><Row title="Million Studio" note="Test version 0.13.0. Works without internet. No adverts." /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /></Card>;
 }
 
 // ---- The pages ----
