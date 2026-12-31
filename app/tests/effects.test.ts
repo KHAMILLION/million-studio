@@ -51,7 +51,7 @@ test('blend: all of a chain is the chain, none of it is the voice as it was, and
       const v = e.params;
       if (e.type === 'million.eq') assert.deepEqual([v.lowCutHz, v.lowGainDb, v.midGainDb, v.highGainDb].map(Math.abs), [20, 0, 0, 0]);
       else if (e.type === 'million.compressor') assert.deepEqual([v.ratio, Math.abs(v.makeupDb)], [1, 0]);
-      else if (e.type === 'million.deesser') assert.equal(v.amount, 0); else if (e.type === 'million.gate') assert.equal(v.rangeDb, 0); else if (e.type === 'million.limiter') assert.equal(v.gainDb, 0); else if (e.type === 'million.wide') assert.deepEqual([v.width, v.bassHz], [1, 20]); else assert.equal(v.mix, 0);
+      else if (e.type === 'million.deesser') assert.equal(v.amount, 0); else if (e.type === 'million.gate') assert.equal(v.rangeDb, 0); else if (e.type === 'million.limiter') assert.equal(v.gainDb, 0); else if (e.type === 'million.rattle') assert.equal(v.depth, 0); else if (e.type === 'million.wide') assert.deepEqual([v.width, v.bassHz], [1, 20]); else assert.equal(v.mix, 0);
     }
     assert.equal(save(F.setBlend(p, id(p), 0.5)).project.tracks[0].blend, 0.5); assert.equal(voice(F.setBlend(p, id(p), 1)).blend, undefined); assert.equal(voice(p).preset?.edited, undefined);
   }

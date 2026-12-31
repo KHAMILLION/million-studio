@@ -20,12 +20,14 @@ const pt = (frame: number, value: number, curve: AutomationPoint['curve'] = 'lin
 const again = (p: Project) => { assert.deepEqual({ ...parseProject(serialiseProject(p)).project, modifiedAt: '' }, { ...JSON.parse(JSON.stringify(p)), modifiedAt: '' }); };
 
 test('every knob of a track can have a line, and says its value on both ways', () => {
-  let p = song(); const id = voice(p).id;
-  for (const u of UNITS) p = addEffect(p, id, u)!.project;
-  p = changeTune(p, id, { style: 'duet' });
-  const all = targetsOf(p, voice(p)); assert.equal(new Set(all.map((x) => x.id)).size, all.length);
-  assert.equal(all.length, 2 + 6 + UNITS.reduce((n, u) => n + u.knobs.length + 1, 0));
-  for (const g of all) for (const x of [0, 0.25, 0.5, 1]) if (!g.step) assert.ok(Math.abs(g.place(g.value(x)) - x) < 0.01, `${g.id} ${x}`);
+  for (const some of [UNITS.slice(0, 10), UNITS.slice(10)]) {
+    let p = song(); const id = voice(p).id;
+    for (const u of some) p = addEffect(p, id, u)!.project;
+    p = changeTune(p, id, { style: 'duet' });
+    const all = targetsOf(p, voice(p)); assert.equal(new Set(all.map((x) => x.id)).size, all.length);
+    assert.equal(all.length, 2 + 6 + some.reduce((n, u) => n + u.knobs.length + 1, 0));
+    for (const g of all) for (const x of [0, 0.25, 0.5, 1]) if (!g.step) assert.ok(Math.abs(g.place(g.value(x)) - x) < 0.01, `${g.id} ${x}`);
+  }
 });
 test('points are added, moved between their neighbours and read back', () => {
   const a = addPoint([], 48000, -6), b = addPoint(a.points, 0, 0), c = addPoint(b.points, 96000, -12);
@@ -70,10 +72,12 @@ test('a compressor can listen to another track, and forgets it when that one is 
   let p = song(); const id = p.tracks[0].id, kick = newTrack('Kick'); p = addEffect({ ...p, tracks: [...p.tracks, kick] }, id, UNITS.find((u) => u.id === 'comp')!)!.project; p = setListen(p, id, p.tracks[0].effects[0].id, kick.id);
   assert.equal(toEngineSong(p, (a) => a.file).song.tracks[0].effects[0].key, 2); assert.equal(settleRoutes(p), p); again(p); assert.ok(canListen('million.gate') && !canListen('million.eq')); assert.equal(settleRoutes({ ...p, tracks: p.tracks.slice(0, 2) }).tracks[0].effects[0].key, undefined);
 });
-test('song parts: a new one stands beside the last, they move and stretch like clips, and keep their bars with the tempo', () => {
+test('song parts: a new one begins at the line and is one bar long, they move and stretch like clips, and keep their bars with the tempo', () => {
   let p = song(); const bar = 96000, at = (q: typeof p) => partsOf(q).map((x) => [x.name, x.startFrame / bar, x.lengthFrames / bar]); p = addPart(p, bar, partName(p, 'Intro')).project;
-  // Wherever the line is, the next ones follow the last.
-  for (const n of ['Verse', 'Chorus', 'Verse']) p = addPart(p, 3 * bar, partName(p, n)).project;
+  assert.deepEqual(at(p), [['Intro', 1, 1]]); p = setPart(p, partsOf(p)[0].id, bar, 9 * bar);
+  for (const [i, n] of ['Verse', 'Chorus', 'Verse'].entries()) { const r = addPart(p, (9 + i * 8) * bar, partName(p, n)); assert.equal(partsOf(r.project).find((x) => x.id === r.id)!.lengthFrames, bar); p = setPart(r.project, r.id, (9 + i * 8) * bar, (17 + i * 8) * bar); }
+  // The line may be anywhere, also inside another part or between two lines.
+  const odd = addPart(p, 12345, 'Break'); assert.deepEqual([partsOf(odd.project)[0].name, partsOf(odd.project)[0].startFrame, partsOf(odd.project)[0].lengthFrames], ['Break', 12345, bar]);
   assert.deepEqual(at(p), [['Intro', 1, 8], ['Verse', 9, 8], ['Chorus', 17, 8], ['Verse 2', 25, 8]]); again(p);
   const [intro, verse, chorus] = partsOf(p);
   assert.equal(partEnd(verse), 17 * bar); assert.deepEqual(loopOf(loopPart(p, verse)), { on: true, start: 9 * bar, end: 17 * bar }); assert.deepEqual(at(setTempo(p, 60))[1], ['Verse', 18, 16]);

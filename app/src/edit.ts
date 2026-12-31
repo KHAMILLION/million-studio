@@ -131,6 +131,21 @@ const single = (id: string, asset: Asset, startFrame: number, sourceStart: numbe
   const take = { id: `${id}.t`, name: asset.name, asset: asset.id, atFrame: startFrame - sourceStart };
   return { id, startFrame, lengthFrames, gainDb: 0, fadeInFrames: 0, fadeOutFrames: 0, takes: [take], parts: [{ startFrame, take: take.id }] };
 };
+/** One sound as a clip on a track, from `skip` of its file on. */
+export function laySound(p: Project, trackId: string, asset: Asset, at: number, skip: number, long: number): { project: Project; id: string } {
+  const g = single(newId('c'), asset, at, skip, long);
+  return { project: cutUnder(mapTrack(p, trackId, (t) => write(p, t, g)), [g.id]), id: g.id };
+}
+export const soundOf = (name: string): Track => newTrack(name, 'audio', 'other');
+/** The piece of a first recording that a clip plays where it begins, whatever was done to it since. */
+export function pieceOf(p: Project, id: string, most: number): { asset: Asset; from: number; length: number; semitones: number } | null {
+  const r = findRegion(p, id)?.region, clip = r?.clips.find((c) => c.type === 'audio'), a = clip && p.assets.find((x) => x.id === clip.asset);
+  if (!r || !clip || !a) return null;
+  const o = originOf(a), base = p.assets.find((x) => x.id === o.asset), long = Math.min(most, clip.lengthFrames);
+  if (!base) return null;
+  const from = Math.round(o.reverse ? o.from + o.length - (clip.sourceStartFrame + long) * o.speed : o.from + clip.sourceStartFrame * o.speed);
+  return { asset: base, from: Math.max(0, from), length: Math.min(base.frames - Math.max(0, from), Math.round(long * o.speed)), semitones: o.semitones };
+}
 const erase = (t: Track, id: string): Track => ({ ...t, takeGroups: t.takeGroups.filter((g) => g.id !== id), clips: t.clips.filter((c) => c.id !== id && !(c.type === 'audio' && c.group === id)) });
 
 /** Puts parts in order, drops useless ones, and starts the first where the group starts. */

@@ -9,13 +9,14 @@ import type { IconName } from './ui/icons';
 // anything, and every one says "Later".
 
 export type LaterId = 'automation' | 'routing' | 'align' | 'warp' | 'timefx' | 'modulators' | 'chords' | 'snapshots' | 'suite' | 'slicer' | 'arranger'
-  | 'drums' | 'instrument' | 'roll' | 'library' | 'hearing' | 'calibrate' | 'keyboard' | 'history';
+  | 'drums' | 'instrument' | 'roll' | 'library' | 'keys' | 'hearing' | 'calibrate' | 'keyboard' | 'history';
 export interface Coming { id: LaterId; name: string; note: string; icon: IconName; /** Works already. */ ready?: boolean }
 /** The tools for people who know what they are after. They have the Advanced tab to themselves. */
 export const PRO: Coming[] = [
   { id: 'automation', name: 'Automation', note: 'Every move, written on the song', icon: 'curve', ready: true },
   { id: 'routing', name: 'Routing', note: 'Groups and shared effects', icon: 'route', ready: true },
   { id: 'align', name: 'Vocal Align', note: 'Doubles tight on the lead', icon: 'align', ready: true },
+  { id: 'keys', name: 'Play on Keys', note: 'Any sound becomes an instrument', icon: 'keys', ready: true },
   { id: 'warp', name: 'Time Warp', note: 'Pull any beat into place', icon: 'stretch' },
   { id: 'timefx', name: 'Time FX', note: 'Stops, stutters and half speed', icon: 'time', ready: true },
   { id: 'modulators', name: 'Modulators', note: 'Make any knob move by itself', icon: 'sine' },

@@ -275,7 +275,7 @@ export function NewTrack() {
   return (
     <Sheet title="New track" close onClose={shut}>
       <View style={{ paddingHorizontal: 22 }}>
-          {item('mic', 'Record vocals', voice, 'main')}{item('note', 'Import audio', bring('beat'))}{item('image', 'Sound from a video', bring('beat'))}{item('tune', 'Effect for this track', effect)}
+          {item('mic', 'Record vocals', voice, 'main')}{item('note', 'Import audio', bring('beat'))}{item('image', 'Sound from a video', bring('beat'))}{item('folder', 'Milli Sounds', () => { shut(); studio().set({ tab: 'tracks', panel: 'sounds', mixer: false }); })}{item('keys', 'Play a sound on keys', () => { shut(); studio().set({ tab: 'advanced', page: 'keys', panel: '', mixer: false }); })}{item('tune', 'Effect for this track', effect)}
           {item('pads', 'Drum machine', soon('drums'), 'later')}{item('keys', 'Instrument', soon('instrument'), 'later')}{item('folder', 'Sound library', soon('library'), 'later')}
       </View>
     </Sheet>

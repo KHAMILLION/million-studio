@@ -506,6 +506,7 @@ class Wide : public Effect {
   std::array<int, 3> at_{};
   Biquad side_, soft_;
 };
+#include "effects_more.h"
 }  // namespace
 
 std::unique_ptr<Effect> makeEffect(const std::string& t) {
@@ -520,6 +521,15 @@ std::unique_ptr<Effect> makeEffect(const std::string& t) {
   if (t == "million.drive") return std::make_unique<Drive>();
   if (t == "million.motion") return std::make_unique<Motion>();
   if (t == "million.wide") return std::make_unique<Wide>();
+  if (t == "million.voice") return std::make_unique<Voice>();
+  if (t == "million.muffle") return std::make_unique<Muffle>();
+  if (t == "million.smash") return std::make_unique<Smash>();
+  if (t == "million.shimmer") return std::make_unique<Shimmer>();
+  if (t == "million.stack") return std::make_unique<Stack>();
+  if (t == "million.rattle") return std::make_unique<Rattle>();
+  if (t == "million.chop") return std::make_unique<Chop>();
+  if (t == "million.backwards") return std::make_unique<Backwards>();
+  if (t == "million.lofi") return std::make_unique<Lofi>();
   return nullptr;
 }
 
@@ -535,6 +545,15 @@ std::vector<ParamInfo> effectParams(const std::string& t) {
   if (t == "million.drive") return kDrive;
   if (t == "million.motion") return kMotion;
   if (t == "million.wide") return kWide;
+  if (t == "million.voice") return kVoice;
+  if (t == "million.muffle") return kMuffle;
+  if (t == "million.smash") return kSmash;
+  if (t == "million.shimmer") return kShimmer;
+  if (t == "million.stack") return kStack;
+  if (t == "million.rattle") return kRattle;
+  if (t == "million.chop") return kChop;
+  if (t == "million.backwards") return kBack;
+  if (t == "million.lofi") return kLofi;
   return {};
 }
 

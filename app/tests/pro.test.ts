@@ -96,7 +96,7 @@ test('a mix is kept, brought back in part or whole, and never touches the clips'
 });
 test('whole parts of the song change places, with clips, takes, lines and plays with time', () => {
   let p = song(); const id = voice(p).id;
-  p = addPart(p, 0, 'Intro').project; p = setPart(p, partsOf(p)[0].id, 0, S * 4); for (const n of ['Verse', 'Chorus']) p = addPart(p, 0, n).project; p = setPart(p, partsOf(p)[2].id, S * 12, S * 20); p = setPart(p, partsOf(p)[1].id, S * 4, S * 12);
+  p = addPart(p, 0, 'Intro').project; p = setPart(p, partsOf(p)[0].id, 0, S * 4); for (const [n, a, b] of [['Verse', 4, 12], ['Chorus', 12, 20]] as const) { const r = addPart(p, S * a, n); p = setPart(r.project, r.id, S * a, S * b); }
   p = setPoints(p, id, 'gainDb', [pt(0, -20), pt(S * 6, -6, 'smooth'), pt(S * 14, 0), pt(S * 30, -12)]); p = addTime(p, S * 13, id, 'stop').project;
   assert.deepEqual(stretches(p).map((x) => [x.name, x.from / S, x.to / S]), [['Intro', 0, 4], ['Verse', 4, 12], ['Chorus', 12, 20], ['', 20, 60]]);
   const q = moveStretch(p, 2, 1); again(q); assert.equal(songLength(q), songLength(p)); assert.deepEqual(partsOf(q).map((x) => [x.name, x.startFrame / S]), [['Intro', 0], ['Chorus', 4], ['Verse', 12]]);

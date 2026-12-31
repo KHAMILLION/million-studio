@@ -15,6 +15,7 @@
 #include "million/pitch.h"
 #include "million/tempo.h"
 #include "million/align.h"
+#include "million/sounds.h"
 #include "million/treat.h"
 
 using namespace million;
@@ -208,7 +209,7 @@ TEST(reverb, "Reverb: fades by 60 dB in the time it is set to, and never runs aw
   CHECK(std::isfinite(peak)); CHECK(peak < 20);
 }
 TEST(wild, "Effects: extreme settings and loud noise stay finite") {
-  for (const char* t : {"million.eq", "million.compressor", "million.delay", "million.reverb", "million.limiter", "million.deesser", "million.gate", "million.heat", "million.drive", "million.motion", "million.wide"})
+  for (const char* t : {"million.eq", "million.compressor", "million.delay", "million.reverb", "million.limiter", "million.deesser", "million.gate", "million.heat", "million.drive", "million.motion", "million.wide", "million.voice", "million.muffle", "million.smash", "million.shimmer", "million.stack", "million.rattle", "million.chop", "million.backwards", "million.lofi"})
     for (int hi = 0; hi < 2; ++hi) {
       auto fx = makeEffect(t); fx->prepare(48000);
       for (auto& p : effectParams(t)) { fx->set(p.name, hi ? 1e9f : -1e9f); fx->set(p.name, NAN); }
@@ -1059,6 +1060,90 @@ TEST(wide, "Wide: spreads one microphone, and on a single speaker the voice is w
   std::cout << "    the sides are " << 10 * std::log10(apart / all) << " dB below the middle\n"; CHECK(apart > 0.03 * all); CHECK(worst < 1e-5);
   for (size_t i = 0; i + 1 < x.size(); i += 2) x[i + 1] = 0; y = through("million.wide", x, {{"width", 0.0f}}); for (size_t i = 0; i + 1 < y.size(); i += 2) if (std::fabs(y[i] - y[i + 1]) > 1e-6f) { CHECK(false); break; }
 }
+// ---- Other voices, layers, broken speakers ----
+static std::vector<float> both(const std::vector<float>& x) { std::vector<float> y(x.size() * 2); for (size_t i = 0; i < x.size(); ++i) y[2 * i] = y[2 * i + 1] = x[i]; return y; }
+TEST(voice, "Voice: moves the pitch by exact half tones, the throat without the pitch, tunes to the nearest note and holds one note as a robot") {
+  const auto x = both(sing(phrase(55, {0, 4, 7, 2})));
+  const auto was = notesOf(x, 4);
+  for (float by : {-12.0f, -5.0f, 0.0f, 4.0f, 7.0f, 12.0f}) { const auto now = notesOf(through("million.voice", x, {{"pitch", by}}), 4); double worst = 0; for (size_t i = 0; i < 4; ++i) worst = std::max(worst, std::fabs(now[i] - was[i] - by)); std::cout << "    " << by << " half tones: off by at most " << worst * 100 << " cents\n"; CHECK(worst < 0.15); }
+  const auto grown = through("million.voice", x, {{"formant", 6.0f}}); const auto g = notesOf(grown, 4); for (size_t i = 0; i < 4; ++i) NEAR(g[i], was[i], 0.1);
+  auto bright = [](const std::vector<float>& s) { double low = 0, high = 0; const auto m = side(s, 0); for (double hz = 200; hz < 5000; hz += 98) { const double v = strength(m, hz, 9600, 19200); (hz < 1500 ? low : high) += v * v; } return 10 * std::log10(high / low); };
+  std::cout << "    a smaller throat is " << bright(grown) - bright(x) << " dB brighter\n"; CHECK(bright(grown) > bright(x) + 2);
+  const auto tuned = notesOf(through("million.voice", x, {{"mode", 1.0f}}), 4); for (double n : tuned) NEAR(n, std::round(n), 0.12);
+  for (float to : {0.0f, 7.0f}) for (double n : notesOf(through("million.voice", x, {{"mode", 2.0f}, {"pitch", to}}), 4)) NEAR(n, 60 + to, 0.12);
+  const auto same = through("million.voice", x, {{"mix", 0.0f}}); double worst = 0; for (size_t i = 0; i < x.size(); ++i) worst = std::max(worst, std::fabs(double(same[i]) - x[i])); CHECK(worst < 1e-6);
+  const double change = db(rms(through("million.voice", x, {}), 9600) / rms(x, 9600)); std::cout << "    unmoved it is " << change << " dB from the voice that went in\n"; CHECK(std::fabs(change) < 2);
+}
+TEST(muffle, "Muffle: left takes the top away, right the bottom, the middle nothing, and it sweeps without a click") {
+  const auto lo = sine(150, 48000, 0.2f, 2), hi = sine(6000, 48000, 0.2f, 2);
+  auto left = [&](const std::vector<float>& x, float to) { return db(rms(through("million.muffle", x, {{"sweep", to}}), 24000) / rms(x, 24000)); };
+  std::cout << "    left: low " << left(lo, -0.7f) << " dB, high " << left(hi, -0.7f) << " dB; right: low " << left(lo, 0.7f) << " dB, high " << left(hi, 0.7f) << " dB\n";
+  CHECK(left(hi, -0.7f) < -30); CHECK(left(lo, -0.7f) > -1.5); CHECK(left(lo, 0.7f) < -30); CHECK(left(hi, 0.7f) > -1.5); NEAR(left(lo, 0), 0, 0.05); NEAR(left(hi, 0), 0, 0.05);
+  auto fx = makeEffect("million.muffle"); fx->prepare(48000); fx->set("sweep", -1.0f); auto x = lo; for (size_t i = 0; i + 1 < x.size(); i += 480) { fx->set("sweep", -1 + 2 * float(i) / float(x.size())); fx->process(&x[i], int(std::min<size_t>(480, x.size() - i) / 2)); } double jump = 0; for (size_t i = 2; i < x.size(); ++i) jump = std::max(jump, std::fabs(double(x[i]) - x[i - 2])); CHECK(jump < 0.02);
+}
+TEST(smash, "Smash: louder than the speaker can take, with overtones, never over the top, and no lean to one side") {
+  const auto x = sine(220, 48000, 0.2f, 2);
+  for (float push : {0.2f, 0.6f, 1.0f}) { const auto y = side(through("million.smash", x, {{"push", push}, {"fuzz", 0.7f}}), 0); double top = 0, dc = 0; for (size_t i = 24000; i < y.size(); ++i) { top = std::max(top, std::fabs(double(y[i]))); dc += y[i]; } const double over = db(std::max(strength(y, 440, 24000, 20000), strength(y, 660, 24000, 20000)) / strength(y, 220, 24000, 20000)); std::cout << "    " << push << ": peak " << top << ", overtones " << over << " dB\n"; CHECK(top < 1.2); CHECK(over > -20); CHECK(std::fabs(dc / double(y.size() - 24000)) < 0.01); }
+}
+TEST(shimmer, "Shimmer: what goes round comes back an octave higher, it dies away, and Freeze keeps it standing") {
+  std::vector<float> x(48000 * 2 * 8); for (size_t f = 0; f < 48000; ++f) x[2 * f] = x[2 * f + 1] = float(0.4 * std::sin(2 * M_PI * 440 * double(f) / 48000) * std::min(1.0, double(48000 - f) / 2000));
+  const auto plain = side(through("million.shimmer", x, {{"shine", 0.0f}, {"mix", 1.0f}, {"decaySec", 5.0f}}), 0), high = side(through("million.shimmer", x, {{"shine", 0.9f}, {"mix", 1.0f}, {"decaySec", 5.0f}}), 0);
+  auto octave = [](const std::vector<float>& y) { double a = 0, b = 0; for (double d = -12; d <= 12; d += 3) { a = std::max(a, strength(y, 440 + d, 96000, 24000)); b = std::max(b, strength(y, 880 + 2 * d, 96000, 24000)); } return db(b / a); };
+  std::cout << "    the octave: " << octave(plain) << " dB without, " << octave(high) << " dB with Shine\n"; CHECK(octave(high) > octave(plain) + 15);
+  auto part = [](const std::vector<float>& y, double t) { double s = 0; for (size_t i = size_t(t * 48000); i < size_t((t + 0.5) * 48000); ++i) s += double(y[i]) * y[i]; return 10 * std::log10(s + 1e-20); };
+  for (const auto& y : {plain, high}) CHECK(part(y, 7) < part(y, 1.5) - 12);
+  auto fx = makeEffect("million.shimmer"); fx->prepare(48000); fx->set("mix", 1.0f); fx->set("decaySec", 2.0f); auto y = x; fx->process(y.data(), 43200); fx->set("freeze", 1.0f); fx->process(&y[43200 * 2], int(x.size() / 2) - 43200); const auto z = side(y, 0); std::cout << "    frozen: " << part(z, 7) - part(z, 2) << " dB after 5 seconds\n"; CHECK(std::fabs(part(z, 7) - part(z, 2)) < 3);
+  // The worst it can be fed: as long and as shining as it goes, with loud sound for half a minute.
+  auto hard = makeEffect("million.shimmer"); hard->prepare(48000); hard->set("mix", 1.0f); hard->set("decaySec", 12.0f); hard->set("shine", 1.0f); float top = 0; for (int k = 0; k < 30; ++k) { std::vector<float> n(96000); for (size_t i = 0; i < 48000; ++i) n[2 * i] = n[2 * i + 1] = float(0.6 * std::sin(2 * M_PI * 330 * double(i) / 48000)); hard->process(n.data(), 48000); for (float v : n) top = std::max(top, std::fabs(v)); } std::cout << "    never louder than " << top << "\n"; CHECK(top < 12);
+}
+TEST(stack, "Stack: many voices from one, spread left and right, about as loud with 2 as with 16") {
+  const auto x = both(sing(phrase(57, {0, 4, 7}))); double least = 99, most = -99;
+  for (float n : {2.0f, 6.0f, 16.0f}) { const auto y = through("million.stack", x, {{"voices", n}, {"mix", 1.0f}, {"width", 1.0f}}); double apart = 0, all = 0; for (size_t i = 9600; i + 1 < y.size(); i += 2) { apart += std::pow(double(y[i]) - y[i + 1], 2) / 4; all += std::pow(double(y[i]) + y[i + 1], 2) / 4; } const double loud = db(rms(y, 9600) / rms(x, 9600)); least = std::min(least, loud); most = std::max(most, loud); std::cout << "    " << n << " voices: " << loud << " dB, the sides " << 10 * std::log10(apart / all) << " dB from the middle\n"; CHECK(apart > 0.05 * all); }
+  CHECK(most - least < 3); CHECK(most < 7);
+}
+TEST(rattle, "Rattle: the volume shakes as often as asked, all the way to silence") {
+  const std::vector<float> x(48000 * 2 * 2, 0.5f); const auto y = side(through("million.rattle", x, {{"rateHz", 10.0f}, {"hard", 1.0f}, {"depth", 1.0f}}), 0); int turns = 0; float low = 1, high = 0; for (size_t i = 24000; i < 72000; ++i) { turns += y[i - 1] < 0.25f && y[i] >= 0.25f; low = std::min(low, y[i]); high = std::max(high, y[i]); } CHECK(turns == 10); CHECK(low < 0.01f); CHECK(high > 0.49f);
+  const auto z = through("million.rattle", x, {{"depth", 0.0f}}); double worst = 0; for (size_t i = 0; i < x.size(); ++i) worst = std::max(worst, std::fabs(double(z[i]) - x[i])); CHECK(worst < 1e-4);
+}
+TEST(chop, "Chop: equal pieces in time, silence between them, and the same dice every time") {
+  const auto x = both(sing(phrase(57, {0, 4, 7, 5}))); const auto y = side(through("million.chop", x, {{"timeMs", 125.0f}, {"length", 0.5f}, {"wild", 1.0f}, {"jump", 1.0f}}), 0), z = side(through("million.chop", x, {{"timeMs", 125.0f}, {"length", 0.5f}, {"wild", 1.0f}, {"jump", 1.0f}}), 0); CHECK(y == z);
+  int holes = 0; size_t first = 0; while (first < y.size() && std::fabs(y[first]) < 1e-4f) ++first; const size_t start = first / 6000 * 6000; for (size_t p = start + 48000; p + 6000 < y.size(); p += 6000) { double t = 0; for (size_t i = p; i < p + 6000; ++i) t = std::max(t, 0.0); int quiet = 0; for (size_t i = p; i < p + 6000; ++i) quiet += std::fabs(y[i]) < 1e-6f; holes += quiet > 2700; } std::cout << "    " << holes << " pieces with silence behind them\n"; CHECK(holes >= 8);
+  double off = 0, all = 0; for (size_t i = 0; i < y.size(); ++i) { off += std::pow(double(y[i]) - x[2 * i], 2); all += double(x[2 * i]) * x[2 * i]; } CHECK(off > 0.3 * all);
+  const auto plain = side(through("million.chop", x, {{"wild", 0.0f}, {"jump", 0.0f}, {"length", 1.0f}, {"mix", 0.0f}}), 0); for (size_t i = 0; i < plain.size(); i += 97) if (std::fabs(plain[i] - x[2 * i]) > 1e-6f) { CHECK(false); break; }
+}
+TEST(backwards, "Backwards: a sound that rises comes out falling, and it never runs away") {
+  // A tone that climbs, then what is heard of it: it goes down.
+  std::vector<float> x(48000 * 2 * 3); double ph = 0; for (size_t f = 0; f < 48000 * 2; ++f) { ph += (300 + 400 * std::fmod(double(f) / 48000, 1.0)) / 48000; x[2 * f] = x[2 * f + 1] = float(0.3 * std::sin(2 * M_PI * ph)); }
+  auto fx = makeEffect("million.backwards"); fx->prepare(48000); fx->alone(true); fx->set("timeMs", 500.0f); fx->set("mix", 1.0f); auto y = x; fx->process(y.data(), int(y.size() / 2));
+  auto pitchAt = [&](double t) { int c = 0; const size_t a = size_t(t * 48000); size_t p = 0, q = 0; for (size_t i = a; i < a + 2400; ++i) if (y[2 * i] < 0 && y[2 * i + 2] >= 0) { if (!c) p = i; q = i; ++c; } return c > 1 ? 48000.0 * (c - 1) / double(q - p) : 0.0; };
+  const double early = pitchAt(1.60), late = pitchAt(1.68); std::cout << "    " << early << " Hz, then " << late << " Hz\n"; CHECK(late < early - 10);
+  auto hard = makeEffect("million.backwards"); hard->prepare(48000); hard->set("repeat", 0.9f); hard->set("mix", 1.0f); float top = 0; for (int k = 0; k < 20; ++k) { std::vector<float> n(96000, 0.5f); hard->process(n.data(), 48000); for (float v : n) top = std::max(top, std::fabs(v)); } CHECK(top < 12);
+}
+TEST(lofi, "Lo-fi: age takes the top and the bottom away, and no dust falls where nothing plays") {
+  const auto hi = sine(9000, 48000, 0.2f, 2), mid = sine(900, 48000, 0.2f, 2); auto left = [&](const std::vector<float>& x, float age) { return db(rms(through("million.lofi", x, {{"age", age}, {"wobble", 0.0f}, {"dust", 0.0f}}), 24000) / rms(x, 24000)); };
+  std::cout << "    9 kHz " << left(hi, 0) << " dB new, " << left(hi, 1) << " dB old; 900 Hz " << left(mid, 1) << " dB old\n"; CHECK(left(hi, 0) > -3); CHECK(left(hi, 1) < -24); CHECK(std::fabs(left(mid, 1)) < 5);
+  for (float v : through("million.lofi", std::vector<float>(96000), {{"dust", 1.0f}})) if (std::fabs(v) > 1e-5f) { CHECK(false); break; }
+}
+// ---- Sounds of our own, and playing a sound on keys ----
+TEST(sounds, "Our own sounds: every one is made, clean and not too loud, in the tempo and on the note of the song") {
+  for (const auto& n : kSounds) {
+    const Treated r = makeSound(n, tmp("made.wav"), 96, 4, 2); CHECK(r.ok); const auto x = loadWav(tmp("made.wav")); CHECK(int64_t(x.size()) == r.frames * 2); double top = 0, dc = 0; for (float v : x) { top = std::max(top, std::fabs(double(v))); dc += v; } dc /= double(x.size());
+    if (top < 0.35 || top > 0.85 || std::fabs(dc) > 0.02 || (n != "wind" && std::max(std::fabs(x[0]), std::fabs(x[x.size() - 2])) > 0.02)) { std::cout << "    " << n << ": peak " << top << ", lean " << dc << ", ends " << x[0] << " and " << x[x.size() - 2] << "\n"; CHECK(false); }
+  }
+  CHECK(!makeSound("nothing", tmp("no.wav"), 96, 4, 0).ok);
+  // Eight ticks in a bar of 96 BPM, on the beat and between.
+  CHECK(makeSound("clock", tmp("made.wav"), 96, 4, 0).frames == 120000); auto x = side(loadWav(tmp("made.wav")), 0); for (int k = 0; k < 8; ++k) { const size_t at = size_t(k) * 15000; double here = 0, before = 0; for (size_t i = 0; i < 200; ++i) { here = std::max(here, std::fabs(double(x[at + i]))); if (at >= 400) before = std::max(before, std::fabs(double(x[at - 400 + i]))); } CHECK(here > 0.1); CHECK(before < 0.03); }
+  for (auto [n, midi] : std::vector<std::pair<const char*, double>>{{"ding", 72}, {"flute", 72}, {"pluck", 60}}) for (int note : {0, 5, 9}) { CHECK(makeSound(n, tmp("made.wav"), 96, 4, note).ok); const auto y = side(loadWav(tmp("made.wav")), 0); double best = 0, at = 0; for (double m = midi + note - 6; m <= midi + note + 6; m += 0.05) { const double v = strength(y, 440 * std::pow(2, (m - 69) / 12), 9600, 19200); if (v > best) { best = v; at = m; } } NEAR(at, midi + note, 0.11); }
+  // A bed that repeats goes round without a click.
+  CHECK(makeSound("wind", tmp("made.wav"), 96, 4, 0).ok); x = side(loadWav(tmp("made.wav")), 0); double step = 0; for (size_t i = 1; i < x.size(); ++i) step = std::max(step, std::fabs(double(x[i]) - x[i - 1])); CHECK(std::fabs(double(x[0]) - x.back()) <= step);
+}
+TEST(phrase_, "Play on keys: one sound on other notes, each where it belongs, cut to its length, and chords are never too loud") {
+  CHECK(makeSound("pluck", tmp("one.wav"), 120, 4, 0).ok); Phrase p; p.source = tmp("one.wav"); p.length = 48000; p.frames = 96000; CHECK(parseHits("0,12000,0,1;24000,12000,4,1;48000,24000,7,0.5;", p.hits)); CHECK(p.hits.size() == 3); CHECK(playPhrase(p, tmp("ph.wav")).ok); const auto x = side(loadWav(tmp("ph.wav")), 0); CHECK(x.size() == 96000);
+  for (auto [at, midi] : std::vector<std::pair<size_t, double>>{{1000, 60}, {25000, 64}, {50000, 67}}) { double best = 0, found = 0; for (double m = 55; m < 72; m += 0.1) { const double v = strength(x, 440 * std::pow(2, (m - 69) / 12), at, 9600); if (v > best) { best = v; found = m; } } NEAR(found, midi, 0.21); }
+  double quiet = 0; for (size_t i = 12100; i < 23900; ++i) quiet = std::max(quiet, std::fabs(double(x[i]))); CHECK(quiet < 1e-3);
+  CHECK(parseHits("0,40000,0,1;0,40000,4,1;0,40000,7,1;0,40000,12,1;", p.hits)); CHECK(playPhrase(p, tmp("ph.wav")).ok); double top = 0; for (float v : loadWav(tmp("ph.wav"))) top = std::max(top, std::fabs(double(v))); CHECK(top <= 0.99); CHECK(top > 0.5);
+  CHECK(!parseHits("0,0,0,1;", p.hits)); CHECK(!parseHits("x", p.hits)); p.hits.clear(); CHECK(!playPhrase(p, tmp("no.wav")).ok); CHECK(parseHits("0,4000,3,1;", p.hits)); CHECK(!playPhrase(p, tmp("no.wav"), [](float) { return false; }).ok); for (auto n : {"no.wav", "no.wav.note"}) { FILE* f = std::fopen(tmp(n).c_str(), "rb"); CHECK(!f); }
+}
 TEST(mixKnee, "Compressor: Mix brings back the untouched sound, and an old song without Mix and Knee sounds as before") {
   const auto x = madeSong(3); const auto dry = through("million.compressor", x, {{"mix", 0.0f}, {"thresholdDb", -40.0f}, {"makeupDb", 9.0f}}); double worst = 0; for (size_t i = 0; i < x.size(); ++i) worst = std::max(worst, std::fabs(double(dry[i]) - x[i])); CHECK(worst < 1e-6);
   const auto old = through("million.compressor", x, {{"thresholdDb", -30.0f}}), now = through("million.compressor", x, {{"thresholdDb", -30.0f}, {"mix", 1.0f}, {"kneeDb", 6.0f}}); CHECK(old == now);
@@ -1124,7 +1209,7 @@ TEST(watching, "Watching: one effect says how far it turns down and which tones 
   auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); SimDevice* d = sim.get(); Engine e(std::move(sim)); auto song = oneClip(tmp("wa.wav"), int64_t(x.size())); song.tracks[0].effects = {{"million.eq", true, {}}, {"million.compressor", true, {{"thresholdDb", -26.0f}, {"ratio", 4.0f}, {"makeupDb", 0.0f}}}}; CHECK(e.setSong(song).ok); e.watchEffect(0, 1); CHECK(e.play(0).ok);
   auto pass = [&] { const int64_t until = d->played + 48000; waitUntil([&] { return d->played > until; }); }; pass(); e.seen(); pass(); const auto a = e.seen(); CHECK(a.fresh); NEAR(a.reduction, -14, 1.3); NEAR(20 * std::log10(a.peak), -20, 1.3);
   const size_t top = size_t(std::max_element(a.bands.begin(), a.bands.end()) - a.bands.begin()); const double hz = 40 * std::pow(400.0, (double(top) + 0.5) / 48); CHECK(hz > 850); CHECK(hz < 1180); NEAR(a.bands[top], -20, 2.5); CHECK(a.bands[5] < -60);
-  e.watchEffect(-2, -1); pass(); e.seen(); pass(); CHECK(!e.seen().fresh); e.stop(); for (const char* t : {"million.reverb", "million.motion", "million.drive"}) { const double c = effectCost(t); CHECK(c > 0); CHECK(c < 0.2); } CHECK(effectCost("none") == 0);
+  e.watchEffect(-2, -1); pass(); e.seen(); pass(); CHECK(!e.seen().fresh); e.stop(); for (const char* t : {"million.reverb", "million.motion", "million.drive", "million.voice", "million.stack", "million.shimmer", "million.lofi"}) { const double c = effectCost(t); CHECK(c > 0); CHECK(c < 0.2); } CHECK(effectCost("none") == 0);
 }
 TEST(dryTake, "Mastering: rests while a take is recorded, so the singer hears nothing late") {
   std::vector<float> x(48000 * 3); for (size_t i = 0; i < x.size(); ++i) x[i] = i % 4800 == 0 ? 0.5f : 0; saveWav(tmp("dt.wav"), x, 1); auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); SimDevice* d = sim.get(); Engine e(std::move(sim)); auto song = oneClip(tmp("dt.wav"), 48000 * 3); song.master = {{"million.limiter", true, {{"gainDb", 6.0f}}}}; CHECK(e.setSong(song).ok);
@@ -1197,7 +1282,7 @@ TEST(groups, "Groups and shares: a group has its own volume and effects, a share
 }
 TEST(sharedWet, "Shares: a reverb or an echo for many tracks gives exactly what it would add on the track itself, and nothing when it is off") {
   const auto x = sing(phrase(57, {0, 4, 7})); saveWav(tmp("sw.wav"), x, 1);
-  for (const char* type : {"million.reverb", "million.delay", "million.motion"}) {
+  for (const char* type : {"million.reverb", "million.delay", "million.motion", "million.shimmer", "million.stack"}) {
     const EffectSpec e{type, true, {{"mix", 0.4f}}}; auto on = oneClip(tmp("sw.wav"), int64_t(x.size())); on.tracks[0].effects = {e}; CHECK(Engine::exportWav(on, tmp("s1.wav"), 32).ok);
     auto by = oneClip(tmp("sw.wav"), int64_t(x.size())); by.tracks[0].sends = {{1, 1.0f}}; TrackSpec s; s.kind = TrackKind::Shared; s.effects = {e}; by.tracks.push_back(s); CHECK(Engine::exportWav(by, tmp("s2.wav"), 32).ok);
     const auto a = loadWav(tmp("s1.wav")), b = loadWav(tmp("s2.wav")); double worst = 0; for (size_t i = 0; i < std::min(a.size(), b.size()); ++i) worst = std::max(worst, std::fabs(double(a[i]) - b[i])); CHECK(worst < 1e-5); CHECK(rms(a, 0) > 0.01);

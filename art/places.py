@@ -308,7 +308,123 @@ def tape():
     put(group(t), (-.1, -.25, 0), 0, 0, .22); 
     def b(): slab(0, 0, 4.4, 2.9, .06, 0, .62, clear, .02); slab(0, 0, 4.1, 2.6, .02, .1, .3, lab, .01); bar(-1.2, 0, .5, 2.55, .31, ink('#C5582A')); bar(.4, .4, 2.2, .06, .31, ink('#6A5B44')); bar(.4, .1, 1.8, .06, .31, ink('#6A5B44'))
     put(group(b), (2.6, 3.4, 0), 0, 0, -.35); sun(3.4, 48, 118, '#FFDDB0', 2)
-C = dict(lead=lead, warm=warm, radio=radio, hook=hook, dark=dark, adlib=adlib, afro=afro, rap=rap, choir=choir, airy=airy, phone=phone, stadium=stadium, tape=tape, under=under, mega=mega, night=night)
+def blown():
+    """The cone of a loudspeaker, close, under red light."""
+    photo('interior.exr', .1, 90, cam=(-1.6, -7.4, 2.4), look=(0, 0, 1.9), lens=62, sharp=(-.5, -.6, 2.2), stop=1.2); box(0, 2.4, 2, 9, 1.6, 9, rough('tolex', '#0D0D0E', '#1B1B1D', 6, 1, .7)); rub = mat('surround', '#0B0B0C', .5, coat=.3)
+    def c():
+        lathe(0, 0, [(2.35, -.1, 0), (2.35, .16, 0), (2.2, .22, 0), (2.1, .12, 0), (2.1, -2, 0)], mat('ring', '#2A2B2E', .35, .9, wear=1), 128); lathe(0, 0, [(2.1, .08, 0), (2.02, .26, 0), (1.9, .3, 0), (1.78, .22, 0), (1.72, .04, 0), (1.72, -1.9, 0)], rub, 128)
+        lathe(0, 0, [(1.72, .04, 0)] + [(1.72 - i * .052, .04 - i * .042 + .012 * (i % 2), 0) for i in range(1, 23)] + [(.56, -.9, 0)], rough('cone', '#3A3128', '#5C4E40', 5, .6, .9), 128); lathe(0, 0, [(.6, -.88, 0), (.56, -.66, 0), (.4, -.5, 0), (.2, -.43, 0), (.02, -.41, 0)], mat('dust', '#141415', .3, coat=.6), 96)
+        for i in range(8): t = i * math.pi / 4 + .2; lathe(2.22 * math.cos(t), 2.22 * math.sin(t), [(.09, .2, 0), (.09, .28, 0), (.05, .3, 0)], chrome(), 20)
+        for a in (.5, 2.2, 3.9, 5.1): line([(( 1.68 - i * .11) * math.cos(a + .05 * math.sin(i * 1.9)), (1.68 - i * .11) * math.sin(a + .05 * math.sin(i * 1.9)), .06 - i * .088) for i in range(8)], .035, ink('#050404'), round_=True)
+    put(group(c), (0, .3, 1.95), math.pi / 2); spotlight((-4, -6, 5), (0, 0, 1.9), 2200, 45, '#FF3524', .3); spotlight((5, -5, 1), (0, 0, 1.9), 900, 50, '#FF9A3A', .3); area((0, -8, 7), (0, 0, 2), 2, 420, '#FFE3CF')
+def whisper():
+    """Many small candles in the dark."""
+    photo('#050507', .3, cam=(0, -9.4, 3.1), look=(0, 0, .75), lens=66, sharp=(-.1, -1.1, .7), stop=.9); plane(0, 60, wood('#120A06', '#2C180D', '#4A2A17')); random.seed(3); wax = mat('wax', '#F3E3C4', .45, coat=.2)
+    for r in range(6):
+        for i in range(7):
+            x = (i - 3) * 1.05 + (.5 if r % 2 else 0) + random.uniform(-.12, .12); y = -1.2 + r * 1.25 + random.uniform(-.1, .1); h = random.uniform(.45, 1.15)
+            lathe(x, y, [(.3, 0, 0), (.3, h, 0), (.27, h + .02, 0), (.2, h - .05, 0)], wax, 36); line([(x, y, h - .05), (x + .01, y, h + .1)], .025, ink('#1A0F08'), round_=True)
+            lathe(x, y, [(.015, h + .08, 0), (.055, h + .17, 0), (.05, h + .27, 0), (.02, h + .4, 0), (.003, h + .5, 0)], ink('#FFB347', 38), 20); light(x, y - .02, h + .32, .08, '#FF9A3C', 9)
+def robot():
+    """A tin robot on a shelf."""
+    photo('interior.exr', .55, 60, cam=(-1.7, -9.0, 2.6), look=(0, 0, 1.95), lens=74, sharp=(-.2, -.9, 2.5), stop=1.3); plane(0, 60, wood('#2A170D', '#66401F', '#94612F')); tin = mat('tin', '#7FA6B8', .3, .85, wear=1); red = mat('rd', '#C5311F', .35, .3, coat=.5); st = chrome()
+    def r():
+        slab(0, 1.35, 1.7, 1.7, .2, -.5, .5, tin, .1); slab(0, 2.85, 1.45, 1.05, .22, -.45, .45, tin, .1); slab(0, 2.25, .5, .3, .1, -.2, .2, st, .05)
+        for x in (-.34, .34): lathe(x, 2.95, [(.24, .44, 0), (.24, .54, 0), (.18, .56, 0)], st, 40); lathe(x, 2.95, [(.17, .5, 0), (.12, .57, 0), (.02, .6, 0)], ink('#FFC24A', 9), 32)
+        slab(0, 2.55, .8, .2, .04, .4, .5, mat('mth', '#101113', .4), .02)
+        for i in range(7): bar(-.33 + i * .11, 2.55, .03, .17, .505, st, 0, .02)
+        slab(0, 1.5, 1.2, .8, .1, .45, .56, red, .04)
+        for i, c in enumerate(('#66FF00', '#FFC24A', '#FF5A3A')): lathe(-.36 + i * .36, 1.65, [(.1, .54, 0), (.1, .6, 0), (.04, .64, 0)], ink(c, 4), 28)
+        for i in range(5): bar(-.36 + i * .18, 1.27, .1, .1, .565, mat('btn', '#E9E2D0', .4), 0, .03)
+        for s in (-1, 1):
+            line([(s * .85, 1.95, 0), (s * 1.18, 1.9, 0), (s * 1.3, 1.2, .1), (s * 1.24, .75, .3)], .3, tin, round_=True); slab(s * 1.24, .62, .42, .3, .08, .1, .5, red, .05); slab(s * .42, .28, .55, .65, .1, -.45, .55, tin, .08); slab(s * .42, .0, .64, .18, .06, -.5, .7, red, .04); lathe(s * .8, 2.85, [(.16, -.16, 0), (.16, .16, 0)], red, 30)
+        line([(0, 3.35, 0), (0, 3.85, 0)], .05, st, round_=True)
+    put(group(r), (0, 0, .1), math.pi / 2, 0, .2); ball((0, 0, 4.0), .13, red); bokeh([(-3, 9, 4.6, '#7FB4FF', 7), (3, 10, 4.0, '#FFC27A', 12), (2.0, 12, 1.4, '#FF7A4A', 6)], .3); area((-5, -4, 6), (0, 0, 2), 2, 520, '#FFF0DA'); area((5, -2, 4), (0, 0, 2), 1.6, 300, '#8FB8F0')
+def muffled():
+    """Rain on a window, the city far behind it."""
+    photo('#0A1020', .5, cam=(0, -6, 0), look=(0, 0, 0), lens=58, sharp=(0, 0, 0), stop=.8, exposure=.1); random.seed(11); drop = mat('drop', '#FFFFFF', .01, trans=1, ior=1.33)
+    cols = ('#FFB35A', '#FF7A3A', '#6E93FF', '#FF4B5A', '#FFE3B8', '#5BE0C8')
+    for i in range(46): ball((random.uniform(-5.5, 5.5), random.uniform(13, 22), random.uniform(-4.5, 2.4)), random.uniform(.16, .34), ink(random.choice(cols), random.uniform(5, 18)))
+    for i in range(330):
+        x, z, r = random.uniform(-2.2, 2.2), random.uniform(-2.2, 2.2), random.choice((.018, .025, .035, .05, .07)); o = ball((x, 0, z), r, drop); o.scale = (1, .5, random.uniform(1, 1.5))
+    for i in range(7):
+        x = random.uniform(-1.9, 1.9); z = random.uniform(-.2, 1.6); n = random.randint(6, 16)
+        for j in range(n): o = ball((x + .02 * math.sin(j), 0, z + j * .12), .02 + .012 * random.random(), drop); o.scale = (1, .5, 1.6)
+        o = ball((x, 0, z - .06), .1, drop); o.scale = (.9, .5, 1.3)
+    area((0, -5, 5), (0, 0, 0), 3, 60, '#A8C2F0'); area((0, 8, 6), (0, 0, 0), 6, 700, '#FFB980')
+def tent():
+    """A tent at night with a lamp in it."""
+    photo('#0B1330', 1, cam=(-2.0, -12, 1.7), look=(.2, 0, 2.5), lens=40, exposure=.55); random.seed(8); plane(0, 400, rough('grassn', '#1A2A16', '#33482A', 1.5, 1, 1, .2))
+    v = [(-2.3, -2, 0), (2.3, -2, 0), (0, -2, 2.9), (-2.3, 3, 0), (2.3, 3, 0), (0, 3, 2.9)]; me = bpy.data.meshes.new('t'); me.from_pydata(v, [], [(0, 2, 5, 3), (1, 4, 5, 2), (3, 5, 4)]); me.update(); cloth, k, q, b = nodes('canvas'); b.inputs['Base Color'].default_value = srgb('#E8822E'); b.inputs['Roughness'].default_value = .8; tr = new(k, 'BsdfTranslucent'); tr.inputs[0].default_value = srgb('#FF9A3C'); mx = new(k, 'MixShader'); mx.inputs[0].default_value = .65; q.new(b.outputs[0], mx.inputs[1]); q.new(tr.outputs[0], mx.inputs[2]); q.new(mx.outputs[0], k['Material Output'].inputs[0]); add(me, cloth)
+    me = bpy.data.meshes.new('f'); me.from_pydata([(-2.3, -2, 0), (0, -2, 2.9), (-.9, -2.2, 0), (2.3, -2, 0), (.95, -2.25, 0)], [], [(0, 2, 1), (3, 1, 4)]); me.update(); add(me, cloth)
+    light(0, .4, 1.3, .3, '#FFB460', 900); ball((0, .4, 1.25), .13, ink('#FFE0A8', 40)); box(0, .5, .1, 3.2, 3.6, .2, rough('mat', '#3A2A1E', '#5C4630', 4))
+    for s in (-1, 1): line([(s * .0, -2, 2.9), (s * 4.2, -4.4, .02)], .025, ink('#8A7B5C'), round_=True)
+    for i in range(320): a = random.uniform(-.7, .7); z = random.uniform(.04, .75); ball((700 * math.sin(a), 700 * math.cos(a), 700 * z), random.uniform(.5, 1.3), ink('#DDE6FF', random.choice((1.2, 2, 5))))
+    area((-30, -20, 60), (0, 0, 0), 30, 26000, '#8FA8FF'); pine = rough('pine', '#0A1512', '#142420', 1, .5, 1)
+    for i in range(46):
+        x = random.uniform(-60, 60); y = random.uniform(45, 75); h = random.uniform(9, 19)
+        for j in range(6): r = h * .17 * (1 - j / 6.6); lathe(x, y, [(r, h * (.1 + .14 * j), 0), (.05, h * (.1 + .14 * j) + h * .25, 0)], pine, 9)
+def aurora():
+    """Northern lights over the snow."""
+    photo('#04081A', .9, cam=(0, 0, 3), look=(0, 60, 17), lens=24, exposure=.25); random.seed(5); plane(0, 3000, rough('snow', '#5F7FA0', '#C5D8E8', .05, .4, .7, .5))
+    for q, (y, x0, h, c1, c2, p_) in enumerate(((240, -20, 105, '#2BFFA0', '#7A5BFF', 5), (300, 35, 135, '#38F0C8', '#C64BFF', 3.5), (210, -90, 85, '#5BFF8A', '#3A7BFF', 4))):
+        m = bpy.data.materials.new(f'au{q}'); m.use_nodes = True; k = m.node_tree.nodes; l = m.node_tree.links; k.clear(); o = k.new('ShaderNodeOutputMaterial'); tc = new(k, 'TexCoord'); sp = new(k, 'SeparateXYZ'); l.new(tc.outputs['UV'], sp.inputs[0])
+        no = new(k, 'TexNoise', Scale=60, Detail=4); cb = new(k, 'CombineXYZ'); l.new(sp.outputs[0], cb.inputs[0]); l.new(cb.outputs[0], no.inputs['Vector']); a = ramp(k, (0, 0.0), (.08, 1.0), (.35, .42), (1, 0.0)); l.new(sp.outputs[1], a.inputs[0]); col = ramp(k, (.05, c1), (.6, c2)); l.new(sp.outputs[1], col.inputs[0])
+        mu = new(k, 'Math', operation='MULTIPLY'); l.new(a.outputs[0], mu.inputs[0]); l.new(no.outputs[0], mu.inputs[1]); em = new(k, 'Emission'); em.inputs[1].default_value = p_; l.new(col.outputs[0], em.inputs[0]); tr = new(k, 'BsdfTransparent'); mx = new(k, 'MixShader'); l.new(mu.outputs[0], mx.inputs[0]); l.new(tr.outputs[0], mx.inputs[1]); l.new(em.outputs[0], mx.inputs[2]); l.new(mx.outputs[0], o.inputs[0])
+        v = []; f = []; N = 200
+        for i in range(N + 1): t = i / N; x = x0 + (t - .5) * 760; yy = y + 34 * math.sin(t * 9 + q) + 14 * math.sin(t * 23 + q * 2); v += [(x, yy, 26 + 9 * math.sin(t * 6 + q)), (x + 9, yy, 26 + h)]
+        for i in range(N): f.append((2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1))
+        me = bpy.data.meshes.new('a'); me.from_pydata(v, [], f); uv = me.uv_layers.new()
+        for poly in me.polygons:
+            for li in poly.loop_indices: vi = me.loops[li].vertex_index; uv.data[li].uv = ((vi // 2) / N, vi % 2)
+        me.update(); add(me, m)
+    for i in range(200): a = random.uniform(-1, 1); z = random.uniform(.05, .9); ball((900 * math.sin(a), 900 * math.cos(a), 900 * z), random.uniform(.5, 1.3), ink('#DDE6FF', random.choice((1.2, 2, 4))))
+    hill = rough('hillw', '#33506E', '#8FB0CC', .03, .4, 1)
+    for x, y, w, h in ((-120, 420, 190, 42), (130, 460, 240, 30), (10, 520, 260, 52)): o = ball((x, y, -3), 1, hill); o.scale = (w, 60, h)
+    area((0, 200, 160), (0, 40, 0), 120, 260000, '#4BFFB8')
+def clock():
+    """An alarm clock beside the bed."""
+    photo('interior.exr', .45, 20, cam=(-1.9, -9, 2.7), look=(0, 0, 1.75), lens=74, sharp=(-.2, -.9, 1.9), stop=1.2); plane(0, 60, wood('#3A2012', '#7A4A26', '#A9713F')); red = mat('case', '#C8402A', .3, .2, coat=.6, wear=1); ch = chrome()
+    def c():
+        lathe(0, 0, [(1.4, -.6, 0), (1.5, -.45, 0), (1.5, .5, 0), (1.42, .6, 0), (1.32, .56, 0), (1.3, .38, 0)], red, 128); lathe(0, 0, [(1.32, .4, 0), (1.32, .41, 0)], mat('dial2', '#F6EFDC', .5), 96)
+        for i in range(12): t = math.radians(90 - i * 30); bar(1.12 * math.cos(t), 1.12 * math.sin(t), .2 if i % 3 == 0 else .1, .07 if i % 3 == 0 else .04, .415, ink('#1B1512'), t)
+        for a, r, w in ((152, .72, .1), (62, 1.0, .07)): t = math.radians(a); line([(-.18 * math.cos(t), -.18 * math.sin(t), .46), (r * math.cos(t), r * math.sin(t), .46)], w, ink('#1B1512'), round_=True)
+        t = math.radians(-70); line([(0, 0, .5), (.95 * math.cos(t), .95 * math.sin(t), .5)], .03, ink('#C8402A'), round_=True); lathe(0, 0, [(.1, .42, 0), (.1, .53, 0), (.04, .55, 0)], ch, 24)
+        for s in (-1, 1): line([(s * .72, -1.2, 0), (s * 1.05, -1.75, 0)], .2, ch, round_=True); line([(s * .55, 1.3, 0), (s * .72, 1.68, 0)], .12, ch, round_=True)
+        line([(-.0, 1.45, 0), (0, 2.0, 0)], .08, ch, round_=True); line([(-.22, 2.0, 0), (.22, 2.0, 0)], .2, ch, round_=True)
+    put(group(c), (0, 0, 1.78), math.pi / 2, 0, .22)
+    for s in (-1, 1): o = ball((s * .8, s * .18, 3.52), .55, ch, .62); o.rotation_euler = (0, s * .5, .22)
+    bokeh([(-3.2, 10, 4.2, '#FFB45E', 16), (3.4, 12, 4.6, '#FFC98A', 8)], .4); area((-5, -4, 6), (0, 0, 1.6), 2, 460, '#FFE0B8'); area((5, -2, 4), (0, 0, 1.6), 1.6, 220, '#9DB8E8')
+def dice():
+    """Dice falling on green felt."""
+    photo('interior.exr', .4, 200, cam=(-1.4, -9, 4.2), look=(.1, 0, 1.1), lens=74, sharp=(-.4, -.9, 1.2), stop=1.4); plane(0, 60, rough('felt', '#0E3A20', '#17572F', 9, 1.2, 1)); pip = ink('#F6F2E8')
+    def die(m, dark):
+        slab(0, 0, 1.3, 1.3, .2, -.65, .65, m, .16, seg=8); slab(0, 0, 1.3, 1.3, .2, -.66, -.4, m, .05); P = {1: [(0, 0)], 2: [(-1, -1), (1, 1)], 3: [(-1, -1), (0, 0), (1, 1)], 4: [(-1, -1), (1, 1), (-1, 1), (1, -1)], 5: [(-1, -1), (1, 1), (-1, 1), (1, -1), (0, 0)], 6: [(-1, -1), (-1, 0), (-1, 1), (1, -1), (1, 0), (1, 1)]}
+        d = ink('#101010') if dark else pip
+        for n, M in ((5, lambda x, y: (x, y, .655)), (3, lambda x, y: (x, -.655, y)), (6, lambda x, y: (-.655, x, y)), (2, lambda x, y: (.655, x, y))):
+            for x, y in P[n]: o = ball(M(x * .34, y * .34), .115, d); a = M(0, 0); o.scale = tuple(.12 if abs(v) > .1 else 1 for v in a)
+    red = mat('dred', '#C3201C', .12, coat=1); wh = mat('dwh', '#F3EFE4', .16, coat=1); gr = mat('dgr', '#66FF00', .16, coat=1)
+    for m, dk, loc, r in ((red, False, (-1.15, -.5, .66), (0, 0, .5)), (wh, True, (1.1, .5, .66), (0, 0, -.35)), (gr, True, (.1, .3, 2.15), (.7, .5, .4)), (wh, True, (-1.5, 1.7, 3.3), (1.1, .3, .9)), (red, False, (1.9, 2.3, 3.6), (.4, 1.0, .2))): put(group(lambda: die(m, dk)), loc, *r)
+    bokeh([(-3.4, 11, 4.6, '#FFC27A', 14), (3.0, 12, 5.2, '#FFB45E', 10), (.4, 13, 5.6, '#66FF00', 4)], .4); area((-3, -3, 8), (0, 0, 1), 2, 620, '#FFF0DA'); area((5, -2, 4), (0, 0, 1), 1.6, 220, '#9DB8E8')
+def desert():
+    """Dunes at the end of the day."""
+    n, l, bg = photo('#000000', 1, cam=(0, 0, 13), look=(0, 60, 13.5), lens=38, exposure=.15); r = ramp(n, (.5, '#FFD9A6'), (.58, '#F0A27A'), (.75, '#6C86B8')); tc = n.new('ShaderNodeTexCoord'); sp = n.new('ShaderNodeSeparateXYZ'); mr = n.new('ShaderNodeMapRange'); mr.inputs[1].default_value = -1; l.new(tc.outputs['Generated'], sp.inputs[0]); l.new(sp.outputs[2], mr.inputs[0]); l.new(mr.outputs[0], r.inputs[0]); l.new(r.outputs[0], bg.inputs[0])
+    from mathutils import noise
+    N = 300; v = []; f = []
+    for j in range(N):
+        y = 3 + 420 * (j / (N - 1)) ** 2
+        for i in range(N):
+            x = (i / (N - 1) - .5) * (30 + y * 1.9); a = noise.noise(Vector((x * .016 + 3, y * .02, 0))); b = 1 - abs(noise.noise(Vector((x * .012, y * .017 + 5, 2)))) * 2; v.append((x, y, 26 * max(0, b) ** 2.2 * min(1, y / 60) + 2 * a - 1 + .07 * math.sin(y * 3.2 + 2.2 * math.sin(x * .23) + x * .5) * max(0, 1 - y / 90)))
+    for j in range(N - 1):
+        for i in range(N - 1): a = j * N + i; f.append((a, a + 1, a + N + 1, a + N))
+    me = bpy.data.meshes.new('dunes'); me.from_pydata(v, [], f); me.update(); add(me, rough('sandd', '#CC8646', '#DB9A58', .05, .12, .95, .02), smooth=True); sun(7, 79, 82, '#FFB26B', .6)
+def balloon():
+    """A balloon that got away."""
+    photo('courtyard.exr', 1.0, 150, cam=(0, -11, 1.2), look=(.1, 0, 2.2), lens=66, sharp=(0, -1.2, 2.5), stop=1.8, exposure=.1); n = bpy.context.scene.world.node_tree
+    def b(c, loc, k, tilt):
+        m = mat('bal' + c, c, .12, coat=1); put(group(lambda: (lathe(0, 0, [(.03, -1.42, 0), (.12, -1.36, 0), (.42, -1.05, 0), (.82, -.55, 0), (1.08, .0, 0), (1.12, .45, 0), (.98, .86, 0), (.66, 1.18, 0), (.3, 1.32, 0), (.02, 1.36, 0)], m, 96), lathe(0, 0, [(.12, -1.52, 0), (.05, -1.42, 0), (.03, -1.4, 0)], m, 32), line([(.0 + .1 * math.sin(i * .45), 0, -1.45 - i * .16) for i in range(30)], .018, ink('#EDEDED'), round_=True))), loc, 0, tilt, 0, k)
+    b('#FF3D5E', (0, -.3, 2.55), 1.12, .08); b('#FFC21A', (-2.3, 4, 4.4), 1.0, -.1); b('#22A7FF', (2.6, 5, 3.9), 1.0, .14); sun(3.5, 48, -60, '#FFF0D8', 2); area((-5, -5, 5), (0, 0, 2), 3, 260, '#FFFFFF')
+C = dict(blown=blown, whisper=whisper, robot=robot, muffled=muffled, tent=tent, aurora=aurora, clock=clock, dice=dice, desert=desert, balloon=balloon, lead=lead, warm=warm, radio=radio, hook=hook, dark=dark, adlib=adlib, afro=afro, rap=rap, choir=choir, airy=airy, phone=phone, stadium=stadium, tape=tape, under=under, mega=mega, night=night)
 if __name__ == '__main__':
     for n in sys.argv[1:] or C:
         reset(); C[n](); go('c_' + n); print('MADE', n, flush=True)

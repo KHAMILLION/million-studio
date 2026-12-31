@@ -20,7 +20,9 @@ import * as W from './timefx';
 import * as R from './routes';
 import * as P from './sections';
 import * as T from './tune';
-import { createProject, dbToGain, engineEffects, engineRoute, toEngineSong, type AutomationPoint, type Finish, type Project, type Asset, type SongKey, type Track, type Tune } from './format';
+import { createProject, dbToGain, engineEffects, engineRoute, toEngineSong, type AutomationPoint, type Finish, type Project, type Asset, type SongKey, type Track, type Tune, beatsPerBar, tempoOf } from './format';
+import { hitsOf, hitText, middleNote, type KeysPlan } from './keys';
+import { putSound as placeSound, recipe, songNote, type Sound } from './sounds';
 import { masterChain, mixSign, setFinish } from './master';
 import { player } from './player';
 import { glideCurve, HARD, landing, magnet, restingLine, type Glide } from './scroll';
@@ -39,7 +41,7 @@ export type Rack = '' | 'chain' | 'add';
 /** One line of a voice that is sung again: only what lies between the two places is recorded. */
 export interface Fix { trackId: string; start: number; end: number }
 export type Inner = '' | 'advanced' | 'notes'; // how deep in pitch correction
-export type Panel = '' | 'voice' | 'effects' | 'pitch' | 'takes' | 'master' | 'tuner';
+export type Panel = '' | 'sounds' | 'voice' | 'effects' | 'pitch' | 'takes' | 'master' | 'tuner';
 export type Mode = 'stopped' | 'playing' | 'recording';
 /** What can be turned on one clip. While one is open, its sliders stand where the record button was. */
 export type ToolKind = 'gain' | 'transpose' | 'stretch' | 'shift' | 'fade' | 'denoise';
@@ -56,6 +58,7 @@ export interface View {
   mode: Mode;
   counting: number; // beats left in the count-in, 0 when none
   busy: string;
+  heard: string; // the sound that is being tried
   message: string;
   good: boolean; // the message is good news, shown in our green
   copied: E.Copied | null; // the clips that wait to be pasted
@@ -104,7 +107,7 @@ interface Step { p: Project; what: string }
 export class Studio {
   readonly phone: DeviceInfo = engine.deviceInfo();
   view: View = {
-    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', message: '', good: false, copied: null, many: [], spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', inner: '', rack: '', unit: '', mixer: false, strip: false, lines: {}, time: '', dot: null, writing: false, fix: null, round: 0, trackId: '', regionId: '', snap: true, zoom: 48, pinching: false,
+    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', heard: '', message: '', good: false, copied: null, many: [], spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', inner: '', rack: '', unit: '', mixer: false, strip: false, lines: {}, time: '', dot: null, writing: false, fix: null, round: 0, trackId: '', regionId: '', snap: true, zoom: 48, pinching: false,
     click: false, canUndo: false, canRedo: false, lastTake: '', settings: {},
   };
   clock: Clock = { position: 0, output: 0, input: 0, mode: 'stopped', at: 0, glide: null, hand: false, mark: 0, touched: 0 };
@@ -254,7 +257,7 @@ export class Studio {
     try {
       if (s.version && (await S.listVersions(s.projectId)).some((v) => v.name === s.version) && await this.openVersion(s.projectId, s.version)) return true;
       const { project, warnings } = await S.openProject(s.projectId), tabs: Tab[] = ['tracks', 'lyrics', 'advanced', 'settings'], panels: Panel[] = ['', 'voice', 'effects', 'pitch', 'takes'];
-      this.enter(project, { tab: tabs.find((t) => t === s.tab) ?? 'tracks', panel: panels.find((p) => p === s.panel && p !== 'takes') ?? '', trackId: s.trackId, zoom: Number.isFinite(s.zoom) ? Math.max(6, Math.min(400, s.zoom)) : 48 }, Math.max(0, s.position || 0), await S.readBefore(s.projectId));
+      this.enter(project, { tab: tabs.find((t) => t === s.tab) ?? 'tracks', panel: panels.find((p) => p === s.panel && p !== 'takes') ?? '', trackId: s.trackId, zoom: Number.isFinite(s.zoom) ? Math.max(6, Math.min(1600, s.zoom)) : 48 }, Math.max(0, s.position || 0), await S.readBefore(s.projectId));
       if (warnings[0]) this.say(warnings[0]);
       return true;
     } catch { return false; }
@@ -620,6 +623,75 @@ export class Studio {
   moveStretch = (from: number, to: number): void => this.arrange(G.moveStretch(this.view.project, from, to), 'Moved a part of the song');
   repeatStretch = (at: number): void => this.arrange(G.repeatStretch(this.view.project, at), 'Repeated a part of the song');
   removeStretch = (at: number): void => this.arrange(G.removeStretch(this.view.project, at), 'Took out a part of the song');
+
+  // ---- Our own sounds, and sounds played on keys ----
+  private made = new Map<string, string>();
+  /** One of our sounds as a sound of this song. The same one is made only once. */
+  private soundFile = async (x: Sound): Promise<Asset> => {
+    const p = this.view.project, name = `${p.id}|${recipe(x, p)}`, had = p.assets.find((a) => a.id === this.made.get(name));
+    if (had) return had;
+    const target = S.newAudioFile(p), r = await engine.makeSound(x.id, target.uri, tempoOf(p), beatsPerBar(p), songNote(p));
+    this.made.set(name, target.id);
+    return { id: target.id, file: target.file, kind: 'import', name: x.name, channels: 2, frames: r.frames, sampleRate: 48000 };
+  };
+  private rough = 0;
+  /** Plays one file by itself, while the song rests. The song stops for it. */
+  private hearFile = async (uri: string, frames: number): Promise<void> => {
+    if (this.view.mode === 'recording') return;
+    if (this.view.mode === 'playing') await this.stop();
+    if (this.trying) { clearTimeout(this.trying); this.trying = null; await engine.stop().catch(() => {}); if (this.view.heard) this.set({ heard: '' }); }
+    if (this.ears) await this.tuner(false);
+    await player().close();
+    engine.setLoop(0, 0);
+    await engine.setSong({ masterGain: 1, bpm: 120, beatsPerBar: 4, click: 0, master: [], tracks: [{ gain: 1, pan: 0, mute: false, solo: false, tune: '', effects: [], kind: 'audio', out: -1, sends: [], lanes: [], safe: false, times: '', clips: [{ uri, start: 0, sourceStart: 0, length: frames, gain: 1, fadeIn: 0, fadeOut: 0, sung: '', edits: '' }] }] });
+    await engine.play(0);
+    this.trying = setTimeout(() => { this.trying = null; this.set({ heard: '' }); if (this.view.mode === 'stopped' && !this.working) void engine.stop().catch(() => {}); }, frames / 48 + 350);
+  };
+  /** Stops the sound that is being tried. */
+  hushSound = (): void => { if (this.trying) { clearTimeout(this.trying); this.trying = null; void engine.stop().catch(() => {}); } if (this.view.heard) this.set({ heard: '' }); };
+  hearSound = (x: Sound): Promise<unknown> => this.run('', async () => {
+    if (this.view.heard === x.id) { this.hushSound(); return; }
+    const p = this.view.project, uri = S.roughFile(p, ++this.rough), r = await engine.makeSound(x.id, uri, tempoOf(p), beatsPerBar(p), songNote(p));
+    await this.hearFile(uri, r.frames);
+    this.set({ heard: x.id });
+  });
+  /** Lays one of our sounds at the line, or up to it when it leads into something. */
+  putSound = (x: Sound): Promise<unknown> => this.run('', async () => {
+    const p = this.view.project, there = p.tracks.some((t) => t.name === x.name);
+    if (this.view.mode === 'recording' || (!there && this.full())) return;
+    const a = await this.soundFile(x), at = Math.round(this.clock.position), r = placeSound(p, a, x.name, at, x.leads);
+    if (r.project.tracks.length > p.tracks.length && this.full()) return;
+    engine.feel('press');
+    this.edit(r.project, `Added ${x.name}`);
+    this.set({ trackId: r.track, regionId: '' });
+    this.say(x.leads ? `${x.name} ends at the line` : `${x.name} is at the line`);
+  });
+  /** The note a clip has, found once. 0: it has none, like a drum. */
+  noteOf = async (id: string): Promise<number> => {
+    const f = E.findRegion(this.view.project, id), clip = f?.region.clips.find((c) => c.type === 'audio'), a = clip && this.view.project.assets.find((x) => x.id === clip.asset);
+    if (!f || !a || !clip) return 0;
+    let note = 0;
+    await this.run('Finding its note', async () => { const n = await this.notesIn(this.view.project, f.track, a); note = middleNote(n.notes.filter((x) => x.to > clip.sourceStartFrame && x.from < clip.sourceStartFrame + clip.lengthFrames)); });
+    return note;
+  };
+  /** Makes one clip of a sound played on keys. `put`: into the song at the line, else it is only heard. */
+  playKeys = (plan: KeysPlan, from: { sound?: Sound; region?: string; root: number }, put: boolean): Promise<unknown> => this.run(put ? 'Playing it into the song' : 'Playing', async () => {
+    const p = this.view.project, name = `${from.sound?.name ?? E.findRegion(p, from.region ?? '')?.track.name ?? 'Sound'} keys`;
+    if (put && (this.view.mode === 'recording' || (!p.tracks.some((t) => t.name === name) && this.full()))) return;
+    this.hushSound();
+    const own = S.roughFile(p, ++this.rough), made = from.sound ? await engine.makeSound(from.sound.id, own, tempoOf(p), beatsPerBar(p), songNote(p)) : null, clip = made ? null : E.pieceOf(p, from.region ?? '', 480000);
+    const piece = made ? { uri: own, from: 0, length: made.frames, semitones: 0 } : clip && { ...clip, uri: S.assetUri(p)(clip.asset) };
+    if (!piece) { this.say('Choose a sound first'); return; }
+    const { hits, frames } = hitsOf(plan, from.root - piece.semitones, piece.length, E.framesPerBeat(p), beatsPerBar(p)), target = put ? S.newAudioFile(p) : { id: '', file: '', uri: S.roughFile(p, ++this.rough) };
+    if (!hits.length) { this.say('Choose some notes first'); return; }
+    const voice = !from.sound && E.findRegion(p, from.region ?? '')?.track.role === 'voice', r = await engine.playPhrase(piece.uri, target.uri, { from: piece.from, length: piece.length, voice, frames, hits: hitText(hits) });
+    if (!put) { await this.hearFile(target.uri, r.frames); this.set({ heard: 'keys' }); return; }
+    const a: Asset = { id: target.id, file: target.file, kind: 'import', name, channels: 2, frames: r.frames, sampleRate: 48000 }, laid = placeSound(this.view.project, a, name, Math.round(this.clock.position));
+    engine.feel('press');
+    this.edit(laid.project, 'Played a sound on keys');
+    this.set({ trackId: laid.track, regionId: '' });
+    this.say(`${name} is at the line`, { label: 'Show', run: () => this.set({ tab: 'tracks', page: '', panel: '' }) });
+  });
 
   // ---- One line sung again ----
   private linesOf = new Map<string, { from: number; to: number }[]>(); // the lines in a sound, once they were looked for
@@ -1104,7 +1176,7 @@ export class Studio {
   toggleClick = (): void => { this.set({ click: !this.view.click }); this.applyClick(); };
 
   private async load(recordOn = ''): Promise<void> {
-    if (this.trying) { clearTimeout(this.trying); this.trying = null; await engine.stop().catch(() => {}); }
+    if (this.trying) { clearTimeout(this.trying); this.trying = null; await engine.stop().catch(() => {}); if (this.view.heard) this.set({ heard: '' }); }
     engine.setClickSound(this.clickSound());
     if (this.ears) await this.tuner(false);
     if (this.view.panel === 'tuner') this.set({ panel: '' });

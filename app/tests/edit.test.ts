@@ -76,8 +76,11 @@ test('moving to another track takes everything along', () => {
 test('snap goes to the nearest beat and stays exact over a long song', () => {
   const p = E.setTempo(createProject('x'), 93); const beat = E.framesPerBeat(p);
   assert.equal(E.snapFrame(p, beat * 700.4), Math.round(beat * 700)); assert.equal(E.snapFrame(p, beat * 2.3, 4), Math.round(beat * 2.25)); assert.equal(E.snapFrame(p, -5), 0);
-  // What snaps lands on a line that can be seen: parts of a beat close up, whole bars from far away.
-  const bar = E.framesPerBar(p); assert.equal(E.gridLine(p, 200 / beat), beat / 4); assert.equal(E.gridLine(p, 30 / beat), beat); assert.equal(E.gridLine(p, 5 / beat), bar); assert.equal(E.gridLine(p, 1 / beat), bar * 4); assert.equal(E.snapLine(p, bar * 2.6, 5 / beat), Math.round(bar * 3));
+  // What snaps lands on a line that can be seen: sixteenths close up, whole bars from far away. Closer still it is all but free.
+  const bar = E.framesPerBar(p); assert.equal(E.gridLine(p, 100 / beat), beat / 4); assert.equal(E.gridLine(p, 30 / beat), beat / 2); assert.equal(E.gridLine(p, 12 / beat), beat); assert.equal(E.gridLine(p, 5 / beat), bar / 2); assert.equal(E.gridLine(p, 1 / beat), bar * 4);
+  assert.equal(E.snapLine(p, bar * 2.6, 3 / beat), Math.round(bar * 3)); assert.equal(E.snapStep(p, 160 / beat), beat / 4); assert.equal(E.snapStep(p, 200 / beat), beat / 96);
+  let before = Infinity; for (let z = 0.2; z < 900; z *= 1.07) { const now = E.snapStep(p, z / beat); assert.ok(now <= before + 1e-6, 'the closer, the finer'); before = now; }
+  assert.deepEqual(E.gridLevels(E.setTempo({ ...p, timeSignatures: [{ bar: 1, numerator: 3, denominator: 4 }] } as Project, 120)).slice(5).map((x) => x / 24000), [3, 1, 0.5, 0.25]);
 });
 test('instrumental, acapella and stems hold the right tracks', () => {
   const p = E.setTrack(song(), song().tracks[0].id, {}), parts = (q: Project) => toEngineSong(q, (a) => a.file).song.tracks.map((t) => !t.mute);

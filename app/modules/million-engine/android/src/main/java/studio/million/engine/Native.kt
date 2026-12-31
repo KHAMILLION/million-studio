@@ -84,6 +84,8 @@ internal object Native {
   external fun peaks(path: String, framesPerPeak: Int): String
   external fun peakBetween(path: String, from: Long, length: Long): Float
   external fun treat(source: String, target: String, from: Long, length: Long, semitones: Double, speed: Double, reverse: Boolean, denoise: Float, voice: Boolean): String
+  external fun playPhrase(source: String, target: String, from: Long, length: Long, voice: Boolean, frames: Long, hits: String): String
+  external fun makeSound(name: String, target: String, bpm: Double, beats: Int, note: Int): String
   external fun treatProgress(): Float
   external fun treatCancel()
   external fun loudness(path: String): String

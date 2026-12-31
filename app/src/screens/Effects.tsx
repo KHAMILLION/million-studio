@@ -6,7 +6,7 @@ import * as Sharing from 'expo-sharing';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Image, PanResponder, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 
-import { blendOf, changeEffect, clearEffects, fxOn, GROUPS, KINDS, MOST_UNITS, moveEffect, noteName, paramsFor, placeOf, PRESETS, setBlend, settingOf, TABS, unitOf, UNITS, valueAt, type Knob, type Preset, type Unit, typed, typedIn } from '../effects';
+import { blendOf, changeEffect, clearEffects, fxOn, GROUPS, MOST_UNITS, moveEffect, noteName, paramsFor, placeOf, PRESETS, setBlend, settingOf, TABS, unitOf, UNITS, valueAt, type Knob, type Preset, type Unit, typed, typedIn } from '../effects';
 import { engine } from '../engine';
 import type { Effect, Track } from '../format';
 import type { LaterId } from '../later';
@@ -205,12 +205,12 @@ export function Rack() {
             <View style={s.steps}><Bare icon="back" size={16} label="Setting before" onPress={() => step(-1)} /><Txt lines={1} style={{ fontSize: 14, fontWeight: '600' }}>{which < 0 ? 'Your own' : unit.settings[which].name}</Txt><Bare icon="right" size={16} label="Next setting" onPress={() => step(1)} /></View>
           </View>
           {canListen(e.type) && <Listens track={track} effect={e} />}
-          {unit.id === 'motion' && <Pills style={s.kinds} mark={{ top: 3, bottom: 3, borderRadius: 10 }} value={String(Math.round(e.params.kind ?? 0))} onPick={(k) => { engine.feel(); turn({ ...lined, kind: Number(k) }, true); }} items={KINDS.map((label, i) => ({ id: String(i), label, style: { width: (width - 38) / 3, height: 36, alignItems: 'center', justifyContent: 'center' }, face: (on) => <Txt style={{ fontSize: 14, fontWeight: '600', color: on ? C.black : C.white }}>{label}</Txt> }))} />}
+          {unit.ways && <Pills style={s.kinds} mark={{ top: 3, bottom: 3, borderRadius: 10 }} value={String(Math.round(e.params[unit.ways.key] ?? 0))} onPick={(k) => { engine.feel(); turn({ ...lined, [unit.ways!.key]: Number(k) }, true); }} items={unit.ways.names.map((label, i) => ({ id: String(i), label, style: { width: (width - 38) / unit.ways!.names.length, height: 36, alignItems: 'center', justifyContent: 'center' }, face: (on) => <Txt style={{ fontSize: 14, fontWeight: '600', color: on ? C.black : C.white }}>{label}</Txt> }))} />}
           <View style={s.tiles}>{knobs.map((n) => <View key={n.key} style={{ width: (width - 40) / 2 }}><Value track={track.id} effect={e.id} knob={n} small={small} value={now[n.key] ?? n.rest} text={text(n)} onTurn={(x) => turn({ ...lined, [n.key]: x }, false)} onDone={(x) => turn({ ...lined, [n.key]: x }, true)} /></View>)}
             {unit.knobs.some((n) => n.more) && !more && <Tap label="More controls" onPress={() => setMore(true)} style={[s.tile, s.moreTile, { width: (width - 40) / 2 }]}><Txt style={{ fontSize: 13, fontWeight: '600' }}>More</Txt><Icon name="chev" size={15} /></Tap>}</View>
         </KeptScroll>
       </Pages>
-      {help && <Sheet title={unit.name} onClose={() => setHelp(false)}><View style={{ paddingHorizontal: 22, gap: 14, paddingBottom: 8 }}><Txt style={{ color: C.soft }}>{unit.about}</Txt>{unit.knobs.map((n) => <View key={n.key}><Txt style={{ fontWeight: '700' }}>{n.name}</Txt><Txt style={{ color: C.soft, marginTop: 2, lineHeight: 20 }}>{n.help}</Txt></View>)}</View></Sheet>}
+      {help && <Sheet title={unit.name} onClose={() => setHelp(false)}><View style={{ paddingHorizontal: 22, gap: 14, paddingBottom: 8 }}><Txt style={{ color: C.soft }}>{unit.about}</Txt>{unit.ways && <View><Txt style={{ fontWeight: '700' }}>{unit.ways.names.join(', ')}</Txt><Txt style={{ color: C.soft, marginTop: 2, lineHeight: 20 }}>{unit.ways.help}</Txt></View>}{unit.knobs.map((n) => <View key={n.key}><Txt style={{ fontWeight: '700' }}>{n.name}</Txt><Txt style={{ color: C.soft, marginTop: 2, lineHeight: 20 }}>{n.help}</Txt></View>)}</View></Sheet>}
       {menu.menu}
     </View>
   );

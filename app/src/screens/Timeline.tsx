@@ -382,7 +382,8 @@ function clipMenu(p: Project, r: Region): MenuItem[] {
     { label: 'Fade', icon: 'fade', more: true, value: fades || undefined, onPress: () => st.openTool('fade') },
     { label: 'Denoise', icon: 'wand', more: true, line: true, value: t.denoise ? `${Math.round(t.denoise * 100)}%` : undefined, onPress: () => st.openTool('denoise') },
     { label: 'Reverse', icon: 'reverse', on: t.reverse, onPress: st.reverse },
-    { label: 'Slice', icon: 'pads', later: true, line: true, onPress: () => st.set({ tab: 'advanced', page: 'slicer', regionId: '' }) },
+    { label: 'Play on Keys', icon: 'keys', more: true, line: true, onPress: () => st.set({ tab: 'advanced', page: 'keys' }) },
+    { label: 'Slice', icon: 'pads', later: true, onPress: () => st.set({ tab: 'advanced', page: 'slicer', regionId: '' }) },
     { label: 'Warp', icon: 'curve', later: true, onPress: () => st.set({ tab: 'advanced', page: 'warp', regionId: '' }) },
   ];
 }

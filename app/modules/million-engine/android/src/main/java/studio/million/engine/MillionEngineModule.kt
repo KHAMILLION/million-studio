@@ -174,6 +174,16 @@ class MillionEngineModule : Module() {
           s.getBoolean("reverse"), s.getDouble("denoise").toFloat(), s.getBoolean("voice"))
       }
     }
+    // `hits`: a row for each note, see parseHits.
+    AsyncFunction("playPhrase") Coroutine { source: String, target: String, settings: String ->
+      withContext(Dispatchers.IO) {
+        val s = JSONObject(settings)
+        Native.playPhrase(Files.path(source), Files.path(target), s.getLong("from"), s.getLong("length"), s.getBoolean("voice"), s.getLong("frames"), s.getString("hits"))
+      }
+    }
+    AsyncFunction("makeSound") Coroutine { name: String, target: String, bpm: Double, beats: Int, note: Int ->
+      withContext(Dispatchers.IO) { Native.makeSound(name, Files.path(target), bpm, beats, note) }
+    }
     // `guide`: one clip of the other voice on each line, see parseGuide.
     AsyncFunction("alignVoice") Coroutine { settings: String, target: String ->
       withContext(Dispatchers.IO) {

@@ -169,6 +169,10 @@ export const engine = {
   peakBetween: (wav: string, from: number, length: number): Promise<number> => native.peakBetween(wav, from, length),
   /** Makes a new sound from a part of another. A newer call stops the one before it. */
   treat: (source: string, target: string, t: { from: number; length: number; semitones: number; speed: number; reverse: boolean; denoise: number; voice: boolean }) => read<Reply & { frames: number }>(native.treat(source, target, JSON.stringify(t))),
+  /** A part of a recording played on other notes, laid into one new file. */
+  playPhrase: (source: string, target: string, q: { from: number; length: number; voice: boolean; frames: number; hits: string }) => read<Reply & { frames: number }>(native.playPhrase(source, target, JSON.stringify(q))),
+  /** One of our own sounds, worked out for the tempo and the note of the song. */
+  makeSound: (name: string, target: string, bpm: number, beatsPerBar: number, note: number) => read<Reply & { frames: number }>(native.makeSound(name, target, bpm, beatsPerBar, note)),
   treatProgress: (): number => native.treatProgress(),
   treatCancel: (): void => native.treatCancel(),
   /** Any picture becomes a square JPEG. */

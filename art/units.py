@@ -223,7 +223,99 @@ def drums():
         slab(x,y,1.16,1.16,.15,.02,.3,mat('pd'+str(i),col.get(i,'#4A4C4B'),.5,emit=.75 if on else 0),.08)
     for j,(n,v) in enumerate((('KICK',.6),('SNARE',.45),('HATS',.3))): y=2.0-j*1.8; ticks(-3.45,y,.58,'#22221F',9,.07,.022); knob(-3.45,y,.48,v,'bakelite',cap='#E2602C'); text(n,-3.45,y-.84,.24,'#22221F',sm,space=1.1)
     text('MILLI DRUMS',-4.35,-3.3,.56,'#1B1B19',bd,align='LEFT',space=1.03); led(-4.1,3.3,.1,'#66FF00')
-ALL=dict(synth=synth,drums=drums,eq=eq,comp=comp,space=space,echo=echo,deess=deess,gate=gate,heat=heat,motion=motion,dirt=dirt,limit=limit,wide=wide,tune=tune)
+def voice():
+    bd=ff('YoungSerif'); sm=ff('Outfit')
+    body(mat('coral','#FF5A76',.3,.1,bump=.05,bscale=150,coat=.7),1.2); screws(ix=.75,iy=.75)
+    slab(0,1.05,8.4,3.75,1.0,0,.05,mat('cor2','#7E1030',.45,coat=.4),.03)
+    for j in range(7):  # a mouth of sound
+        a=1.5-.235*j; line([(-3.6+i*.06,1.05+a*math.sin(math.pi*i/120)*(1+.18*math.sin(i*.42+j)),.09) for i in range(121)],.05,ink(('#FFD5DC','#FFB3C0','#FF8FA3')[j%3]),.09); line([(-3.6+i*.06,1.05-a*math.sin(math.pi*i/120)*(1+.18*math.sin(i*.42+j+1)),.09) for i in range(121)],.05,ink(('#FFD5DC','#FFB3C0','#FF8FA3')[j%3]),.09)
+    for x,v,n in((-1.75,.62,'PITCH'),(1.75,.42,'THROAT')): lathe(x,1.05,[(1.42,.04,0),(1.42,.12,0),(1.36,.15,0)],mat('cor3','#FFE9EC',.35,coat=.5),96); ticks(x,1.05,1.1,'#7E1030',13,.14,.035,z=.16); knob(x,1.05,.98,v,'cream',body='#FFF3F0',ptr='#7E1030'); text(n,x,-1.2,.32,'#4A0519',sm,space=1.15)
+    for x,v,n in((1.05,.25,'DRIVE'),(3.2,.9,'AMOUNT')): ticks(x,-2.35,.7,'#7E1030',9,.09,.026); knob(x,-2.35,.6,v,'cream',body='#FFF3F0',ptr='#7E1030'); text(n,x,-3.4,.23,'#4A0519',sm,space=1.12)
+    text('Milli Voice',-4.1,-2.45,.72,'#FFF3F0',bd,align='LEFT'); led(-3.9,-3.3,.1,'#66FF00')
+def muffle():
+    bd=ff('Outfit'); random.seed(4); body(mat('denim','#2F4C86',.85,bump=1.0,bscale=38),.9)
+    st=mat('stitch','#F0A24A',.6)  # sewn all the way round
+    for w,h,r in((9.35,7.35,.65),(9.05,7.05,.55)):
+        q=rr(w,h,r,14); pts=[]
+        for i in range(len(q)):
+            a,b=Vector(q[i]),Vector(q[(i+1)%len(q)]); n=max(1,int((b-a).length/.06)); pts+=[a+(b-a)*k/n for k in range(n)]
+        for i in range(0,len(pts)-3,6): line([(p.x,p.y,.03) for p in pts[i:i+4]],.055,st,round_=True)
+    lathe(0,.55,[(2.62,-.02,0),(2.62,.1,0),(2.5,.17,0)],mat('lth','#7A4526',.6,bump=.5,bscale=30),120)
+    ticks(0,.55,2.12,'#F4E3C8',41,.24,.045,z=.18); knob(0,.55,1.88,.24,'rubber',body='#131B2E',cap='#20304F',ptr='#F0A24A')
+    for x,v,n in((-3.7,.3,'EDGE'),(3.7,.95,'AMOUNT')): ticks(x,-2.2,.62,'#F4E3C8',7,.08,.026,z=.03); knob(x,-2.2,.52,v,'rubber',body='#131B2E',ptr='#F0A24A'); text(n,x,-1.25,.24,'#F4E3C8',bd,.04,space=1.12)
+    text('DARK',-2.3,-1.72,.26,'#F4E3C8',bd,.04); text('THIN',2.3,-1.72,.26,'#F4E3C8',bd,.04)
+    slab(0,-2.95,3.6,.72,.1,0,.06,mat('patch','#7A4526',.6,bump=.5,bscale=30),.03); text('milli muffle',0,-2.95,.42,'#F4E3C8',bd,.07); led(3.9,3.0,.1,'#66FF00')
+def smash():
+    bd=ff('ArchivoBlack'); sm=ff('ArchivoBlack'); yel=mat('yel','#FFC21A',.42,.1,bump=.25,bscale=80,coat=.35); blk=mat('haz','#101010',.5,bump=.2,bscale=80)
+    body(yel,.2); screws()
+    for y in(3.2,):
+        slab(0,y,8.3,.8,.02,0,.05,blk,.01)
+        for i in range(8): o=bar(-3.72+i*1.02,y,.42,.98,.051,yel,-.6)
+    slab(0,3.86,9.6,.24,.02,0,.06,yel,.01); slab(0,2.55,9.6,.27,.02,0,.06,yel,.01)
+    text('MILLI SMASH',0,1.55,1.0,'#101010',bd,space=.96)
+    r=random.Random(9); x,y=-4.6,.75; pts=[(x,y)]
+    while x<4.6: x+=r.uniform(.3,.75); y=.72+r.uniform(-.25,.25); pts.append((x,y))
+    line([(a,b,.012) for a,b in pts],.05,ink('#101010'))
+    for i in range(2,len(pts)-2,3): a,b=pts[i]; line([(a,b,.012),(a+r.uniform(-.3,.3),b-.35,.012)],.03,ink('#101010'))
+    for x,v,n in((-3.45,.7,'PUSH'),(-1.15,.6,'FUZZ'),(1.15,.5,'TONE'),(3.45,.5,'LEVEL')): ticks(x,-1.5,1.02,'#101010',11,.15,.05); knob(x,-1.5,.88,v,'bakelite',cap='#C9CBCD',ptr='#FFC21A'); text(n,x,-3.0,.36,'#101010',sm,space=1.05)
+    led(4.3,1.55,.12,'#66FF00')
+def shimmer():
+    bd=ff('Italiana'); sm=ff('Outfit'); body(mat('pearl','#E9E4F4',.16,.35,bump=.04,bscale=150,coat=1),1.0)
+    window(0,.95,8.6,3.6,.9,mat('nite','#04030E',.5),mat('rimp','#C9BFE6',.15,1),.1,.2)
+    r=random.Random(12)
+    for k in range(16):  # northern lights
+        u=k/15; c=('#5BFFD0','#58D6FF','#8A8CFF','#D88BFF','#FF9BDD')[min(4,int(u*5))]; line([(-4.1+i*.0686,.0+1.7*u+.42*math.sin(i*.05+k*.33)+.2*math.sin(i*.13+k*.7),.03+.004*k) for i in range(121)],.05+.05*u,ink(c,.55+.4*u),.03)
+    for i in range(70): disc(r.uniform(-4.1,4.1),r.uniform(-.6,2.5),r.uniform(.012,.035),.04,ink('#FFFFFF',1),12)
+    glass(0,.95,8.6,3.6,.9)
+    for x,v,n in((-3.1,.6,'SIZE'),(0,.55,'SHINE'),(3.1,.4,'AMOUNT')): ticks(x,-2.05,.95,'#5D4F86',21,.1,.02); knob(x,-2.05,.82,v,'metal',body='#D9D0EE',ptr='#4B3B78'); text(n,x,-3.3,.24,'#4B3B78',sm,space=1.25)
+    text('Milli Shimmer',-4.0,3.42,.56,'#4B3B78',bd,align='LEFT'); led(4.0,3.42,.09,'#66FF00')
+def stack():
+    bd=ff('Outfit'); body(mat('clay','#C6532E',.5,bump=.18,bscale=60,coat=.2),.5); screws()
+    slab(0,1.05,8.8,4.3,.35,0,.05,mat('stage','#3A150B',.55),.03); sk=['#FFD9A8','#F2A65A','#8C4A2B','#5B2C1A','#F6E7D2']; r=random.Random(6)
+    for row,n in enumerate((4,5,7)):  # sixteen singers, three steps
+        R=1.55+1.05*row
+        for i in range(n):
+            a=math.radians(28+124*(i+.5)/n); x=R*1.18*math.cos(a); y=-.72+R*.98*math.sin(a); c=sk[r.randrange(5)]; z=.1+.16*row
+            lathe(x,y,[(.42,z-.1,0),(.42,z+.12,0),(.3,z+.24,0)],mat('robe'+str(row),('#66FF00','#2FA84A','#0F5D33')[row],.4,coat=.4),48); lathe(x,y+.12,[(.22,z+.2,0),(.22,z+.42,0),(.12,z+.52,0)],mat('hd'+c,c,.45,coat=.3),40)
+    for x,v,n in((-3.4,.35,'VOICES'),(-1.13,.4,'LOOSE'),(1.13,.9,'WIDTH'),(3.4,.6,'AMOUNT')): ticks(x,-2.35,.8,'#FFE8D6',11,.1,.028); knob(x,-2.35,.68,v,'bakelite',cap='#F2A65A'); text(n,x,-3.46,.25,'#FFE8D6',bd,space=1.12)
+    text('milli stack',-4.1,2.85,.5,'#FFE8D6',ff('Outfit'),.06,align='LEFT'); led(3.95,2.8,.1,'#66FF00')
+def rattle():
+    bd=ff('Gloock'); sm=ff('Outfit'); body(mat('sand','#B8A06A',.55,bump=.3,bscale=50),.6); screws()
+    for row in range(5):  # the skin of a snake
+        for i in range(13):
+            x=-4.5+i*.75+(.375 if row%2 else 0); y=2.95-row*.62
+            if abs(x)>4.45: continue
+            c=('#3B3A1E','#6E6A34','#D9C88E')[(i+row*2)%3]; o=slab(0,0,.56,.56,.09,.01,.12,mat('sc'+c,c,.32,coat=.6),.06); o.location=(x,y,0); o.rotation_euler[2]=math.pi/4; o.scale=(1.25,.8,1)
+    text('Milli Rattle',0,-.45,.74,'#2A2911',bd)
+    for x,v,n in((-3.05,.6,'SPEED'),(0,.8,'HARDNESS'),(3.05,.9,'DEPTH')): ticks(x,-2.1,.95,'#2A2911',11,.13,.034); knob(x,-2.1,.82,v,'bakelite',body='#23220F',cap='#D9C88E'); text(n,x,-3.42,.27,'#2A2911',sm,space=1.14)
+    led(4.1,-.45,.11,'#66FF00')
+def chop():
+    bd=ff('BigShoulders'); body(mat('ink2','#17181D',.4,.5,bump=.08,bscale=120),.25); screws(); r=random.Random(21); cols=['#66FF00','#FF3D7F','#22C7FF','#FFB01F','#8E5BFF','#F4F4F0']
+    slab(0,1.3,9.0,4.0,.2,0,.04,mat('wl2','#08080A',.7),.01)
+    for i in range(16):
+        k=r.randrange(4); c=cols[r.randrange(6)]; x=-4.12+i*.55
+        for j in range(4): on=j==k or r.random()<.12; slab(x,2.62-j*.88,.42,.72,.08,.02,.2 if on else .1,mat('tile'+c if on else 'tileo',c if on else '#22242B',.35,coat=.6,emit=.2 if on else 0),.05)
+    for x,v,n in((-3.45,.4,'TIME'),(-1.15,.5,'WILD'),(1.15,.35,'JUMP'),(3.45,.6,'LENGTH')): ticks(x,-1.95,.82,'#C9CDD6',11,.1,.026); knob(x,-1.95,.7,v,'metal',ptr='#15161A'); text(n,x,-3.0,.34,'#F2F4F8',bd,space=1.12)
+    text('MILLI CHOP',0,-3.55,.4,'#F2F4F8',bd,space=1.3); led(4.2,-3.55,.1,'#66FF00')
+def backwards():
+    bd=ff('Tektur'); sm=ff('Outfit'); body(mat('mid','#0E1D4A',.3,.3,bump=.06,bscale=140,coat=.7),.5); screws()
+    for i in range(6):  # arrows that point back
+        x=3.5-i*1.32; t=(i+1)/6; line([(x+.62,2.95,.03),(x-.55,1.25,.03),(x+.62,-.45,.03)],.3,mat('ar'+str(i),['#1B2C63','#3B3A78','#7A4470','#C25A4C','#F0772F','#FFA22E'][i],.35,coat=.5,emit=.12*t),round_=False)
+    o=text('MILLI',-.35,-1.12,.5,'#FFFFFF',bd,align='RIGHT'); m=text('BACKWARDS',.0,-1.12,.5,'#FFA22E',bd,align='LEFT'); 
+    for x,v,n in((-3.0,.5,'TIME'),(0,.3,'REPEATS'),(3.0,.6,'AMOUNT')): ticks(x,-2.45,.8,'#C9D3F5',11,.1,.026); knob(x,-2.45,.68,v,'cream',body='#F5F1E8',ptr='#0E1D4A'); text(n,x,-3.55,.24,'#DDE4FA',sm,space=1.15)
+    led(4.2,-1.12,.1,'#66FF00')
+def lofi():
+    bd=ff('EricaOne'); sm=ff('InstrumentSans'); body(mat('wood2','#6B3A1E',.45,bump=.3,bscale=5,coat=.4),.7); slab(0,.02,9.2,7.2,.45,0,.08,mat('bei','#E4D6B4',.55,bump=.12,bscale=140),.05)
+    slab(-1.7,1.35,5.2,3.7,.3,.05,.1,mat('cl','#8C7A55',.9,bump=1.2,bscale=22),.02)
+    for i in range(11): slab(-1.7,2.95-i*.32,5.0,.13,.06,.1,.24,mat('slat','#3B2A1C',.4,coat=.4),.04)
+    lathe(2.75,1.6,[(1.3,.08,0),(1.3,.18,0),(1.2,.22,0),(1.14,.12,0)],mat('br2','#CFA760',.3,.9),80); disc(2.75,1.6,1.14,.125,mat('face','#FFE3A6',.6,emit=.5)); 
+    for i in range(17): t=math.radians(200-220*i/16); bar(2.75+.92*math.cos(t),1.6+.92*math.sin(t),.2 if i%4==0 else .12,.03,.13,ink('#4A2A12'),t)
+    for i,t in enumerate(('30','60','90','20')): a=math.radians(200-220*i/3); text(t,2.75+.62*math.cos(a),1.6+.62*math.sin(a),.2,'#4A2A12',sm,.13)
+    t=math.radians(75); line([(2.75-.2*math.cos(t),1.6-.2*math.sin(t),.17),(2.75+1.0*math.cos(t),1.6+1.0*math.sin(t),.17)],.04,mat('hand','#C3260E',.4),round_=True); lathe(2.75,1.6,[(.12,.12,0),(.12,.24,0),(.06,.26,0)],mat('br2','#CFA760',.3,.9),24)
+    text('milli lo-fi',2.75,-.35,.46,'#3B2A1C',bd,.09)
+    for x,v,n in((-3.4,.6,'AGE'),(-1.13,.35,'WOBBLE'),(1.13,.3,'DUST'),(3.4,.9,'AMOUNT')): ticks(x,-1.95,.78,'#3B2A1C',11,.1,.028,z=.09); lathe(x,-1.95,[(.7,.06,0),(.7,.09,0)],mat('cl2','#CDBB92',.6),48); knob(x,-1.95,.66,v,'bakelite',body='#4A2A18',cap='#CFA760'); text(n,x,-3.05,.25,'#3B2A1C',sm,.09,space=1.12)
+    led(4.1,-.35,.1,'#66FF00')
+ALL=dict(synth=synth,drums=drums,eq=eq,comp=comp,space=space,echo=echo,deess=deess,gate=gate,heat=heat,motion=motion,dirt=dirt,limit=limit,wide=wide,tune=tune,voice=voice,muffle=muffle,smash=smash,shimmer=shimmer,stack=stack,rattle=rattle,chop=chop,backwards=backwards,lofi=lofi)
 def fader():
     slab(0,0,.82,1.2,.1,.06,.42,mat('fad','#D9DCDE',.25,1,brushed=True,bscale=20),.12); bar(0,0,.82,.09,.421,ink('#F5C400'))
 SMALL=dict(reel=(lambda:reel(0,0,.3),3.1,3.1),fader=(fader,1.1,1.5))
@@ -238,4 +330,5 @@ if __name__=='__main__':
             scene(W,H); ALL[n]()
             if kit.PLATE: spots[n]=places()
             go(({'plate':'p_','glow':'g_','full':'f_'}[what])+n)
-    if what=='plate': json.dump(spots,open(os.path.join(kit.OUT,'spots.json'),'w'))
+    if what=='plate':
+        f=os.path.join(kit.OUT,'spots.json'); old=json.load(open(f)) if os.path.exists(f) else {}; json.dump({**old,**spots},open(f,'w'))

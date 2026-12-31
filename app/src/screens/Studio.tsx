@@ -29,6 +29,7 @@ import { EffectsPanel, Rack } from './Effects';
 import { Mixer, stands, TrackStrip } from './Mixer';
 import { PitchPanel } from './Pitch';
 import { TakesPanel, VoicePanel } from './Panels';
+import { SoundsPanel } from './Sounds';
 import { StudioSettings } from './Settings';
 import { Ruler, Tracks } from './Timeline';
 import { KeptScroll } from '../ui/keep';
@@ -78,7 +79,7 @@ export function StudioScreen() {
       {(v.tab === 'tracks' || v.tab === 'lyrics' || (v.tab === 'advanced' && v.page === 'automation')) && <Ruler />}
       <View style={[u.grow, { overflow: 'hidden' }]}>
         {v.tab !== 'tracks' ? <Come key={v.tab} from={26} style={u.grow}>{v.tab === 'lyrics' ? <Lyrics /> : v.tab === 'settings' ? <StudioSettings /> : <Advanced />}</Come>
-          : v.panel ? <SlidePanel under={<Tracks />}><View style={u.grow}>{v.panel === 'voice' ? <VoicePanel /> : v.panel === 'effects' ? <EffectsPanel /> : v.panel === 'pitch' ? <PitchPanel /> : v.panel === 'master' ? <MasteringPanel /> : v.panel === 'tuner' ? <TunerPanel /> : <TakesPanel />}</View></SlidePanel>
+          : v.panel ? <SlidePanel under={<Tracks />}><View style={u.grow}>{v.panel === 'voice' ? <VoicePanel /> : v.panel === 'effects' ? <EffectsPanel /> : v.panel === 'pitch' ? <PitchPanel /> : v.panel === 'master' ? <MasteringPanel /> : v.panel === 'tuner' ? <TunerPanel /> : v.panel === 'sounds' ? <SoundsPanel /> : <TakesPanel />}</View></SlidePanel>
           : <><Tracks />{v.mixer && <SlideMixer><Mixer /></SlideMixer>}</>}
         {standing && <TrackStrip standing />}
       </View>

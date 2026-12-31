@@ -1,0 +1,39 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#pragma once
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "million/treat.h"
+
+namespace million {
+
+// Sounds of our own. Nobody recorded them: every one is worked out when it is
+// asked for, in the tempo and on the note of the song.
+extern const std::vector<std::string> kSounds;
+/** Writes one of kSounds as a stereo file. `note` is the note it stands on, 0 is C. */
+Treated makeSound(const std::string& name, const std::string& target, double bpm, int beatsPerBar, int note);
+
+// A short sound played like an instrument: each hit is the same piece of a
+// recording on another note.
+struct Hit {
+  int64_t at = 0, length = 0;  // frames in the result. The sound is cut there with a soft end
+  double semitones = 0;        // from the note it was recorded on
+  float gain = 1;
+};
+struct Phrase {
+  std::string source;
+  int64_t from = 0, length = 0;
+  bool voice = false;
+  int64_t frames = 0;  // length of the result. What rings on longer is let go
+  std::vector<Hit> hits;
+};
+Treated playPhrase(const Phrase& p, const std::string& target, const std::function<bool(float)>& progress = {});
+/** Reads `at,length,semitones,gain;` rows. */
+bool parseHits(const std::string& text, std::vector<Hit>& out);
+
+}  // namespace million

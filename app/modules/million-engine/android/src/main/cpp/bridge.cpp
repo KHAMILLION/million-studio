@@ -21,6 +21,7 @@
 #include "million/pitch.h"
 #include "million/tempo.h"
 #include "million/align.h"
+#include "million/sounds.h"
 #include "million/treat.h"
 #include "mp3_export.h"
 #include "oboe_device.h"
@@ -353,6 +354,21 @@ FN(jstring, treat)(JNIEnv* env, jobject, jstring source, jstring target, jlong f
   Treatment t; t.semitones = semitones; t.speed = speed; t.reverse = reverse; t.denoise = denoise; t.voice = voice;
   g_treatProgress = 0;
   const Treated r = treat(text(env, source), text(env, target), from, length, t, [&](float f) { g_treatProgress = f; return g_treat.load() == mine; });
+  return Json().add("ok", r.ok).add("error", r.error).add("frames", r.frames).done(env);
+}
+// A sound played on keys, worked out into one new file. Shares its progress and its end with treat().
+FN(jstring, playPhrase)(JNIEnv* env, jobject, jstring source, jstring target, jlong from, jlong length, jboolean voice, jlong frames, jstring hits) {
+  const int mine = ++g_treat;
+  static std::mutex one;
+  std::lock_guard<std::mutex> lock(one);
+  Phrase p; p.source = text(env, source); p.from = from; p.length = length; p.voice = voice; p.frames = frames;
+  if (!parseHits(text(env, hits), p.hits)) return Json().add("ok", false).add("error", "There is nothing to play").done(env);
+  g_treatProgress = 0;
+  const Treated r = playPhrase(p, text(env, target), [&](float f) { g_treatProgress = f; return g_treat.load() == mine; });
+  return Json().add("ok", r.ok).add("error", r.error).add("frames", r.frames).done(env);
+}
+FN(jstring, makeSound)(JNIEnv* env, jobject, jstring name, jstring target, jdouble bpm, jint beats, jint note) {
+  const Treated r = makeSound(text(env, name), text(env, target), bpm, beats, note);
   return Json().add("ok", r.ok).add("error", r.error).add("frames", r.frames).done(env);
 }
 FN(jfloat, treatProgress)(JNIEnv*, jobject) { return g_treatProgress.load(); }

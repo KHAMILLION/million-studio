@@ -167,6 +167,12 @@ export function newAudioFile(p: Project): { id: string; file: string; uri: strin
   return { id, file: `audio/${id}.wav`, uri: new File(folder(p.id), 'audio', `${id}.wav`).uri };
 }
 
+/** A sound that is only tried. Four places are used in turn, so nothing piles up. */
+export function roughFile(p: Project, n: number): string {
+  ensure(new Directory(folder(p.id), 'cache'));
+  return new File(folder(p.id), 'cache', `try${n % 4}.wav`).uri;
+}
+
 export type ExportType = 'wav' | 'aiff' | 'mp3' | 'm4a';
 const clean = (s: string) => s.replace(/[^\p{L}\p{N} _-]/gu, '').trim();
 export function exportFile(p: Project, type: ExportType = 'wav', part = ''): { uri: string; name: string } {
