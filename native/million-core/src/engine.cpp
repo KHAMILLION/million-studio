@@ -122,6 +122,8 @@ Result Engine::setSong(const SongSpec& song) {
   if (int(song.tracks.size() - size_t(groups)) > perf_.maxTracks)
     return Result::fail("This performance level allows " + std::to_string(perf_.maxTracks) + " tracks");
   song_ = song;
+  song_.clickSound = clickSound_;
+  ++edits_;
   controls_ = std::make_shared<MixControls>(song_);
   controls_->meter.track = meter_;
   controls_->watch.track = watched_.first; controls_->watch.effect = watched_.second; seenAt_ = 0;
@@ -130,6 +132,9 @@ Result Engine::setSong(const SongSpec& song) {
 
 Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int countInBars, bool rounds) {
   if (ear_) stopLocked();
+  trying_ = false;
+  prepared_.reset();
+  asked_.store(false);
   auto session = std::make_unique<Session>(song_, controls_, std::max<int64_t>(0, from),
                                            perf_.prefetchMs * kRate / 1000);
   Result r;
@@ -179,15 +184,40 @@ Result Engine::play(int64_t from) {
   return start(from, nullptr);
 }
 
+void Engine::scrubReady(int64_t from) {
+  from = std::max<int64_t>(0, from);
+  std::unique_ptr<Session> session;
+  uint32_t edits = 0;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!open_ || recorder_ || trying_) return;
+    edits = edits_;
+    session = std::make_unique<Session>(song_, controls_, from, kMaxBlock * 2);
+  }
+  session->follow(&scrub_);
+  std::string error;
+  if (!session->open(error)) return;
+  for (int i = 0; i < 6; ++i) session->fill();  // the sound close by on both sides
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (!open_ || recorder_ || trying_ || edits != edits_) return;
+  prepared_ = std::move(session);
+  preparedAt_ = from;
+}
+
 Result Engine::scrubStart(int64_t from) {
   std::lock_guard<std::mutex> lock(mutex_);
-  if (!open_ || recorder_) return Result::fail("Only a playing song can follow a finger");
-  auto session = std::make_unique<Session>(song_, controls_, std::max<int64_t>(0, from), kMaxBlock * 2);
-  scrub_.store(std::max<int64_t>(0, from));
-  session->follow(&scrub_);
+  if (!open_ || recorder_ || trying_) return Result::fail("Only a playing song can follow a finger");
+  from = std::max<int64_t>(0, from);
+  auto session = std::move(prepared_);
   Result r;
-  if (!session->open(r.error)) { r.ok = false; return r; }
-  for (int i = 0; i < 6; ++i) session->fill();  // the first half second, so it answers at once
+  if (session && std::llabs(from - preparedAt_) < kRate / 2) session->beginAt(from);
+  else {
+    session = std::make_unique<Session>(song_, controls_, from, kMaxBlock * 2);
+    session->follow(&scrub_);
+    if (!session->open(r.error)) { r.ok = false; return r; }
+    for (int i = 0; i < 6; ++i) session->fill();
+  }
+  if (!asked_.exchange(false)) scrub_.store(from);  // the finger may be further already
   publish(std::move(session));
   return r;
 }
@@ -199,6 +229,7 @@ bool Engine::setTune(int t, const std::string& tune, const std::vector<std::stri
     if (!track(t) || edits.size() != song_.tracks[size_t(t)].clips.size()) return false;
     TrackSpec& spec = song_.tracks[size_t(t)];
     spec.tune = tune;
+    ++edits_;
     for (size_t i = 0; i < edits.size(); ++i) { spec.clips[i].edits = edits[i]; pitch.push_back(spec.clips[i].pitch); }
     if (!open_) return true;
   }
@@ -254,13 +285,15 @@ TakeResult Engine::stop() {
 
 TakeResult Engine::stopLocked() {
   TakeResult take;
+  prepared_.reset();
   if (!open_) return take;
   if (Session* s = current_.load()) {
     s->requestFadeOut();
     for (int i = 0; i < 60 && !s->faded() && !s->ended() && !lost_.load(); ++i)
       std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    lastPosition_ = s->position();
+    if (!trying_) lastPosition_ = s->position();
   }
+  trying_ = false;
   // By now the estimate rests on the whole take, so it beats the first one.
   if (recorder_ && !lost_.load()) takeDelay_ = device_->roundTripLatencyMs().value_or(takeDelay_);
   device_->close();  // no callback runs after this
@@ -292,7 +325,7 @@ Status Engine::status() {
     std::lock_guard<std::mutex> inner(sessionMutex_);
     st.state = probe_.load() || ear_ ? State::Measuring : recorder_ ? State::Recording : State::Playing;
     if (Session* s = current_.load()) {
-      st.position = lastPosition_ = s->position();
+      if (!trying_) st.position = lastPosition_ = s->position();
       if (s->ended()) st.state = State::Ended;
       st.missedFrames = s->missedFrames();
     }
@@ -346,6 +379,24 @@ bool Engine::setTrackSolo(int t, bool on) {
   if (c) c->solo = song_.tracks[size_t(t)].solo = on;
   return c;
 }
+bool Engine::setTrackSafe(int t, bool on) {
+  std::lock_guard<std::mutex> l(mutex_);
+  auto* c = track(t);
+  if (c) c->safe = song_.tracks[size_t(t)].safe = on;
+  return c;
+}
+bool Engine::setTimes(int t, const std::vector<TimeFx>& times) {
+  std::lock_guard<std::mutex> l(mutex_);
+  if (!track(t)) return false;
+  song_.tracks[size_t(t)].times = times;
+  ++edits_;
+  if (!open_) return true;
+  waiting_.fetch_add(1);
+  std::lock_guard<std::mutex> inner(sessionMutex_);
+  waiting_.fetch_sub(1);
+  if (Session* s = current_.load()) s->retime(size_t(t), times);
+  return true;
+}
 std::vector<EffectSpec>* Engine::effectsOf(int t) {
   return t == -1 ? &song_.master : track(t) ? &song_.tracks[size_t(t)].effects : nullptr;
 }
@@ -363,7 +414,7 @@ bool Engine::setEffects(int t, const std::vector<EffectSpec>& effects, const std
     {
       std::lock_guard<std::mutex> l(mutex_);
       if (!track(t)) return false;
-      if (!open_) { song_.tracks[size_t(t)].effects = effects; song_.tracks[size_t(t)].lanes = lanes; TrackControls& c = *track(t); c.chains[c.chain.load()].take(effects); return true; }
+      if (!open_ || trying_) { song_.tracks[size_t(t)].effects = effects; song_.tracks[size_t(t)].lanes = lanes; TrackControls& c = *track(t); c.chains[c.chain.load()].take(effects); return true; }
       waiting_.fetch_add(1);
       bool done = false, playing = false;
       {
@@ -371,7 +422,7 @@ bool Engine::setEffects(int t, const std::vector<EffectSpec>& effects, const std
         if (Session* s = current_.load()) { playing = true; done = s->rechain(size_t(t), effects, lanes); }
       }
       waiting_.fetch_sub(1);
-      if (done) { song_.tracks[size_t(t)].effects = effects; song_.tracks[size_t(t)].lanes = lanes; return true; }
+      if (done) { ++edits_; song_.tracks[size_t(t)].effects = effects; song_.tracks[size_t(t)].lanes = lanes; return true; }
       if (!playing) return false;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(3));
@@ -382,6 +433,7 @@ bool Engine::setLanes(int t, const std::vector<LaneSpec>& lanes) {
   std::lock_guard<std::mutex> l(mutex_);
   if (!track(t)) return false;
   song_.tracks[size_t(t)].lanes = lanes;
+  ++edits_;
   if (!open_) return true;
   waiting_.fetch_add(1);
   std::lock_guard<std::mutex> inner(sessionMutex_);
@@ -475,6 +527,34 @@ bool Engine::setClick(float v) {
   if (!std::isfinite(v)) return false;
   controls_->click = song_.click = std::clamp(v, 0.0f, 1.0f);
   return true;
+}
+
+void Engine::setClickSound(int sound) {
+  std::lock_guard<std::mutex> l(mutex_);
+  clickSound_ = song_.clickSound = std::clamp(sound, 0, 3);
+  controls_->clickSound = clickSound_;
+}
+Result Engine::hearClick(float volume, double bpm, int beatsPerBar) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (open_ && !trying_) return Result::fail("Something plays already");
+  // A song with nothing in it, and one bar counted in.
+  SongSpec empty;
+  empty.bpm = std::isfinite(bpm) ? std::clamp(bpm, 20.0, 400.0) : 120; empty.beatsPerBar = std::clamp(beatsPerBar, 1, 16);
+  empty.click = std::clamp(volume, 0.0f, 1.0f); empty.clickSound = clickSound_;
+  auto session = std::make_unique<Session>(empty, std::make_shared<MixControls>(empty), 0, kMaxBlock * 2);
+  Result r;
+  if (!session->open(r.error)) { r.ok = false; return r; }
+  session->setCountIn(int64_t(empty.beatsPerBar * kRate * 60.0 / empty.bpm));
+  if (!open_) {
+    resetMeters();
+    lost_.store(false);
+    DeviceConfig cfg;
+    cfg.bufferBursts = perf_.bufferBursts;
+    if (!device_->open(cfg, this, r.error)) { r.ok = false; return r; }
+    open_ = trying_ = true;
+  }
+  publish(std::move(session));
+  return r;
 }
 
 Result Engine::listenStart() {

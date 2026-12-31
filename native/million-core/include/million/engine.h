@@ -76,7 +76,10 @@ class Engine : private AudioCallback {
   // While playing: the song follows a finger. scrubTo() is cheap and may be
   // called for every movement. play() goes on normally from any place.
   Result scrubStart(int64_t fromFrame);
-  void scrubTo(int64_t frame) { scrub_.store(std::max<int64_t>(0, frame)); }
+  void scrubTo(int64_t frame) { scrub_.store(std::max<int64_t>(0, frame)); asked_.store(true); }
+  // A finger was laid on the song and may move it in a moment. Everything is
+  // made ready beside the sound that plays, so scrubStart() only changes over.
+  void scrubReady(int64_t fromFrame);
   // The live meter: of one track, or of the whole song with -1.
   /** Another pitch correction for a track, heard at once while playing. One text of edits for each clip. */
   bool setTune(int track, const std::string& tune, const std::vector<std::string>& edits);
@@ -97,6 +100,9 @@ class Engine : private AudioCallback {
   bool setTrackPan(int track, float pan);
   bool setTrackMute(int track, bool on);
   bool setTrackSolo(int track, bool on);
+  bool setTrackSafe(int track, bool on);  // still heard while others play alone
+  // Other plays with time on a track, heard at once while playing.
+  bool setTimes(int track, const std::vector<TimeFx>& times);
   // -1 is the whole song.
   bool setEffectEnabled(int track, int effect, bool on);
   // Another chain on a track, heard at once while playing and without a gap.
@@ -116,6 +122,9 @@ class Engine : private AudioCallback {
   Seen seen();
   bool setMasterGain(float gain);
   bool setClick(float volume);  // metronome, 0 is off
+  void setClickSound(int sound);  // see SongSpec
+  // Lets one bar of the metronome be heard while nothing plays. stop() ends it.
+  Result hearClick(float volume, double bpm, int beatsPerBar);
 
   LatencyResult measureDelay();  // blocks for about five seconds
 
@@ -161,6 +170,12 @@ class Engine : private AudioCallback {
   int64_t loopFrom_ = 0, loopTo_ = 0;
   int inputDevice_ = 0;
   std::atomic<int64_t> scrub_{0};
+  std::atomic<bool> asked_{false};  // scrubTo() was called before the song followed
+  std::unique_ptr<Session> prepared_;
+  int64_t preparedAt_ = 0;
+  int clickSound_ = 0;
+  bool trying_ = false;  // only the metronome is heard, see hearClick()
+  uint32_t edits_ = 0;  // counts what a prepared session would not know of
   int meter_ = -1;
   std::pair<int, int> watched_{-2, -1};
   uint32_t seenAt_ = 0;

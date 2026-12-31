@@ -16,6 +16,7 @@
 #include "million/meter.h"
 #include "million/pitch.h"
 #include "million/spsc_ring.h"
+#include "million/timefx.h"
 #include "million/wav.h"
 
 namespace million {
@@ -59,7 +60,9 @@ struct TrackSpec {
   float gain = 1.0f;
   float pan = 0.0f;  // -1 left, +1 right
   bool mute = false, solo = false;
+  bool safe = false;  // still heard while others play alone
   std::vector<ClipSpec> clips;
+  std::vector<TimeFx> times;  // in order. Before the effects, so an echo rings on
   std::vector<EffectSpec> effects;
   std::string tune;  // pitch correction, see parseTune. Empty is off
   TrackKind kind = TrackKind::Audio;
@@ -73,6 +76,7 @@ struct SongSpec {
   double bpm = 120;
   int beatsPerBar = 4;
   float click = 0.0f;  // metronome volume, 0 is off. Never part of an export
+  int clickSound = 0;  // 0 beep, 1 tick, 2 hi-hat, 3 cowbell
   std::vector<TrackSpec> tracks;
   std::vector<EffectSpec> master;  // on the whole song, before its volume. Rests while recording
   int64_t endFrame() const;
@@ -99,7 +103,7 @@ struct TrackControls {
   ChainControls chains[2];
   std::atomic<int> chain{0};  // the one that counts from now on
   std::atomic<float> gain{1.0f}, pan{0.0f};
-  std::atomic<bool> mute{false}, solo{false};
+  std::atomic<bool> mute{false}, solo{false}, safe{false};
   std::atomic<float> peak{0.0f};
   std::atomic<int> out{-1}, sendTo[kMaxSends];
   std::atomic<float> send[kMaxSends];
@@ -124,6 +128,7 @@ struct MixControls {
   std::atomic<float> masterGain{1.0f};
   std::atomic<float> masterPeak{0.0f};
   std::atomic<float> click{0.0f};
+  std::atomic<int> clickSound{0};
   Meter meter;
   Watch watch;
 };
@@ -172,16 +177,20 @@ class Session {
   void requestFadeOut() { fadeRequested_.store(true); }
   bool faded() const { return faded_.load(); }
 
-  // Turns this session into one that follows a finger. Forwards the song keeps
-  // its pitch: near its own speed it simply plays, slower and faster it is
-  // heard in pieces that belong together. Backwards it turns like tape.
+  // Turns this session into one that follows a finger. The song keeps its pitch:
+  // near its own speed it simply plays, slower and faster it is heard in pieces
+  // that belong together. Backwards it is the same song, played in reverse.
   // Effects rest meanwhile. Call before open().
   void follow(const std::atomic<int64_t>* target);
+  void beginAt(int64_t frame);  // one that was made ready a moment ago begins here. Before publishing
 
   // Gives the clips of a track another tuning while it plays. It is heard
   // within a tenth of a second, without a gap, and effects run on. Call with
   // the same lock as fill().
   void retune(size_t track, const std::vector<std::shared_ptr<const TunePlan>>& plans);
+
+  // Gives a track other plays with time while it plays, in the same way.
+  void retime(size_t track, const std::vector<TimeFx>& times);
 
   // Gives a track other effects while it plays. The old ones fade into them in
   // 20 ms. False when it cannot be done, and the song has to be loaded again.
@@ -213,6 +222,8 @@ class Session {
   struct Track {
     explicit Track(size_t size) : rings{std::make_unique<SpscRing>(size), nullptr} {}
     std::vector<std::unique_ptr<Clip>> clips;
+    std::vector<TimeFx> times;  // disk thread
+    TimeReader timed;
     std::unique_ptr<Chain> effects, leaving;  // audio thread, once published
     int fade = 0;                             // frames until `leaving` has gone
     std::atomic<Chain*> coming{nullptr}, gone{nullptr};
@@ -239,6 +250,7 @@ class Session {
   };
   static constexpr int kChangeOver = 960;  // 20 ms
   void readTrack(Track& t, int64_t frame, float* stereo, int frames);
+  void readClips(Track& t, int64_t frame, float* stereo, int frames);
   void render(Track& t, int64_t at, float* stereo, int frames);  // `at` counts from the start of this run
   int straight(int64_t at, int frames) const;                    // how many of them come without a jump
   void refresh(Track& t);
@@ -268,10 +280,14 @@ class Session {
   const std::atomic<int64_t>* target_ = nullptr;
   std::vector<std::atomic<float>> around_;
   std::vector<std::atomic<int64_t>> holds_;  // which piece of the song each place has
-  double hand_ = 0, speed_ = 0, heard_ = 0;  // audio thread only
-  int64_t voice_ = -1, leaving_ = 0;  // where the song is heard forwards, and where it was before the last jump
-  int blend_ = 0, since_ = 0;         // frames left of that change, and since it
-  double forward_ = 0;                // 1 is all of it, 0 is tape
+  // Audio thread only, from here to `since_`.
+  static constexpr int64_t kNowhere = INT64_MIN;
+  double hand_ = 0, speed_ = 0, heard_ = 0, asked_ = 0, back_ = 0;  // `asked_`: where the finger was last, `back_`: how far it has gone the other way since
+  int way_ = 1, still_ = 0;                  // where the finger goes, 1 or -1, and how long since it moved
+  int64_t voice_ = kNowhere, leaving_ = 0;   // the place that is heard, and the one before the last jump
+  int turned_ = 1, left_ = 1;                // the directions these two are read in
+  int blend_ = 0, since_ = 0;                // frames left of that change, and since it
+  std::atomic<int> heading_{0};              // `way_` for the disk thread, 0 until the finger has moved
   MeterReader meter_;
   int metered_ = -1;
   std::vector<float> measured_;

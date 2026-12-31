@@ -70,10 +70,10 @@ void TrackControls::route(int to, const std::vector<SendSpec>& list) {
   out = to;
 }
 
-MixControls::MixControls(const SongSpec& song) : masterGain(song.masterGain), click(song.click) {
+MixControls::MixControls(const SongSpec& song) : masterGain(song.masterGain), click(song.click), clickSound(song.clickSound) {
   for (auto& t : song.tracks) {
     auto c = std::make_unique<TrackControls>();
-    c->gain = t.gain; c->pan = t.pan; c->mute = t.mute; c->solo = t.solo;
+    c->gain = t.gain; c->pan = t.pan; c->mute = t.mute; c->solo = t.solo; c->safe = t.safe;
     c->chains[0].take(t.effects);
     c->route(t.out, t.sends);
     tracks.push_back(std::move(c));
@@ -126,7 +126,7 @@ Session::Session(const SongSpec& song, std::shared_ptr<MixControls> controls, in
   float tail = 0;
   for (auto& spec : song_.tracks) {
     auto t = std::make_unique<Track>(spec.kind == TrackKind::Audio ? size_t(std::max(prefetch, kMaxBlock * 2)) * 2 : 2);
-    t->kind = spec.kind; t->out = spec.out;
+    t->kind = spec.kind; t->out = spec.out; t->times = spec.times;
     (spec.kind == TrackKind::Audio ? t->dry : t->sum).assign(size_t(kMaxBlock) * 2, 0.0f);
     t->effects = std::make_unique<Chain>();
     t->effects->slots = slots(spec.effects, spec.lanes, tail, spec.kind == TrackKind::Shared);
@@ -262,6 +262,21 @@ bool Session::open(std::string& error) {
 }
 
 void Session::readTrack(Track& t, int64_t frame, float* out, int frames) {
+  if (t.times.empty()) { readClips(t, frame, out, frames); return; }
+  const DrySound dry = [&](int64_t from, float* to, int n) { readClips(t, from, to, n); };
+  while (frames > 0) {
+    int n = frames;
+    const TimeFx* on = nullptr;
+    for (const TimeFx& f : t.times) {
+      if (f.start > frame) { n = int(std::min<int64_t>(n, f.start - frame)); break; }
+      if (frame < f.start + f.length) { on = &f; n = int(std::min<int64_t>(n, f.start + f.length - frame)); break; }
+    }
+    if (on) t.timed.read(*on, frame, out, n, dry); else readClips(t, frame, out, n);
+    frame += n; out += n * 2; frames -= n;
+  }
+}
+
+void Session::readClips(Track& t, int64_t frame, float* out, int frames) {
   std::fill(out, out + frames * 2, 0.0f);
   for (auto& c : t.clips) {
     const ClipSpec& s = c->spec;
@@ -294,9 +309,10 @@ void Session::readTrack(Track& t, int64_t frame, float* out, int frames) {
   }
 }
 
+void Session::beginAt(int64_t frame) { hand_ = asked_ = double(frame); position_.store(frame); }
 void Session::follow(const std::atomic<int64_t>* target) {
   target_ = target;
-  hand_ = double(start_);
+  hand_ = asked_ = double(start_);
   around_ = std::vector<std::atomic<float>>(size_t(kChunk * kChunks * 2));
   holds_ = std::vector<std::atomic<int64_t>>(size_t(kChunks));
   for (auto& h : holds_) h.store(-1);
@@ -304,9 +320,11 @@ void Session::follow(const std::atomic<int64_t>* target) {
 
 // Keeps the pieces around the finger ready, more of them on the side it moves to.
 bool Session::fillAround() {
-  const int64_t at = position_.load(std::memory_order_relaxed), to = target_->load(std::memory_order_relaxed), here = std::max<int64_t>(0, at) / kChunk, way = to >= at ? 1 : -1;
-  for (int64_t k = 0; k <= 56; ++k) {
-    const int64_t ahead = k % 4 == 3 ? -(k / 4 + 1) : k - k / 4, piece = here + way * ahead;
+  const int64_t here = std::max<int64_t>(0, position_.load(std::memory_order_relaxed)) / kChunk;
+  const int way = heading_.load(std::memory_order_relaxed);
+  for (int64_t k = 0; k <= 58; ++k) {
+    // Close by on both sides first, because a finger may turn around at any moment.
+    const int64_t j = k - 2, ahead = k <= 4 ? (k % 2 ? (k + 1) / 2 : -(k / 2)) : j % 4 == 3 ? -(j / 4 + 1) : j - j / 4, piece = here + (way ? way : 1) * ahead;
     if (piece < 0 || piece * kChunk >= end_) continue;
     auto& hold = holds_[size_t(piece % kChunks)];
     if (hold.load(std::memory_order_relaxed) == piece) continue;
@@ -348,9 +366,23 @@ bool Session::fillAround() {
 }
 
 void Session::followed(float* out, int frames) noexcept {
-  const double to = double(target_->load(std::memory_order_relaxed));
+  const double to = double(target_->load(std::memory_order_relaxed)), moved = to - asked_;
+  still_ += frames;
+  const bool far = std::fabs(to - hand_) > 6.0 * kRate;
+  if (moved != 0) {
+    const int side = moved > 0 ? 1 : -1;
+    back_ = side == way_ ? 0 : back_ + std::fabs(moved);
+    // The finger turned around. The sound turns with it at once, and does not
+    // first run on to where the finger was.
+    if (back_ > 96 && !far) {
+      way_ = side; back_ = 0; hand_ = to;
+      speed_ = std::clamp(moved / double(std::max(still_, 480)), -16.0, 16.0);
+      heading_.store(way_, std::memory_order_relaxed);
+    }
+    asked_ = to; still_ = 0;
+  }
   // A jump further than sound could follow: start again there.
-  if (std::fabs(to - hand_) > 6.0 * kRate) { hand_ = to; speed_ = 0; heard_ = 0; voice_ = -1; blend_ = 0; forward_ = 0; }
+  if (far) { hand_ = to; speed_ = 0; heard_ = 0; voice_ = kNowhere; blend_ = 0; }
   const float master = controls_->masterGain.load(std::memory_order_relaxed);
   const bool fading = fadeRequested_.load(std::memory_order_relaxed);
   int64_t had = -1;
@@ -367,24 +399,24 @@ void Session::followed(float* out, int frames) noexcept {
   const auto ready = [&](int64_t f) { const int64_t piece = std::max<int64_t>(0, f) / kChunk; return piece * kChunk >= end_ || holds_[size_t(piece % kChunks)].load(std::memory_order_acquire) == piece; };
   // Moves the place that is heard to where the finger is. It looks a little
   // around for the spot where both sounds swing alike, so a held note goes on
-  // without a bump.
+  // without a bump. Each sound is read in its own direction.
   constexpr int kBlend = 480, kSearch = 384, kCompare = 512;
   const auto jump = [&](double finger) {
     int64_t best = std::max<int64_t>(0, int64_t(finger));
-    if (!ready(best) || !ready(best + kBlend + kSearch)) return;
-    if (voice_ >= 0) {
+    if (!ready(best) || !ready(best + way_ * (kBlend + kSearch))) return;
+    if (voice_ != kNowhere) {
       double most = -1e30;
       const int64_t centre = best;
       for (int lag = -kSearch; lag <= kSearch; lag += 4) {
         if (centre + lag < 0) continue;
         double sum = 0, own = 1e-9;
-        for (int k = 0; k < kCompare; k += 4) { const double a = look(voice_ + k, 0), b = look(centre + lag + k, 0); sum += a * b; own += b * b; }
+        for (int k = 0; k < kCompare; k += 4) { const double a = look(voice_ + turned_ * k, 0), b = look(centre + lag + way_ * k, 0); sum += a * b; own += b * b; }
         const double like = sum / std::sqrt(own);
         if (like > most) { most = like; best = centre + lag; }
       }
-      leaving_ = voice_; blend_ = kBlend;
+      leaving_ = voice_; left_ = turned_; blend_ = kBlend;
     }
-    voice_ = best; since_ = 0;
+    voice_ = best; turned_ = way_; since_ = 0;
   };
   float peak = 0;
   for (int i = 0; i < frames; ++i) {
@@ -393,30 +425,28 @@ void Session::followed(float* out, int frames) noexcept {
     speed_ += (std::clamp((to - hand_) / 2400.0, -16.0, 16.0) - speed_) / 600.0;
     hand_ += speed_;
     const double quick = std::fabs(speed_);
-    const bool ahead = speed_ > 0.03;
-    if (ahead) {
+    const bool going = speed_ * way_ > 0.03;
+    if (going) {
       const double off = hand_ - double(voice_);
       // Near the speed of the song it plays on by itself, and only a long way off it comes back to the finger.
       // Otherwise pieces of an eighth of a second, long enough for a syllable; shorter ones when it creeps.
       const bool own = quick > 0.75 && quick < 1.35;
       const int piece = own ? 0 : quick < 0.75 ? 2880 : 6240;
-      if (voice_ < 0 || forward_ < 0.001) { voice_ = -1; jump(hand_); }
+      if (voice_ == kNowhere || heard_ < 0.001) { voice_ = kNowhere; blend_ = 0; jump(hand_); }
+      else if (turned_ != way_) jump(hand_);
       else if (blend_ == 0 && (std::fabs(off) > (own ? 9600.0 : 24000.0) || (!own && since_ >= piece && std::fabs(off) > 480))) jump(hand_);
     }
-    forward_ += ((ahead && voice_ >= 0 ? 1.0 : 0.0) - forward_) / 240.0;
-    // Standing still is silence. Tape gets a little quieter when it runs very fast.
-    const double want = fading ? 0 : ahead ? std::min(1.0, quick / 0.12) : std::min(1.0, quick / 0.06) / std::sqrt(std::max(1.0, quick / 2));
+    // Standing still is silence.
+    const double want = fading || !going || voice_ == kNowhere ? 0 : std::min(1.0, quick / 0.12);
     heard_ += (want - heard_) / 240.0;
-    const int64_t f = int64_t(std::floor(hand_));
-    const float x = float(hand_ - double(f)), g = float(heard_) * master, w = float(forward_), old = float(blend_) / kBlend;
+    const float g = float(heard_) * master, old = float(blend_) / kBlend;
     for (int c = 0; c < 2; ++c) {
-      const float a = look(f, c), b = look(f + 1, c);
-      float v = (a + (b - a) * x) * (1 - w);
-      if (voice_ >= 0 && w > 0.0005f) { float song = look(voice_, c) * (1 - old); if (blend_ > 0) song += look(leaving_, c) * old; v += song * w; }
+      float v = 0;
+      if (voice_ != kNowhere && heard_ > 0.0005) { v = look(voice_, c) * (1 - old); if (blend_ > 0) v += look(leaving_, c) * old; }
       out[2 * i + c] = v * g;
       peak = std::max(peak, std::fabs(out[2 * i + c]));
     }
-    if (voice_ >= 0) { ++voice_; ++since_; if (blend_ > 0) { --blend_; ++leaving_; } }
+    if (voice_ != kNowhere) { voice_ += turned_; ++since_; if (blend_ > 0) { --blend_; leaving_ += left_; } }
   }
   raisePeak(controls_->masterPeak, peak);
   position_.store(int64_t(hand_), std::memory_order_relaxed);
@@ -447,6 +477,13 @@ void Session::render(Track& t, int64_t at, float* out, int n) {
 void Session::retune(size_t track, const std::vector<std::shared_ptr<const TunePlan>>& plans) {
   if (track >= tracks_.size() || plans.size() != tracks_[track]->clips.size()) return;
   for (size_t i = 0; i < plans.size(); ++i) tracks_[track]->clips[i]->plan = plans[i];
+  tracks_[track]->stale = true;
+  for (auto& h : holds_) h.store(-1);  // while following a finger
+}
+
+void Session::retime(size_t track, const std::vector<TimeFx>& times) {
+  if (track >= tracks_.size()) return;
+  tracks_[track]->times = song_.tracks[track].times = times;
   tracks_[track]->stale = true;
   for (auto& h : holds_) h.store(-1);  // while following a finger
 }
@@ -520,18 +557,36 @@ void Session::process(const float* in, float* out, int frames) noexcept {
   }
 }
 
-// A short tick on every beat of the song, higher on the first beat of a bar.
+// One sample of the metronome, `t` frames after the beat. All of them are made
+// here and need no files. The first beat of a bar is higher, or longer.
+static double clickAt(int sound, double t, bool first) noexcept {
+  constexpr double kTurn = 2 * 3.14159265358979 / kRate;
+  if (sound == 1)  // a short wooden tick
+    return (std::sin(kTurn * (first ? 2500 : 1900) * t) + 0.5 * std::sin(kTurn * (first ? 4100 : 3150) * t)) * std::exp(-t / 95.0) * std::min(1.0, t / 8);
+  if (sound == 2) {  // a hi-hat: noise without its low part, a little open on the first beat
+    const auto noise = [](int64_t k) { uint32_t h = uint32_t(k) * 2654435761u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13; h *= 3266489917u; h ^= h >> 16; return double(h) / 2147483648.0 - 1; };
+    const int64_t k = int64_t(t);
+    return 0.3 * (noise(k + 2) - 2 * noise(k + 1) + noise(k)) * std::exp(-t / (first ? 1500.0 : 620.0));
+  }
+  if (sound == 3) {  // a cowbell: two tones that do not fit
+    const double low = kTurn * (first ? 640 : 540) * t, high = kTurn * (first ? 948 : 800) * t;
+    double v = 0;
+    for (int k = 1; k <= 7; k += 2) v += (std::sin(low * k) + std::sin(high * k)) / k;
+    return 0.45 * v * (0.35 * std::exp(-t / 2600.0) + 0.65 * std::exp(-t / 500.0)) * std::min(1.0, t / 16);
+  }
+  return std::cos(kTurn * (first ? 1760.0 : 1175.0) * t) * std::exp(-t / 260.0);
+}
+// Heard on every beat of the song.
 void Session::clicks(int64_t frame, float* out, int n, float gain) noexcept {
   const double perBeat = kRate * 60.0 / std::clamp(song_.bpm, 20.0, 400.0);
-  const int bar = std::max(1, song_.beatsPerBar);
+  const int bar = std::max(1, song_.beatsPerBar), sound = controls_->clickSound.load(std::memory_order_relaxed);
+  const double longest = sound == 3 ? 9600 : sound == 2 ? 7200 : 1440;
   for (int i = 0; i < n; ++i) {
     // The first sample of beat b is the first one at or after b * perBeat.
     const int64_t f = frame + i, beat = int64_t(std::floor(double(f) / perBeat + 1e-9));
     const double since = double(f) - std::ceil(double(beat) * perBeat - 1e-6);
-    if (since < 0 || since > 1440) continue;
-    const bool first = ((beat % bar) + bar) % bar == 0;
-    const double hz = first ? 1760.0 : 1175.0;
-    const float v = gain * float(std::cos(2 * 3.14159265358979 * hz * since / kRate) * std::exp(-since / 260.0));
+    if (since < 0 || since > longest) continue;
+    const float v = gain * float(clickAt(sound, since, ((beat % bar) + bar) % bar == 0) * std::min(1.0, (longest - since) / 240));
     out[2 * i] += v; out[2 * i + 1] += v;
   }
 }
@@ -648,7 +703,7 @@ bool Session::heard(size_t k, bool anySolo) const noexcept {
   const auto& list = controls_->tracks;
   const TrackControls& c = *list[k];
   if (c.mute.load(std::memory_order_relaxed)) return false;
-  if (!anySolo || tracks_[k]->kind != TrackKind::Audio || c.solo.load(std::memory_order_relaxed)) return true;
+  if (!anySolo || tracks_[k]->kind != TrackKind::Audio || c.solo.load(std::memory_order_relaxed) || c.safe.load(std::memory_order_relaxed)) return true;
   const int out = c.out.load(std::memory_order_relaxed);
   return out >= 0 && size_t(out) < list.size() && list[size_t(out)]->solo.load(std::memory_order_relaxed);
 }
