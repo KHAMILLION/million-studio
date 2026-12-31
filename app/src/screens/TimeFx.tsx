@@ -77,7 +77,7 @@ function TimeLane({ track, held, onHeld }: { track: string; held: { id: string; 
         {Array.from({ length: Math.min(90, Math.max(0, Math.floor((m.to - first * lines) / lines) + 1)) }, (_, i) => (first + i) * lines).map((x) => <View key={x} style={{ position: 'absolute', left: x, top: 0, width: 1, height: LANE, backgroundColor: Math.abs(x / bar - Math.round(x / bar)) < 1e-4 ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.08)' }} />)}
         {list.map((x) => { const left = Math.max(m.from, x.startFrame * scale), right = Math.min(m.to, timeEnd(x) * scale) - 1, wide = right - left, on = x.id === v.time, own = !track || !!x.track; if (wide <= 0) return null;
           return <View key={x.id} style={[s.block, { left, width: Math.max(4, wide), backgroundColor: own ? tint(color, on ? 0.75 : 0.5) : 'rgba(255,255,255,0.35)' }, on && { borderWidth: 2, borderColor: C.white }]}>
-            {wide > 24 && <Txt lines={1} style={{ fontSize: 12, fontWeight: '800', color: C.white, paddingHorizontal: on ? 12 : 7 }}>{kindOf(x.kind)?.name ?? x.kind}</Txt>}
+            {wide > (on ? 58 : 24) && <Txt lines={1} style={{ fontSize: 12, fontWeight: '800', color: C.white, paddingHorizontal: on ? 12 : 7 }}>{kindOf(x.kind)?.name ?? x.kind}</Txt>}
             {on && wide > 26 && <><View style={[s.end, { left: 3 }]} /><View style={[s.end, { right: 3 }]} /></>}
           </View>; })}
       </Animated.View>

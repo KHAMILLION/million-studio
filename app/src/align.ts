@@ -20,7 +20,12 @@ const sounds = (t: Track): AudioClip[] => t.clips.filter((c): c is AudioClip => 
 /** Tracks that can lead or follow: those somebody sang on. */
 export const voices = (p: Project): Track[] => p.tracks.filter((t) => t.type === 'audio' && t.role !== 'beat' && sounds(t).length > 0);
 /** The track others most likely follow: the one with the most singing on it. */
-export const leadOf = (p: Project): Track | undefined => [...voices(p)].sort((a, b) => (b.role === 'voice' ? 1 : 0) - (a.role === 'voice' ? 1 : 0) || sounds(b).reduce((n, c) => n + c.lengthFrames, 0) - sounds(a).reduce((n, c) => n + c.lengthFrames, 0))[0];
+const SECOND = /doubl|harmon|back|ad.?lib|choir|stack|low|high/i;
+export function leadOf(p: Project): Track | undefined {
+  const all = voices(p), long = (t: Track) => sounds(t).reduce((n, c) => n + c.lengthFrames, 0), sung = all.filter((t) => t.role === 'voice'), first = sung.filter((t) => !SECOND.test(t.name)), list = first.length ? first : sung.length ? sung : all, most = Math.max(0, ...list.map(long));
+  // The first voice, unless another one sings clearly more.
+  return list.find((t) => long(t) > most * 0.7);
+}
 /** How a track was aligned the last time, or nothing. */
 export function alignedTo(p: Project, t: Track): Aligning | undefined {
   for (const c of sounds(t)) { const a = p.assets.find((x) => x.id === c.asset)?.aligned; if (a) return a; }

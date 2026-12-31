@@ -51,7 +51,15 @@ When a knob is turned while the song plays, the sound that is still ahead is mad
 
 ### Following a finger, and the meter
 
-While the song is moved during playing, the screen only says where the finger is. The engine reads the sound around that place ahead of time and plays it as fast as the place moves, both ways, inside the audio thread. The level meter is measured there too: the peak of both sides and the loudness of the last 400 ms (EBU R 128, momentary), of one track after its volume, or of the whole song. The screen reads the numbers twenty times a second.
+While the song is moved during playing, the screen only says where the finger is. The engine reads the sound around that place ahead of time and plays it as fast as the place moves, both ways, inside the audio thread. Forwards and backwards the song keeps its pitch: it is made of short pieces that are laid over each other where they fit, and backwards each piece is read from its end. The sound on both sides of the place is read as soon as a finger touches the screen, so going back is heard about 16 ms after the finger turns. The level meter is measured there too: the peak of both sides and the loudness of the last 400 ms (EBU R 128, momentary), of one track after its volume, or of the whole song. The screen reads the numbers twenty times a second.
+
+### Time effects
+
+A time effect only answers one question: which place of the track is heard at this place of the song. That is worked out inside the reader of each track, from the place alone and without a memory, so playing, a loop, a finger on the song and an export all give the same sound. Pieces that meet are faded into each other.
+
+### Putting a double onto the lead
+
+This is done ahead of time and makes a new file. Both voices are looked at in steps of 10 ms: how loud each band of the sound is, and where words begin. The best path between the two, up to 0.6 seconds apart, says where every word belongs. The double is then laid out again in small pieces that keep its own sound, and its notes and loudness can be drawn towards the lead. The path never goes backwards. The recording itself stays as it is.
 
 ### The whole song
 

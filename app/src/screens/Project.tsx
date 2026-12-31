@@ -47,7 +47,7 @@ export function useShare() {
 export const PROJECT_NOTE = ONE;
 
 /** Takes the songs out of a project file and goes to them. Nothing on the phone is replaced. */
-export async function openProjectFile(uri: string, nav: Nav): Promise<void> {
+export async function openProjectFile(uri: string, nav: Nav, stay = false): Promise<void> {
   const st = studio();
   await st.run('Opening', async () => {
     await player().close();
@@ -55,7 +55,7 @@ export async function openProjectFile(uri: string, nav: Nav): Promise<void> {
     if (fresh.length) await st.changeSettings({ chains: [...mine, ...fresh] });
     if (!all) { st.say(fresh.length === 1 ? `${fresh[0].name} is in My presets` : fresh.length ? `${fresh.length} presets are in My presets` : r.presets.length ? 'You have this preset already' : 'There is no song in this file', null, fresh.length > 0); return; }
     cloud().soon();
-    if (all === 1) nav.start({ name: 'home' }, { name: 'songs' }, { name: 'song', id: r.first }); else nav.start({ name: 'home' }, { name: 'songs' });
+    if (stay) { /* the song that is open stays open */ } else if (all === 1) nav.start({ name: 'home' }, { name: 'songs' }, { name: 'song', id: r.first }); else nav.start({ name: 'home' }, { name: 'songs' });
     st.say(!r.added ? (all === 1 ? 'This song is here already' : 'All of these songs are here already') : r.added === 1 ? 'The song is here' : `${r.added} songs are here`, null, r.added > 0);
   });
 }
@@ -76,6 +76,9 @@ export function Received({ stack }: { stack: Screen[] }) {
     void (async () => {
       try {
         const st = studio();
+        // A preset comes in without leaving the song.
+        const preset = files.find((x) => isProjectFile(x) && / preset( ?\(\d+\))?\.million$/i.test(x.name));
+        if (preset && act.current.some((x) => x.name === 'studio')) { setFiles([]); await openProjectFile(preset.uri, nav, true); return; }
         // A song that is open is left the usual way, which asks when it has changes.
         if (act.current.some((x) => x.name === 'studio')) { if (!await st.leaving(() => nav.go({ name: 'studio' }))) { setFiles([]); return; } }
         nav.start({ name: 'home' });

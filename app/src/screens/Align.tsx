@@ -3,9 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { alignedTo, leadOf, SHARES, voices, type Shares } from '../align';
+import { regions } from '../edit';
 import { engine } from '../engine';
 import { studio, useStudio } from '../studio';
 import { placeName } from '../trail';
@@ -14,7 +15,7 @@ import { KeptScroll, useKept } from '../ui/keep';
 import { Bare, Button, Dots, Menu, Slider, Tap, Txt, u } from '../ui/parts';
 import { Playhead } from '../ui/song';
 import { C, colorOfTrack } from '../ui/theme';
-import { useWindowDimensions } from 'react-native';
+import { RATE } from '../ui/time';
 import { SongLane } from './Timeline';
 
 // Vocal Align: doubles, harmonies and ad-libs follow the words of the lead.
@@ -28,6 +29,8 @@ function useShare(): number {
 export function AlignPage() {
   const v = useStudio(), st = studio(), p = v.project, all = voices(p), { width } = useWindowDimensions(), [leadId, setLead] = useKept('align/lead', leadOf(p)?.id ?? ''), lead = all.find((t) => t.id === leadId) ?? leadOf(p), [off, setOff] = useKept<string[]>('align/off', []), share = useShare(), [menu, setMenu] = useState('');
   const known = all.map((t) => (t.id === lead?.id ? undefined : alignedTo(p, t))).find(Boolean), [shares, setShares] = useKept<Shares>('align/shares', known ? { timing: known.timing, pitch: known.pitch, loudness: known.loudness } : SHARES), [live, setLive] = useState<Partial<Shares>>({});
+  // The voices are looked at, so the line goes to them when it stands somewhere else.
+  useEffect(() => { const spots = lead ? regions(p, lead) : [], at = st.clock.position; if (spots.length && st.view.mode === 'stopped' && !spots.some((r) => at >= r.start && at < r.end)) st.seek(spots[0].start + Math.min(spots[0].end - spots[0].start, 2 * RATE) / 2); }, []);
   const others = all.filter((t) => t.id !== lead?.id), on = others.filter((t) => !off.includes(t.id)), busy = share >= 0;
   const slider = (name: string, key: keyof Shares) => <View style={s.line}><Txt style={{ width: 78, fontWeight: '600' }}>{name}</Txt><View style={u.grow}><Slider calm disabled={busy} label={name} color={C.brand} value={shares[key]} rest={SHARES[key]} onChange={(n) => setLive({ [key]: n })} onDone={(n) => { setLive({}); setShares({ ...shares, [key]: Math.round(n * 100) / 100 }); }} /></View><Txt style={s.number}>{`${Math.round((live[key] ?? shares[key]) * 100)}%`}</Txt></View>;
   if (!lead || !others.length) return <View style={u.grow}><Head /><View style={s.empty}><Icon name="align" size={34} color={C.faint} /><Txt style={{ color: C.soft, textAlign: 'center', lineHeight: 22 }}>{lead ? 'Sing a double on another track' : 'There is no voice in this song yet'}</Txt><Button label="Record" icon="mic" onPress={() => st.set({ tab: 'tracks', panel: 'voice' })} /></View></View>;
@@ -38,7 +41,7 @@ export function AlignPage() {
         <View>
           {[lead, ...others].map((t) => { const first = t === lead, lit = first || on.includes(t), a = first ? undefined : alignedTo(p, t), color = colorOfTrack(t); return <View key={t.id} style={{ marginBottom: 8 }}>
             <View style={s.head}>
-              <Tap label={first ? `${t.name}, the lead` : `${lit ? 'Leave out' : 'Take along'} ${t.name}`} on={lit} disabled={busy || first} onPress={() => { engine.feel(); setOff(lit ? [...off, t.id] : off.filter((x) => x !== t.id)); }} style={s.name}>
+              <Tap label={first ? `${t.name}, the lead` : `${lit ? 'Leave out' : 'Take along'} ${t.name}`} on={lit} disabled={busy} onPress={() => { if (first) return; engine.feel(); setOff(lit ? [...off, t.id] : off.filter((x) => x !== t.id)); }} style={s.name}>
                 <View style={[s.box, { backgroundColor: lit ? color : C.chip }]}>{first ? <Icon name="star" size={13} color={C.ink} /> : lit ? <Icon name="check" size={14} color={C.ink} /> : null}</View><Txt lines={1} style={{ fontSize: 15, fontWeight: '700', flexShrink: 1, color: lit ? C.white : C.soft }}>{t.name}</Txt><Txt lines={1} style={{ fontSize: 12, fontWeight: '600', color: a ? color : C.soft }}>{first ? 'Lead' : a ? 'Aligned' : ''}</Txt>
               </Tap>
               <Dots label={`Options for ${t.name}`} size={17} color={C.soft} onPress={() => setMenu(t.id)} />

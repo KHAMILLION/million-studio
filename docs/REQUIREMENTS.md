@@ -111,6 +111,14 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 104 | Back, and every tab, opens where it was left, without a jump | `ui/keep.tsx`, the gesture checks |
 | 105 | A press on the empty side of a track only chooses it. Only FX opens the effects | The gesture checks |
 | 106 | Paste, and a mark, never move the screen | The gesture checks |
+| 107 | Scrolling back while the song plays is heard in reverse at once, at its own pitch, without a turntable sound | `session.cpp`, the engine test "finger" |
+| 108 | Doubles and harmonies are put onto the lead: Timing, Pitch, Loudness | `align.cpp`, `screens/Align.tsx` |
+| 109 | Time FX: tape stop, tape start, stutter, build, half speed, backwards, gate, scratch, with Length, Smooth and Mix | `timefx.cpp`, `screens/TimeFx.tsx` |
+| 110 | The Account page shows the picture of the Google account. Without one, the first letter | `drive.ts`, `screens/Account.tsx` |
+| 111 | A tap on an automation point opens a small menu: curve, value, copy, paste, delete. It never gets in the way of anything else | `DotTools` in `screens/Lines.tsx`, `curves.ts` |
+| 112 | A line of automation always stands under its track. There is no option for it | `studio.ts`, `screens/Timeline.tsx` |
+| 113 | Holding the metronome button offers four sounds: beep, tick, hi-hat, cowbell. The same choice is in Settings, Recording | `screens/Studio.tsx`, `screens/Settings.tsx` |
+| 114 | Mix snapshots, the arranger, input level, level history, sharing a preset and solo safe work | `screens/Mixes.tsx`, `Arranger.tsx`, `Levels.tsx`, `Effects.tsx`, `TrackMenu.tsx` |
 
 Also standing: everything works without internet and without an account; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 

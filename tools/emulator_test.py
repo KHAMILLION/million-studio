@@ -17,6 +17,7 @@ MUST_PASS = {"Import an MP3 beat", "Import an M4A beat", "Take the sound out of 
              "Follow a finger while playing, and measure the level", "Export a part in 44.1 kHz, mono and normalised",
              "Takes in rounds, and how loud each track is", "Put a song into one file and bring it back",
              "Lines, groups, a shared echo, and making room for another track", "Sing one line again",
+             "Put a double onto the lead", "Time effects, the metronome and the loudness of every second",
              "Tune a voice: find the notes, follow the key, sing in harmony"}
 
 
@@ -66,6 +67,7 @@ def main():
     failed += not killed_while_recording()
     screenshots()
     pitch()
+    tools()
     sharing()
     welcome()
     return 1 if failed else 0
@@ -282,6 +284,33 @@ def pitch():
     time.sleep(3)
     shot("12-pitch-moved")
     note("A note can be moved by hand", tap("Options for the notes", 1) and tap("Reset all notes", 1))
+
+
+def tools():
+    """The tools of 0.14 with a made singer and a copy of it."""
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "millionstudio-poc://voice", PACKAGE); time.sleep(8)
+    there = lambda label: bounds(label) != (0, 300, 1080, 1500)
+    begins = lambda start, wait=2: tap(named(start), wait)
+    tap("Close panel"); tap("Mixer"); begins("Options for "); tap("Duplicate", 3); tap("Mixer")
+    x0, y0, x1, y1 = bounds("Metronome is off. Hold for its sound"); x, y = str((x0 + x1) // 2), str((y0 + y1) // 2)
+    adb("shell", "input", "swipe", x, y, x, y, "800"); time.sleep(2); shot("14-metronome"); note("Holding the metronome opens its sounds", tap("Cowbell", 3)); adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
+    tap("Advanced"); tap("Automation"); tap("Add a line"); time.sleep(1)
+    adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Back"); tap("Vocal Align", 3); shot("14-align")
+    begins("Align ", 14); shot("14-aligned"); note("A double is put onto the lead", there("Aligned")); tap("Back")
+    adb("shell", "input", "swipe", "360", "1100", "360", "500", "600"); time.sleep(2)
+    tap("Time FX", 3); note("A time effect is put at the line", tap("Stutter. Put it at the line")); shot("14-time"); tap("Play", 3); shot("14-time-playing"); tap("Stop"); tap("Back")
+    adb("shell", "input", "swipe", "360", "1100", "360", "300", "600"); time.sleep(2)
+    tap("Mix Snapshots"); tap("Keep this mix"); shot("14-mixes"); tap("Back")
+    for _ in range(3): adb("shell", "input", "swipe", "360", "1100", "360", "300", "400"); time.sleep(1.5)
+    tap("Arranger"); tap("New part"); tap("Verse", last=True); tap("New part"); tap("Chorus", last=True); shot("14-arranger"); tap("Back")
+    # A line in the song: two points, and the tools of one of them.
+    tap("Tracks"); tap("Mixer"); begins("Options for "); tap("Automation", 3); lane = bounds(named("Line of "))
+    for px, py in ((250, 40), (520, 100)): adb("shell", "input", "tap", str(px), str(lane[1] + py)); time.sleep(1.5)
+    adb("shell", "input", "tap", "250", str(lane[1] + 40)); time.sleep(1.5); shot("14-point"); note("A tap on a point opens its tools", there("More for this point"))
+    begins("Curve: "); shot("14-curves"); tap("Smooth"); shot("14-curved"); tap("More for this point"); shot("14-point-more"); adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
+    tap("Mixer"); tap("Options for the whole song"); tap("Level history", 10); shot("14-levels"); tap("Back")
+    tap("Settings"); tap("Recording"); shot("14-recording"); adb("shell", "input", "swipe", "360", "1100", "360", "300", "600"); time.sleep(2); tap("Input level", 5); shot("14-input-level"); tap("Back")
 
 
 def note(name, ok):

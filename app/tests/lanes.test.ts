@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { addFix, addImport, addTake, clipToTrack, copyTrack, linesIn, loopOf, regions, setTempo, silentPart, setTrack } from '../src/edit.ts';
 import { addEffect, applyPreset, PRESETS, removeEffect, UNITS } from '../src/effects.ts';
 import { createProject, newTrack, parseProject, serialiseProject, toEngineSong, type Asset, type AutomationPoint, type Project } from '../src/format.ts';
-import { addPoint, engineLanes, movePoint, setPoints, shiftLine, targetOf, targetsOf, thin, tidyLanes, tuneMoves, valueOn, writeMoves } from '../src/lanes.ts';
+import { addPoint, engineLanes, lineFor, movePoint, setPoints, shiftLine, targetOf, targetsOf, thin, tidyLanes, tuneMoves, valueOn, writeMoves } from '../src/lanes.ts';
 import { addGroup, addShared, canListen, feeding, groupsOf, setListen, setOut, setSend, settleRoutes, sharedOf, soundTracks } from '../src/routes.ts';
 import { addPart, loopPart, movePart, partEnd, partName, partsOf, removePart, setPart } from '../src/sections.ts';
 import { changeTune } from '../src/tune.ts';
@@ -98,4 +98,22 @@ test('a line sung again lies only where it was marked, and the old one is silent
   const mine = r[0].clips.filter((c) => c.asset === 'new'); assert.equal(mine.length, 1); assert.ok(Math.abs(mine[0].startFrame - part.start) <= 240 && Math.abs(mine[0].startFrame + mine[0].lengthFrames - part.end) <= 240); assert.equal(mine[0].sourceStartFrame - mine[0].startFrame, 4800 - 48000 * 4); again(q);
   // Stopped before the line came: nothing changes but the list of recordings.
   assert.equal(regions(addFix(p, { ...asset('short', 48000), kind: 'recording' }, 48000 * 4, part, 0, v.id), v).length, 1); assert.equal(clipToTrack(q, r[0].id)!.track, v.id); assert.equal(setTrack(q, v.id, { name: 'x' }).tracks.length, 2);
+});
+
+test('the value of a point can be typed the way it is shown, and stays inside its limits', () => {
+  const p = song(), t = voice(p), pan = targetOf(p, t, 'pan')!, gain = targetOf(p, t, 'gainDb')!;
+  assert.equal(pan.text(-0.3), '-30'); assert.equal(pan.read(-30), -0.3); assert.equal(pan.read(500), 1);
+  assert.equal(gain.text(-6), '-6'); assert.equal(gain.read(-6.5), -6.5); assert.ok(gain.read(99) <= 12);
+  for (const g of targetsOf(p, t).filter((x) => !x.step)) { const v = g.value(0.7); assert.ok(Math.abs(g.place(g.read(Number(g.text(v)))) - g.place(v)) < 0.03, g.id); }
+});
+test('a line is pasted into another knob by its height', () => {
+  const p = song(), t = voice(p), pan = targetOf(p, t, 'pan')!, gain = targetOf(p, t, 'gainDb')!, line = [pt(0, -1), pt(48000, 1)];
+  const there = lineFor(line, pan, gain);
+  assert.deepEqual(there.map((q) => q.frame), [0, 48000]); assert.ok(Math.abs(gain.place(there[1].value) - 1) < 0.01 && gain.place(there[0].value) < 0.01);
+});
+test('making a line thinner never takes a point that has a shape of its own', () => {
+  const p = song(), t = voice(p), pan = targetOf(p, t, 'pan')!, flat = Array.from({ length: 9 }, (_, i) => pt(i * 4800, i / 10));
+  assert.equal(thin(flat, pan).length, 2);
+  const bent = flat.map((q, i) => (i === 4 ? { ...q, curve: 'bend' as const, amount: 0.6 } : q));
+  assert.ok(thin(bent, pan).some((q) => q.frame === 4 * 4800 && q.curve === 'bend'));
 });

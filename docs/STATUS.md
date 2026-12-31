@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 31 December 2026, version 0.13.0.
+Last updated: 31 December 2026, version 0.14.0.
 
 A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
 
@@ -11,7 +11,7 @@ A virtual phone proves that the code runs. It does not prove real microphone, sp
 | 28 December 2026 | Infinix X6728B, the owner's | test-3 (0.1.0) | Installing, opening, importing an M4A file | Works, seen in a screenshot |
 | 28 December 2026 | Infinix X6728B, the owner's | test-3 (0.1.0) | Recording | Works, reported by the owner. No measurements yet |
 | 28 December 2026 | Infinix X6728B, Android 15, 3.7 GB | test-6 (0.2.1) | The app's own engine test, 15 seconds a step, wired earphones | **All 13 checks passed.** See below |
-
+| 31 December 2026 | Infinix X6728B, the owner's | test-37 (0.13.0) 
 | Measured on the Infinix X6728B, level Balanced | Result |
 | --- | --- |
 | 8 tracks | No missed audio, 1 system dropout, 6% load |
@@ -37,7 +37,7 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Reverse and Normalize | Exact to the sample |
 | Changing a clip again and again, also with takes, cuts and trims | 480 random steps never lose the place in the recording. It is always made from the first recording |
 | Gliding through the song and where it rests | Tests for every rule: equally light both ways, a hard swipe rests anywhere, a careful move clicks into a line |
-| Hearing the song under a finger | Engine test: forwards the pitch stays exact at half, normal, three and eight times the speed. At normal speed 99% of it is the song itself without a jump, at three times it is made of whole pieces. Backwards it turns like tape |
+| Hearing the song under a finger | Engine test: forwards the pitch stays exact at half, normal, three and eight times the speed. At normal speed 99% of it is the song itself without a jump, at three times it is made of whole pieces. Backwards it is the song in reverse at its own pitch, heard 16 ms after the finger turns, and forwards again after 20 ms |
 | The level of every track, for the signs that light up | Engine test |
 | Export in 16, 24 or 32 bit, 44.1 or 48 kHz, mono, a part of the song, normalised | Engine test, self test |
 | Songs in one file and back again | Self test on the virtual phone, storage in the preview |
@@ -78,7 +78,15 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Save, Discard and Undo of a discard | Preview, storage tests. A crash loses nothing either way |
 | Autotune styles that fade to nothing | Engine test: at Untouched no difference to the recorded voice is measured in any style, at a tenth of the knob it differs by 1.7 to 2.9 dB, and it grows from there |
 | Lyrics that move by themselves | Tests for the counting. How right it feels is not judged yet |
-| Songs in Google Drive: what goes where | Tests with a pretend Drive and two pretend phones: installing again, changes on both, a lost connection, erasing. **Never tried with the real Google Drive** |
+| Vocal Align | Engine tests with made voices: words that were 68 ms off are 3 ms off (the worst 13), pitch goes from 35 cents to 0, loudness from 3 dB to under 0.1. A harmony keeps its own notes. On real voices that were bent by hand, 26 to 90 ms became 4 to 12. **Not tried on two real takes of a singer yet** |
+| Time FX | Engine tests for all eight kinds: no clicks, playing is the same as the export, a change is heard after 90 ms without a gap |
+| Four sounds of the metronome | Engine test. They are made by calculation, so there are no samples in the app |
+| Loudness of every second, solo safe | Engine tests |
+| Curves between points of a line | Tests: never outside the limits of the knob, and the engine follows them in small pieces |
+| Mix snapshots, moving, repeating and taking out whole parts of the song | Editing tests, preview |
+| Sharing a preset in a file | Preview |
+| The picture of the Google account | Tested against a stand-in for Google. It never takes a picture from another address |
+| Songs in Google Drive: what goes where | Tests with a pretend Drive and two pretend phones: installing again, changes on both, a lost connection, erasing. **Not looked at with the real Google Drive yet** |
 | Sending and bringing files | Tested against a stand-in that cuts the line, is busy, refuses keys and damages files |
 | Limiter and mastering | Peaks never pass -1 dB. Every colour lands within 1.2 dB of its loudness up to streaming level; louder settings give 1 to 2 dB less than asked, on one made song. The four colours differ by more than 1.2 dB somewhere in the sound. Rests while a take is recorded. Adds 1.3 ms to the whole song when it is on |
 | Tuner | Made voices within 5 cents, nothing for noise. Needs a real phone to prove |
@@ -89,7 +97,7 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Loudness and peak measurement | Matches the reference values of ITU-R BS.1770 |
 | MP3 and WAV import | Five real kinds of MP3 match the original sound |
 | Takes in groups, picking takes by part, split, trim, copy, move, fades | Editing tests, and 10,000 random edits that always leave a song that can be saved |
-| Project format 0.13, with an upgrade from 0.12, 0.11, 0.10, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2 and 0.1 | Format tests |
+| Project format 0.14, with an upgrade from 0.13, 0.12, 0.11, 0.10, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2 and 0.1 | Format tests |
 | Export progress across all files and steps, and cancelling | Engine tests, and the computer preview |
 | Last session, deleted songs, earlier versions | Storage tests |
 | The screens and gestures | A computer preview with a pretend engine: hold and drag, snap, trim, mixer order, undo, and being killed during a recording and while writing |
@@ -102,7 +110,7 @@ See the newest release for the result of its own run. A release is only made whe
 
 | Feature | What is missing |
 | --- | --- |
-| Everything new in 0.5.0 to 0.13.0 on a real phone | Not measured |
+| Everything new in 0.5.0 to 0.14.0 on a real phone | Not measured |
 | Signing in with Google | Written the way Android offers it, without any library of Google. It needs a phone with a Google account, so it has never run. The owner's phone will be the first |
 | Songs in Google Drive while the app is closed | Not there. It goes on when the app is opened again, from where it stopped |
 | Clip changes, covers and tempo finding from 0.3.0 and 0.4.0 on a real phone | Not measured. The engine test covers them |
@@ -116,6 +124,7 @@ See the newest release for the result of its own run. A release is only made whe
 | Performance levels | The numbers are guesses until phones are measured |
 | Undo history | Lost when the app closes. The song and its earlier versions are not |
 | Signing key | Test builds use the public test key. A private key is needed before the beta |
+| Vocal Align with words more than 0.6 seconds apart | They stay where they are. Move the clip closer first |
 | MIDI | Saved and preserved, but not heard |
 | Automation of the whole song's volume and of mastering | Not there |
 
@@ -125,16 +134,15 @@ Everything here can be opened in the app. It is a picture of the screen, marked 
 
 | What | Where it stands in the app |
 | --- | --- |
-| Vocal Align, Time Warp, Time FX, Modulators, Chord Track, Mix Snapshots, Mastering Suite, Slicer, Arranger | Advanced |
+| Time Warp, Modulators, Chord Track, Mastering Suite, Slicer | Advanced |
 | Drum machine, instruments, sound library | Create, New track, Add effect |
 | Piano roll, chord and pattern makers | Add effect, MIDI |
-| Hear yourself while singing, input level | Settings, Recording |
+| Hear yourself while singing | Settings, Recording |
 | MIDI keyboard | Settings, Audio Engine |
-| Level history | Mixer, Whole song |
 
-These are only named, without a screen: freeze, solo safe, macros, sharing a preset, moving several notes at once, lyrics that follow the song in the player.
+These are only named, without a screen: freeze, macros, sending a song to a friend inside the app, moving several notes at once, lyrics that follow the song in the player.
 
-Next in order, once the owner says go: Vocal Align and Time FX.
+Next in order, once the owner says go: the instrument engine, which the drum machine, the instruments and the piano roll need.
 
 Pitch correction for a singer who hears it while singing. It needs a shorter delay than most phones have.
 

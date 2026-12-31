@@ -1,4 +1,4 @@
-# Million Studio project format, version 0.13.0
+# Million Studio project format, version 0.14.0
 
 This document may be used by anyone, for any program, under CC BY 4.0. The reference implementation is `app/src/format.ts`.
 
@@ -35,7 +35,7 @@ A project is a folder. For sharing it is packed as a zip file ending in `.millio
 
 ### Track
 
-`{ id, type, role, name, gainDb, pan, mute, solo, instrument?, tune?, effects, effectsOff?, preset?, blend?, automation, out?, sends?, clips, takeGroups }`
+`{ id, type, role, name, gainDb, pan, mute, solo, safe?, instrument?, tune?, effects, effectsOff?, preset?, blend?, automation, out?, sends?, clips, takeGroups }`
 
 `type` is `audio`, `midi`, `group` or `shared`. The last two have no clips: other tracks play into a group (`out` is the id of the group), or give a part of themselves to a shared effect (`sends` is a list of `{ to, gainDb }`, taken after volume and side). A group plays into the whole song and may have `sends`. A shared effect gives only what it adds, without the sound that goes in. Groups and shared effects stand behind the other tracks. `role` is `voice`, `beat` or `other`, and decides what belongs in an instrumental or an acapella. `pan` runs from -1 (left) to 1 (right).
 
@@ -114,11 +114,23 @@ A note is `{ tick, lengthTicks, pitch, velocity }`, with ticks counted from the 
 
 ### Automation
 
-`{ target, points }`, where a point is `{ frame, value, curve }` and `curve` is `linear` or `hold`. `target` is `gainDb`, `pan`, `sends/<track id>`, `effects/<effect id>/<setting>`, `effects/<effect id>/on` (0 or 1), or `tune/<knob>`. Before the first point and after the last one the value stays as it is there. With a line, the resting value of the knob does not count. Between two points the line is straight in the way of the knob: in decibels for the volume, and by ratio for frequencies and times.
+`{ target, points }`, where a point is `{ frame, value, curve, amount? }`. `curve` says how the line goes on to the next point: `linear`, `hold`, `bend` (`amount` from -1 to 1), `smooth`, `stairs`, `pulse` or `wave` (`amount` is how many). A program that does not know a curve may draw a straight line. `target` is `gainDb`, `pan`, `sends/<track id>`, `effects/<effect id>/<setting>`, `effects/<effect id>/on` (0 or 1), or `tune/<knob>`. Before the first point and after the last one the value stays as it is there. With a line, the resting value of the knob does not count. Between two points the line is straight in the way of the knob: in decibels for the volume, and by ratio for frequencies and times.
 
 ### Song part (`parts`)
 
 May be left out. A list of `{ id, name, startFrame, lengthFrames }` in order. Parts never lie on each other, and there may be empty room between them.
+
+### Time effects (`timeFx`)
+
+May be left out. A list of `{ id, track, kind, startFrame, lengthFrames, step, smooth, mix }`. `track` is empty for the whole song. `kind` is `stop`, `start`, `stutter`, `build`, `half`, `reverse`, `gate` or `scratch`, `step` the length of one piece in beats, and `smooth` and `mix` go from 0 to 1. They change what is read of a track between two places, and nothing in the files. On the same track they never lie on each other.
+
+### Mix snapshots (`snapshots`)
+
+May be left out. A list of `{ id, name, at, master, tracks }` with the volume, side, mute, solo, effects and pitch correction of every track at that moment.
+
+### A sound put onto another one (`aligned` on an asset)
+
+`{ asset, from, guide, timing, pitch, loudness }`: the recording it was made from, where in it the new sound begins, the track it follows, and how much of each was taken over.
 
 ## Rules for programs
 
@@ -151,3 +163,4 @@ Sound is placed in frames and notes in ticks. A vocal must stay exactly where it
 | 0.11.0 | Tracks of type `group` and `shared`, `out` and `sends` on a track, `key` on an effect, automation of switches, shares and pitch correction, and song `parts`. All may be left out |
 | 0.12.0 | A clip may be longer than its sound. It is silent there |
 | 0.13.0 | `lengthFrames` on a song part. Older parts go on until the next one, and the last until the song ends. `key` on a track, which may be left out |
+| 0.14.0 | `timeFx`, `snapshots`, `safe` on a track (heard while others play alone), `aligned` on an asset, and more kinds of `curve` with an `amount`. All may be left out |

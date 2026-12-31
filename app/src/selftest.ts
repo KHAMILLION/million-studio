@@ -12,6 +12,7 @@ import { setPoints } from './lanes';
 import { player } from './player';
 import { addGroup, addShared } from './routes';
 import { masterChain, setFinish } from './master';
+import { TIME_KINDS } from './timefx';
 import { changeTune, NOTES, notesOf, readNotes, setKey, sungUri, tuneText } from './tune';
 import { assetUri, findNotes, beginTake, coverUri, deleteFile, deleteProject, setCover, exportFile, newAudioFile, openProject, saveProject, backupFile, openBackup, packSongs, sizeOf } from './storage';
 
@@ -238,7 +239,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     await engine.play(0);
     await wait(1200);
     const l = engine.levels(), from = engine.status().position;
-    await engine.scrubStart(from);
+    await engine.scrubReady(from); await engine.scrubStart(from);
     // Twice as fast as the song for a second and a half, then back again.
     const begun = Date.now();
     for (let ms = 0; ms < 1500; ms = Date.now() - begun) { engine.scrubTo(from + ms * 96); await wait(16); }
@@ -336,6 +337,27 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     return { pass: heardKey.clarity > 0 && [0, 2, 4, 7, 9].every((n) => fits.includes(n)) && major === '60 62 64 67 69 67 64 60' && minor === '60 62 63 67 68 67 63 60' && again.map(Math.round).join(' ') === minor && off < 12 && s.missedFrames === 0, detail: `${seconds.toFixed(0)} seconds of voice listened to in ${listened.toFixed(1)}, tuned in ${made.toFixed(1)}. It hears ${NOTES[heardKey.root]} ${heardKey.minor ? 'minor' : 'major'}. In C major ${major}, in C minor ${minor}, at most ${off.toFixed(0)} cents off, ${s.missedFrames} missed frames` };
   });
 
+  await check('Put a double onto the lead', async () => {
+    // The same singer a little faster and later: every word stands somewhere else.
+    const { target, r } = await bring(require('../assets/test-voice.mp3')), double = newAudioFile(project), put = newAudioFile(project), begin = Date.now();
+    const made = await engine.treat(target.uri, double.uri, { from: 0, length: r.frames, ...UNTREATED, speed: 1.05, voice: true });
+    const notes = async (uri: string) => { await engine.findPitch(uri, `${uri}.pitch`); const list = readNotes(await engine.notes(`${uri}.pitch`, 'amount=0;', '')).notes.filter((n) => n.to - n.from > 9600); deleteFile(`${uri}.pitch`); return list.map((n) => n.from); };
+    const done = await engine.alignVoice({ guide: [{ uri: target.uri, start: 0, source: 0, length: r.frames, gain: 1 }], voice: double.uri, start: 2400, source: 0, length: made.frames, timing: 1, pitch: 0.4, loudness: 0.6 }, put.uri), took = (Date.now() - begin) / 1000;
+    // The new sound may begin earlier than the old one, so it says where it stands.
+    const lead = await notes(target.uri), before = (await notes(double.uri)).map((x) => x + 2400), after = (await notes(put.uri)).map((x) => x + 2400 - done.before), off = (list: number[]) => Math.max(...lead.map((x, i) => Math.abs((list[i] ?? 1e6) - x))) / 48;
+    for (const f of [target, double, put]) deleteFile(f.uri);
+    return { pass: done.found && lead.length === 8 && off(after) < 30 && off(before) > 60, detail: `The furthest word was ${off(before).toFixed(0)} ms away and is ${off(after).toFixed(0)} ms away now. ${(r.frames / 48000).toFixed(0)} seconds of voice in ${took.toFixed(1)}` };
+  });
+
+  await check('Time effects, the metronome and the loudness of every second', async () => {
+    await load(project); await engine.play(0); await wait(500);
+    const from = engine.status().position, kinds = TIME_KINDS.map((_, i) => engine.setTimes(0, `${Math.round(from + 9600)},96000,${i},12000,0.2,1;`));
+    await wait(1200); const s = engine.status(); await engine.stop();
+    const clicks: boolean[] = []; for (let i = 0; i < 4; i++) { engine.setClickSound(i); clicks.push(await engine.hearClick(0.5, 200, 4).then(() => true, () => false)); await wait(350); } await engine.stop(); engine.setClickSound(0);
+    const l = await engine.measureLevels(toEngineSong(project, assetUri(project)).song), loud = l.seconds.filter((x) => x.lufs > -60).length;
+    return { pass: kinds.every(Boolean) && s.missedFrames === 0 && s.state === 'playing' && clicks.every(Boolean) && l.seconds.length > 3 && loud > 2, detail: `${kinds.length} kinds while playing, ${s.missedFrames} missed frames. ${clicks.length} sounds. ${l.seconds.length} seconds measured, the song has ${l.lufs.toFixed(1)} LUFS` };
+  });
+
   await check('Master the song, and hear a turned knob while it plays', async () => {
     const plain = toEngineSong({ ...project, tracks: project.tracks.slice(0, 1) }, assetUri(project)).song, begin = Date.now(), before = await engine.measureMix(plain), took = (Date.now() - begin) / 1000;
     const loud = toEngineSong(setFinish({ ...project, tracks: project.tracks.slice(0, 1) }, { lufs: before.lufs, amount: 0.7, color: 'warm', mix: 'test' }), assetUri(project)).song, out = newAudioFile(project);
@@ -402,7 +424,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   deleteProject(project.id);
   return {
-    app: '0.13.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: '0.14.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }

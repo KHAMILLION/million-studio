@@ -7,16 +7,17 @@ import { useState } from 'react';
 import { Image, View } from 'react-native';
 
 import * as S from '../storage';
-import { studio } from '../studio';
+import { studio, useStudio } from '../studio';
 import { Icon } from './icons';
 import { Menu, Tap, Txt } from './parts';
 import { C } from './theme';
 
-/** The artist: their photo, or the first letter of their name on our green. */
+/** The artist: their photo, without one the picture of their Google account, or the first letter of their name on our green. */
 export function Avatar({ photo, name, size }: { photo?: string; name?: string; size: number }) {
   const round = { width: size, height: size, borderRadius: size / 2 };
   // A picture that cannot be shown gives way to the letter.
-  const [lost, setLost] = useState('');
+  const [lost, setLost] = useState(''), face = useStudio().settings.cloud?.face;
+  if (!photo && face && lost !== face) return <Image source={{ uri: S.faceUri(face) }} style={[round, { backgroundColor: C.card }]} accessible={false} onError={() => setLost(face)} />;
   if (photo && lost !== photo) return <Image source={{ uri: S.photoUri(photo) }} style={[round, { backgroundColor: C.card }]} accessible={false} onError={() => setLost(photo)} />;
   return <View style={[round, { backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' }]}>{name ? <Txt style={{ fontSize: size * 0.44, lineHeight: size * 0.56, fontWeight: '800', color: C.ink }}>{name[0].toUpperCase()}</Txt> : <Icon name="user" size={size * 0.48} color={C.ink} />}</View>;
 }
