@@ -161,7 +161,11 @@ export function DotTools({ top }: { top: (trackId: string, target: string) => nu
       <Bare icon="trash" label="Delete this point" onPress={() => { engine.feel('press'); st.set({ dot: null }); put(points.filter((_x, i) => i !== dot.at), 'Removed a point'); }} />
       <MenuButton label="More for this point" onPress={() => setMore(true)} style={[u.bare, { backgroundColor: C.chip, width: 38, height: 38, marginHorizontal: 2 }]}><Icon name="chev" /></MenuButton>
     </View>
-    <Menu pop color={color} title="From here to the next point" onClose={() => setCurves(false)} items={curves ? CURVES.map((c) => ({ label: c.name, icon: CURVE_ICON[c.key], on: c.key === key, onPress: () => { engine.feel(); put(setCurve(points, dot.at, c.id, c.amount), 'Changed a curve'); } })) : null} />
+    <Menu pop color={color} title="From here to the next point" onClose={() => setCurves(false)} items={curves ? CURVES.map((c) => ({ label: c.name, icon: CURVE_ICON[c.key], on: c.key === key, onPress: () => {
+      engine.feel(); put(setCurve(points, dot.at, c.id, c.amount), 'Changed a curve');
+      // Between two points of the same height every curve is a flat line.
+      if (!['linear', 'hold'].includes(c.id) && Math.abs(g.place(points[dot.at + 1].value) - g.place(q.value)) < 0.02) st.say('Now move the next point up or down');
+    } })) : null} />
     <Menu pop color={color} title={g.name} onClose={() => setMore(false)} items={more ? [
       { label: 'Copy the value', icon: 'copy', onPress: () => { st.heightCopied = g.place(q.value); st.say('Copied'); } },
       ...(st.heightCopied !== null ? [{ label: 'Paste the value', icon: 'put' as const, onPress: () => set(g.value(st.heightCopied!), 'Pasted a value') }] : []),

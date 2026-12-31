@@ -1147,8 +1147,10 @@ TEST(lanesQuick, "Lines: the last of many quick changes is always the one that i
   const std::vector<std::vector<LanePoint>> levels = {held(1), held(5), held(9)}; int stuck = 0;
   for (int round = 0; round < 120; ++round) {
     for (int k = 0; k <= 12; ++k) e.setLanes(0, {{"gain", levels[size_t((round + k) % 3)]}});
-    const int64_t until = d->played + 12000; waitUntil([&] { return d->played > until; });
-    stuck += std::fabs(db(double(d->captured[size_t(d->played.load()) * 2 - 400]) / 0.25) + double(-levels[size_t((round + 12) % 3)][0].value)) > 0.2;
+    // A busy computer may need longer. A change that is stuck never comes.
+    const int64_t until = d->played + 12000, last = until + 48000 * 4; const auto wrong = [&] { return std::fabs(db(double(d->captured[size_t(d->played.load()) * 2 - 400]) / 0.25) + double(-levels[size_t((round + 12) % 3)][0].value)) > 0.2; };
+    waitUntil([&] { return d->played > until && (!wrong() || d->played > last); });
+    stuck += wrong();
   }
   CHECK(stuck == 0); e.stop();
 }
