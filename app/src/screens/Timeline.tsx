@@ -24,6 +24,7 @@ import { pullMixer } from '../ui/slide';
 import { ClipWave } from '../ui/wave';
 import { gainText } from './ClipTool';
 import { useScrub, useSongMotion, Playhead } from '../ui/song';
+import { kindOf } from '../timefx';
 import { DotTools, LaneChip, LaneView, LANE } from './Lines';
 import { PartStrip, PartsMenu } from './SongParts';
 import { TrackMenu } from './TrackMenu';
@@ -319,6 +320,7 @@ export function Tracks() {
               const all = held?.all && many.has(r.id) ? held.all : null, h = all ? { id: r.id, start: r.start + all.by, end: r.end + all.by, row: i + all.rows } : held?.id === r.id ? held : null, shown = h ? moved(r, h) : r;
               return <RegionView key={r.id} project={p} region={shown} scale={scale} top={tops[h?.row ?? i] + 4} height={ROW - 9} on={list[i].id === v.trackId} color={list[h?.row ?? i]?.color} selected={r.id === v.regionId || many.has(r.id)} lifted={!!h} from={m.from} to={m.to} />;
             }))}
+            {(p.timeFx ?? []).flatMap((x) => list.map((t, i) => { const left = Math.max(m.from, x.startFrame * scale), right = Math.min(m.to, (x.startFrame + x.lengthFrames) * scale); return (x.track && x.track !== t.id) || right <= left || !rows[i].length ? null : <View key={`${x.id}/${t.id}`} style={[s.time, { left, width: right - left - 1, top: tops[i] + 4, backgroundColor: colorOfTrack(t) }]}>{right - left > 26 && <Txt lines={1} style={s.timeText}>{kindOf(x.kind)?.name ?? x.kind}</Txt>}</View>; }))}
             {box && <View style={[s.box, { left: Math.min(box.from, box.to) * scale, width: Math.abs(box.to - box.from) * scale, top: Math.min(box.top, box.bottom), height: Math.abs(box.bottom - box.top) }]} />}
             {chosen && !held && !v.tool && [chosen.start, chosen.end].map((f, k) => <View key={k} style={[s.handle, { left: f * scale - 7, top: tops[chosenRow] + ROW / 2 - 8 }]} />)}
             {v.fix && list.map((t, i) => t.id === v.fix!.trackId && <View key="fix" style={{ position: 'absolute', left: v.fix!.start * scale, width: Math.max(2, (v.fix!.end - v.fix!.start) * scale), top: tops[i], height: ROW - 1, backgroundColor: 'rgba(255,90,90,0.3)' }} />)}
@@ -379,6 +381,15 @@ function moved(r: Region, h: Held): Region {
   return { ...r, start: h.start, end: h.end };
 }
 
+/** One track on its own, moving under the line like the song. For tools that show a part of it. */
+export function SongLane({ track, height, dim, touch = true }: { track: Track; height: number; dim?: boolean; /** False: something else handles the finger. */ touch?: boolean }) {
+  const v = useStudio(), { width } = useWindowDimensions(), scale = v.zoom / RATE, m = useSongMotion(scale, width), drag = useScrub(scale), list = useMemo(() => regions(v.project, track), [v.project, track]);
+  return (
+    <View style={{ height, overflow: 'hidden' }} {...(touch ? drag : {})}>
+      <Animated.View pointerEvents="none" style={{ position: 'absolute', left: width / 2, top: 0, opacity: dim ? 0.4 : 1, transform: [{ translateX: m.x }] }}>{list.map((r) => <RegionView key={r.id} project={v.project} region={r} scale={scale} top={2} height={height - 4} on color={colorOfTrack(track)} selected={false} lifted={false} from={m.from} to={m.to} />)}</Animated.View>
+    </View>
+  );
+}
 /** The voice panel's big picture of the selected track. */
 export function BigLane({ height }: { height: number }) {
   const v = useStudio(), { width } = useWindowDimensions(), scale = v.zoom / RATE, m = useSongMotion(scale, width), track = v.project.tracks.find((t) => t.id === v.trackId), drag = useScrub(scale);
@@ -408,6 +419,7 @@ const s = StyleSheet.create({
   clip: { position: 'absolute', borderRadius: 9, overflow: 'hidden', backgroundColor: '#262A26' }, clipChosen: { borderWidth: 2, borderColor: C.white }, clipLifted: { opacity: 0.85, borderColor: C.white },
   cutLeft: { borderTopLeftRadius: 0, borderBottomLeftRadius: 0 }, cutRight: { borderTopRightRadius: 0, borderBottomRightRadius: 0 },
   badges: { position: 'absolute', left: 8, bottom: 3, flexDirection: 'row', gap: 4 }, takes: { borderRadius: 8, paddingHorizontal: 7, paddingVertical: 1 }, takesText: { color: C.ink, fontSize: 11, fontWeight: '700' }, handle: { position: 'absolute', width: 15, height: 15, borderRadius: 8, backgroundColor: C.white },
+  time: { position: 'absolute', height: 13, borderTopLeftRadius: 9, borderTopRightRadius: 9, overflow: 'hidden', justifyContent: 'center' }, timeText: { fontSize: 9, lineHeight: 12, fontWeight: '800', color: C.ink, paddingHorizontal: 8 },
   box: { position: 'absolute', borderRadius: 6, borderWidth: 1.5, borderColor: C.brand, backgroundColor: 'rgba(102,255,0,0.14)' },
   add: { position: 'absolute', left: 12 }, addButton: { width: 48, height: 48, borderRadius: 14, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
   base: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: C.brand, opacity: 0.45 },
