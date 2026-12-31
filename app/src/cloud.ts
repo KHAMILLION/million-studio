@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { plainly } from './words.ts';
+
 // Songs in the user's own Google Drive. This file only decides what goes where;
 // how files are read and sent is handed in, so all of it can be tested alone.
 //
@@ -143,5 +145,5 @@ export function explain(message: string): string {
   if (/UNREGISTERED|INVALID_AUDIENCE|INVALID_CLIENT|ServiceDisabled|unknown|DEVELOPER|BadAuthentication|UNKNOWN/i.test(message) && !/unknownhost/i.test(message)) return `Google does not know this app yet. The package name or the fingerprint in the Google setup may be different (${message.slice(0, 80)})`;
   if (/insufficient|PERMISSION|403/i.test(message)) return 'Google Drive refused. Please sign in again and allow access';
   if (/Unable to resolve|UnknownHost|timeout|timed out|connect|network|reset|abort|Stopped/i.test(message)) return 'The connection was lost. It goes on by itself later';
-  return message;
+  return plainly(message);
 }

@@ -63,6 +63,7 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Automation of volume, left and right, shares, every effect setting and switch | Engine tests: the line is followed to a tenth of a decibel, steps do not click, playing is the same as the export, also in a loop. Changed while playing without a gap |
 | Many quick changes of a line | Engine test: the last one is always heard. Until 0.11.0 it could wait until the next touch |
 | Automation of the autotune knobs | Engine test: the same voice is free before a point and on the note after it. An even line sounds the same to the sample as a still knob |
+| Error messages say our own words, without names of functions | Tests. Until test build 36 the technical text of Android stood in front of them |
 | Groups and shared effects | Engine tests: volumes add up exactly, solo is heard all the way, another way while playing does not click. A shared reverb, echo or chorus gives exactly what it would add on the track itself |
 | A compressor or gate that listens to another track | Engine test: the bass goes down with the kick, whichever track comes first |
 | Finding the lines of a voice by its pauses, singing one again | Editing tests, preview, self test |

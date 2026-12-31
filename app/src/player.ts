@@ -9,6 +9,7 @@ import { engine, suggestedLevel } from './engine';
 import { toEngineSong, type LyricSection, type Project } from './format';
 import * as S from './storage';
 import { momentText } from './ui/time';
+import { plainly } from './words';
 
 // The player for listening to finished songs, outside the studio. It has its
 // own copy of the song, so listening never changes anything. There is one
@@ -63,7 +64,7 @@ export class Player {
   private set(change: Partial<Playing>): void { this.view = { ...this.view, ...change }; this.watchers.forEach((f) => f()); }
   private at(frame: number): void { this.position = Math.max(0, Math.min(this.view.length, frame)); this.ticks.forEach((f) => f(this.position)); }
   /** One order after the other, so quick taps cannot cross each other. */
-  private queue<T>(work: () => Promise<T>): Promise<T | void> { const next = this.line.then(work); this.line = next.catch(() => {}); return next.catch((e) => { this.quiet(); this.set({ state: 'paused', message: e instanceof Error ? e.message : String(e) }); }); }
+  private queue<T>(work: () => Promise<T>): Promise<T | void> { const next = this.line.then(work); this.line = next.catch(() => {}); return next.catch((e) => { this.quiet(); this.set({ state: 'paused', message: plainly(e) }); }); }
 
   is = (id: string, version = ''): boolean => this.view.id === id && this.view.version === version;
   /** Play button of a song: starts it, or pauses it when it is the one playing. */

@@ -27,6 +27,7 @@ import { cloud } from '../drive';
 import { pickProject, useShare } from './Project';
 import { useBelow } from './Bottom';
 import { dayText, lengthText, momentText } from '../ui/time';
+import { plainly } from '../words';
 
 // Home, Create, Songs and one song's own page.
 
@@ -204,7 +205,7 @@ export function SongPage({ id }: { id: string }) {
   const [menu, setMenu] = useState<'' | 'song' | 'now' | 'old'>(''), [old, setOld] = useState<S.Version | null>(null), [rename, setRename] = useState<'' | 'song' | 'old' | 'now'>(''), share = useShare();
   const load = useCallback(async () => {
     try { const { project, warnings } = await S.openProject(id); setSong(project); setVersions(await S.listVersions(id)); if (warnings[0]) studio().say(warnings[0]); }
-    catch (e) { nav.back(); studio().say(e instanceof Error ? e.message : String(e)); }
+    catch (e) { nav.back(); studio().say(plainly(e)); }
   }, [id, nav]);
   useEffect(() => { void load(); }, [load]);
   if (!song) return <View style={u.grow} />;

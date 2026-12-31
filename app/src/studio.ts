@@ -22,6 +22,7 @@ import { player } from './player';
 import { glideCurve, HARD, landing, magnet, restingLine, type Glide } from './scroll';
 import * as S from './storage';
 import { C, TRACK_COLORS } from './ui/theme';
+import { plainly } from './words';
 
 // Everything the studio does, apart from how it looks. The screens show what
 // is here and call these functions. Sound is made only by the C++ engine: this
@@ -176,7 +177,7 @@ export class Studio {
     this.working = true;
     this.set({ busy });
     try { await work(); return true; }
-    catch (e) { const m = e instanceof Error ? e.message : String(e); this.set({ busy: '' }); void tell('That did not work', m); return false; }
+    catch (e) { const m = plainly(e); this.set({ busy: '' }); void tell('That did not work', m); return false; }
     finally { this.working = false; this.set({ busy: '' }); }
   };
   private working = false;
@@ -338,7 +339,7 @@ export class Studio {
     if (this.saving) { this.waiting = true; return this.saving; }
     this.saving = (async () => {
       try { await this.keeping; await this.guard(); do { this.waiting = false; const now = this.view.project; await S.saveProject(now); this.saved = now; } while (this.waiting); }
-      catch (e) { this.say(`Your song could not be saved: ${e instanceof Error ? e.message : e}`); }
+      catch (e) { this.say(`Your song could not be saved: ${plainly(e)}`); }
       finally { this.saving = null; }
     })();
     return this.saving;
@@ -892,7 +893,7 @@ export class Studio {
   private listen = async (p: Project, all?: Asset[]): Promise<void> => {
     const words = 'Listening to your voice', before = this.view.busy;
     try { await S.findNotes(p, () => { if (this.view.busy !== words) this.set({ busy: words }); }, all); }
-    catch (e) { this.say(e instanceof Error ? e.message : String(e)); }
+    catch (e) { this.say(plainly(e)); }
     finally { if (this.view.busy === words) this.set({ busy: before === words ? '' : before }); }
   };
   /** The notes of one recording, sung and tuned, as they are with these settings. */
@@ -1012,7 +1013,7 @@ export class Studio {
         this.sendLoop();
         if (length) await engine.play(at < length ? at : this.first()); else { this.quiet(); return; }
       } while (this.again && this.view.mode === 'playing');
-    } catch (e) { this.quiet(); this.say(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { this.quiet(); this.say(plainly(e)); }
     finally { this.reloading = false; }
   }
   private again = false;
@@ -1118,7 +1119,7 @@ export class Studio {
   stop = (reason = ''): Promise<void> => {
     if (this.stopping) return this.stopping;
     if (this.view.mode === 'stopped') return Promise.resolve();
-    this.stopping = this.finish(reason).catch((e) => { this.quiet(); this.say(e instanceof Error ? e.message : String(e)); }).finally(() => { this.stopping = null; });
+    this.stopping = this.finish(reason).catch((e) => { this.quiet(); this.say(plainly(e)); }).finally(() => { this.stopping = null; });
     return this.stopping;
   };
   private async finish(reason: string): Promise<void> {
@@ -1257,7 +1258,7 @@ export class Studio {
       }
       return { ...r.project, assets: r.project.assets.map((a) => (sizes.has(a.id) ? { ...a, frames: sizes.get(a.id)! } : a)) };
     } catch (e) {
-      if (mine === this.making) this.say(e instanceof Error ? e.message : String(e));
+      if (mine === this.making) this.say(plainly(e));
       return null;
     } finally { clearInterval(timer); show(-1); }
   }

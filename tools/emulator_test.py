@@ -235,7 +235,7 @@ def sharing():
     print("      sounds on the phone:", ids)
     if not ids: return
     adb("shell", "am", "force-stop", PACKAGE)
-    adb("shell", "am", "start", "-W", "-a", "android.intent.action.SEND", "-t", "audio/x-wav", "--eu", "android.intent.extra.STREAM", f"content://media/external/audio/media/{ids[-1]}", "--grant-read-uri-permission", "-p", PACKAGE)
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.SEND", "-t", "audio/x-wav", "-d", f"content://media/external/audio/media/{ids[-1]}", "--eu", "android.intent.extra.STREAM", f"content://media/external/audio/media/{ids[-1]}", "--grant-read-uri-permission", "-p", PACKAGE)
     time.sleep(9); shot("13-shared-asks"); note("A sound shared into an open song asks what to do with it", tap("Save", 6, True)); shot("13-shared-name"); note("A shared sound asks for the name of the song", tap("Create", 14, True)); shot("13-shared-in"); note("And is in the studio", bounds("Timeline with 1 tracks") != (0, 300, 1080, 1500))
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "millionstudio-poc://close-up", PACKAGE); time.sleep(9); shot("13-close-up")
