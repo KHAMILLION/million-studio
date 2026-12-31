@@ -58,3 +58,7 @@ cd android && ./gradlew :app:assembleRelease
 Our code is under the [Mozilla Public License 2.0](LICENSE). The Million Studio name and logo are not covered by it.
 
 MP3 export uses [LAME](https://lame.sourceforge.io) under the LGPL. It is a separate library, `libmp3lame.so`, which you may replace with your own build. Its unchanged source is in `third_party/lame`.
+
+## Privacy
+
+Songs stay on the phone, or go to the user's own Google Drive if they sign in. See [PRIVACY.md](PRIVACY.md).
