@@ -552,10 +552,9 @@ export class Studio {
   };
 
   // ---- Song parts ----
-  /** A new part beside the last one. The first begins at the line, with a bar when snap is on. */
-  /** A new part begins exactly at the line and is one bar long. */
-  addPart = (name: string): void => {
-    const p = this.view.project, frame = Math.max(0, Math.round(this.clock.position));
+  /** A new part begins exactly at the line and is one bar long. In the Arranger, where no line is seen, it goes `behind` the last one. */
+  addPart = (name: string, behind = false): void => {
+    const p = this.view.project, last = P.partsOf(p).at(-1), frame = behind && last ? P.partEnd(last) : P.freeFrom(p, Math.max(0, Math.round(this.clock.position)));
     engine.feel('press');
     this.edit(P.addPart(p, frame, P.partName(p, name)).project, 'Added a part', { sound: false });
   };

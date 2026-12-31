@@ -53,7 +53,7 @@ export function ArrangerPage() {
           : <View style={s.empty}><Icon name="blocks" size={34} color={C.faint} /><Txt style={{ color: C.soft }}>No song parts yet</Txt></View>}
       </KeptScroll>
       <View style={{ paddingHorizontal: 14, paddingVertical: 8 }}><Button kind={p.parts?.length ? 'glass' : 'main'} icon="plus" label="New part" disabled={v.mode === 'recording'} onPress={() => setAdding(true)} /></View>
-      <PartsMenu open={adding} fresh onClose={() => setAdding(false)} />
+      <PartsMenu open={adding} fresh behind onClose={() => setAdding(false)} />
       <Menu pop title={chosen?.name} onClose={() => setMenu(-1)} items={chosen ? [
         { label: 'Repeat it right behind', icon: 'dup', disabled: v.mode === 'recording', onPress: () => st.repeatStretch(menu) },
         ...(menu > 0 ? [{ label: 'One place up', icon: 'up' as const, onPress: () => st.moveStretch(menu, menu - 1) }] : []), ...(menu < list.length - 1 ? [{ label: 'One place down', icon: 'chev' as const, onPress: () => st.moveStretch(menu, menu + 1) }] : []),

@@ -101,13 +101,13 @@ function PartMenu({ id, onClose }: { id: string; onClose: () => void }) {
   </>;
 }
 /** The parts to go to, and a new one, which begins at the line. `fresh`: straight to the new one. */
-export function PartsMenu({ open, fresh, onClose }: { open: boolean; fresh?: boolean; onClose: () => void }) {
+export function PartsMenu({ open, fresh, behind, onClose }: { open: boolean; fresh?: boolean; behind?: boolean; onClose: () => void }) {
   const v = useStudio(), st = studio(), p = v.project, all = partsOf(p), [adding, setAdding] = useState(false), [own, setOwn] = useState<string | null>(null);
-  const add = kinds((n) => st.addPart(n), () => setOwn('')), here = 'New part';
+  const add = kinds((n) => st.addPart(n, behind), () => setOwn('')), here = 'New part';
   return <>
     <Menu pop title={all.length && !fresh ? 'Song parts' : here} onClose={onClose} items={open ? (all.length && !fresh ? [...all.map((x) => ({ label: x.name, dot: shade(kindOfPart(x.name)).bg, value: clockText(x.startFrame).replace(/\.\d$/, ''), onPress: () => st.seek(x.startFrame) })), { label: here, icon: 'plus' as const, line: true, more: true, onPress: () => setAdding(true) }] : add) : null} />
     <Menu key="add" pop title={here} onClose={() => setAdding(false)} items={adding ? add : null} />
-    <AskName title="Name of the part" action="Add" value={own} onClose={() => setOwn(null)} onDone={(n) => st.addPart(n)} />
+    <AskName title="Name of the part" action="Add" value={own} onClose={() => setOwn(null)} onDone={(n) => st.addPart(n, behind)} />
   </>;
 }
 

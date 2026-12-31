@@ -10,7 +10,7 @@ import { addEffect, applyPreset, PRESETS, removeEffect, UNITS } from '../src/eff
 import { createProject, newTrack, parseProject, serialiseProject, toEngineSong, type Asset, type AutomationPoint, type Project } from '../src/format.ts';
 import { addPoint, engineLanes, lineFor, movePoint, setPoints, shiftLine, targetOf, targetsOf, thin, tidyLanes, tuneMoves, valueOn, writeMoves } from '../src/lanes.ts';
 import { addGroup, addShared, canListen, feeding, groupsOf, setListen, setOut, setSend, settleRoutes, sharedOf, soundTracks } from '../src/routes.ts';
-import { addPart, loopPart, movePart, partEnd, partName, partsOf, removePart, setPart } from '../src/sections.ts';
+import { addPart, freeFrom, loopPart, movePart, partEnd, partName, partsOf, removePart, setPart } from '../src/sections.ts';
 import { changeTune } from '../src/tune.ts';
 
 const asset = (id: string, frames: number): Asset => ({ id, file: `audio/${id}.wav`, kind: 'import', name: id, channels: 1, frames, sampleRate: 48000 });
@@ -79,6 +79,7 @@ test('song parts: a new one begins at the line and is one bar long, they move an
   // The line may be anywhere, also inside another part or between two lines.
   const odd = addPart(p, 12345, 'Break'); assert.deepEqual([partsOf(odd.project)[0].name, partsOf(odd.project)[0].startFrame, partsOf(odd.project)[0].lengthFrames], ['Break', 12345, bar]);
   assert.deepEqual(at(p), [['Intro', 1, 8], ['Verse', 9, 8], ['Chorus', 17, 8], ['Verse 2', 25, 8]]); again(p);
+  assert.equal(freeFrom(p, bar), 33 * bar); assert.equal(freeFrom(p, 2 * bar), 2 * bar); assert.equal(freeFrom(p, 0), 0);
   const [intro, verse, chorus] = partsOf(p);
   assert.equal(partEnd(verse), 17 * bar); assert.deepEqual(loopOf(loopPart(p, verse)), { on: true, start: 9 * bar, end: 17 * bar }); assert.deepEqual(at(setTempo(p, 60))[1], ['Verse', 18, 16]);
   // An end is pulled, and room stays behind. What is under a part makes room, on both sides if it has to.

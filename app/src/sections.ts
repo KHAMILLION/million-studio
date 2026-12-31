@@ -28,6 +28,8 @@ function lay(p: Project, x: SongPart): Project {
 /** "Verse" becomes "Verse 2" when there is one before. */
 export const partName = (p: Project, kind: string): string => { const n = partsOf(p).filter((x) => x.name.replace(/ \d+$/, '') === kind).length; return n && PART_NAMES.includes(kind) && kind !== 'Intro' && kind !== 'Outro' ? `${kind} ${n + 1}` : kind; };
 /** A new part begins at `frame` and is one bar long. What lies there makes room. */
+/** Where a part begins already, the next one goes behind it, so two in a row do not wipe each other out. */
+export function freeFrom(p: Project, frame: number): number { let at = frame; for (const x of partsOf(p)) if (Math.abs(x.startFrame - at) < 480) at = partEnd(x); return at; }
 export function addPart(p: Project, frame: number, name: string): { project: Project; id: string } {
   const x: SongPart = { id: newId('s'), name, startFrame: Math.max(0, Math.round(frame)), lengthFrames: Math.round(framesPerBar(p)) };
   return { id: x.id, project: lay(p, x) };

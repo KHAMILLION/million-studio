@@ -266,7 +266,7 @@ export function NewTrack() {
   const nav = useNav(), shut = () => nav.close('newTrack');
   const item = (icon: IconName, title: string, go: () => void, look: 'main' | 'later' | '' = '') => (
     <Pressable key={title} accessibilityRole="button" accessibilityLabel={title} onPress={go} style={({ pressed }) => [s.kind, pressed && u.pressed]}>
-      <View style={[s.kindIcon, look === 'main' && { backgroundColor: C.brand }]}><Icon name={icon} size={23} color={look === 'main' ? C.ink : look ? C.soft : C.white} /></View><Txt style={[u.grow, { fontSize: 16, fontWeight: '600', color: look === 'later' ? C.soft : C.white }]}>{title}</Txt>{look === 'later' && <Later />}
+      <View style={[s.kindIcon, look === 'main' && { backgroundColor: C.brand }]}><Icon name={icon} size={20} color={look === 'main' ? C.ink : look ? C.soft : C.white} /></View><Txt style={[u.grow, { fontSize: 16, fontWeight: '600', color: look === 'later' ? C.soft : C.white }]}>{title}</Txt>{look === 'later' && <Later />}
     </Pressable>
   );
   const bring = (role: 'beat' | 'other') => () => { shut(); void studio().importFile(role); }, soon = (id: LaterId) => () => nav.go({ name: 'later', id });
@@ -294,5 +294,5 @@ const s = StyleSheet.create({
   sort: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 20, marginTop: 14, marginBottom: 6 }, empty: { color: C.soft, paddingHorizontal: 20, paddingVertical: 24, lineHeight: 21 }, song: { flexDirection: 'row', alignItems: 'center', minHeight: 76, paddingLeft: 20, paddingRight: 12 }, songMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14 }, barTitle: { fontSize: 19, fontWeight: '700' }, top: { flexDirection: 'row', alignItems: 'center', gap: 18, paddingHorizontal: 20, marginTop: 18 }, songTitle: { fontSize: 24, fontWeight: '800' }, fact: { color: C.soft, marginTop: 4 },
   version: { flexDirection: 'row', alignItems: 'center', minHeight: 70, marginRight: -10 }, versionText: { flex: 1, minHeight: 60, justifyContent: 'center', paddingLeft: 14 }, playOn: { ...StyleSheet.absoluteFill, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.5)' }, badge: { position: 'absolute', right: 6, bottom: 6, width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.65)' },
-  kind: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 68 }, kindIcon: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#222522', alignItems: 'center', justifyContent: 'center' },
+  kind: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 54 }, kindIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#222522', alignItems: 'center', justifyContent: 'center' },
 });

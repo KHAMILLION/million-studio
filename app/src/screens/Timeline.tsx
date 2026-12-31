@@ -422,7 +422,7 @@ export function BigLane({ height }: { height: number }) {
     const finger = new Finger(), pinch = new Pinch(), snap = (f: number) => { const { v: n, scale: k } = act.current, to = n.snap ? snapLine(n.project, f, k) : Math.max(0, f); if (n.snap && to !== last) { if (last) engine.feel(); last = to; } return to; };
     const stop = () => { if (mode === 'pinch') pinch.end(); setHeld(null); };
     return PanResponder.create({
-      onStartShouldSetPanResponder: () => true, onPanResponderTerminationRequest: () => false,
+      onStartShouldSetPanResponder: () => true, onPanResponderTerminationRequest: () => mode === '',
       onPanResponderGrant: (e) => {
         const a = act.current; mode = ''; want = ''; last = 0; now = null; gliding = studio().grab(); finger.reset(); from = studio().clock.position; at = from + (e.nativeEvent.pageX - a.middle) / a.scale; y = e.nativeEvent.locationY;
         const c = a.chosen, near = EDGE / a.scale, inner = c ? Math.min(near, (c.end - c.start) / 3.5) : 0; region = c;
