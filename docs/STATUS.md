@@ -78,7 +78,7 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Save, Discard and Undo of a discard | Preview, storage tests. A crash loses nothing either way |
 | Autotune styles that fade to nothing | Engine test: at Untouched no difference to the recorded voice is measured in any style, at a tenth of the knob it differs by 1.7 to 2.9 dB, and it grows from there |
 | Lyrics that move by themselves | Tests for the counting. How right it feels is not judged yet |
-| Vocal Align | Engine tests with made voices: words that were 68 ms off are 3 ms off (the worst 13), pitch goes from 35 cents to 0, loudness from 3 dB to under 0.1. A harmony keeps its own notes. On real voices that were bent by hand, 26 to 90 ms became 4 to 12. **Not tried on two real takes of a singer yet** |
+| Vocal Align | Engine tests with made voices: words that were 68 ms off are 3 ms off (the worst 13), pitch goes from 35 cents to 0, loudness from 3 dB to under 0.1. A harmony keeps its own notes. Notes sung in one breath on one vowel go from 100 ms off to 5. On real voices that were bent by hand, 26 to 90 ms became 4 to 12. **Not tried on two real takes of a singer yet** |
 | Time FX | Engine tests for all eight kinds: no clicks, playing is the same as the export, a change is heard after 90 ms without a gap |
 | Four sounds of the metronome | Engine test. They are made by calculation, so there are no samples in the app |
 | Loudness of every second, solo safe | Engine tests |

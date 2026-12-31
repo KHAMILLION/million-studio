@@ -17,6 +17,7 @@
 
 // 1. Both voices are described a hundred times a second: how loud, and which
 //    part of the range of tones is strong. That follows the words, not the note.
+//    And where the note goes up or down, for words sung over many notes.
 // 2. The cheapest way through both at once says which moment belongs to which
 //    (dynamic time warping, Sakoe and Chiba 1978).
 // 3. The second voice is played along that way. It stays exactly as recorded
@@ -32,6 +33,7 @@ struct Looks {
   std::vector<std::array<float, kBands>> tone;  // the shape alone, without the loudness
   std::vector<float> db;                        // loudness
   std::vector<char> on;                         // a voice is there
+  std::vector<float> turn;                      // how far the note goes up or down here, in semitones
 };
 Looks lookAt(const std::vector<float>& x) {
   static const auto turn = [] { std::vector<std::complex<float>> t(kWindow / 2); for (size_t i = 0; i < t.size(); ++i) t[i] = std::polar(1.0f, -6.2831853f * float(i) / kWindow); return t; }();
@@ -84,6 +86,26 @@ Looks lookAt(const std::vector<float>& x) {
   return l;
 }
 
+float midiOf(float hz) { return 69 + 12 * std::log2(hz / 440); }
+// Where one note goes over to the next on the same vowel, nothing else tells.
+// A harmony turns with the lead, up or down, whatever its notes are.
+void lookForTurns(Looks& l, const PitchTrack& p) {
+  constexpr int kSide = 12, kPer = kHop / PitchTrack::kHop;  // 60 ms on each side, about a third of a vibrato
+  const int64_t n = int64_t(p.hz.size());
+  l.turn.assign(l.db.size(), 0.0f);
+  for (size_t h = 0; h < l.turn.size(); ++h) {
+    const int64_t at = int64_t(h) * kPer;
+    float side[2] = {0, 0}; int count[2] = {0, 0};
+    for (int k = 1; k <= kSide; ++k) for (int s = 0; s < 2; ++s) {
+      const int64_t j = s ? at + k : at - k;
+      if (j >= 0 && j < n && p.hz[size_t(j)] > 0) { side[s] += midiOf(p.hz[size_t(j)]); ++count[s]; }
+    }
+    if (count[0] < kSide * 2 / 3 || count[1] < kSide * 2 / 3) continue;
+    const float d = side[1] / float(count[1]) - side[0] / float(count[0]);
+    l.turn[h] = std::fabs(d) > 7 ? 0.0f : std::clamp(d, -2.5f, 2.5f);  // more is an octave heard wrongly
+  }
+}
+
 float apart(const Looks& a, size_t i, const Looks& b, size_t j) {
   const bool x = i < a.on.size() && a.on[i], y = j < b.on.size() && b.on[j];
   if (!x && !y) return 0.02f;
@@ -94,7 +116,7 @@ float apart(const Looks& a, size_t i, const Looks& b, size_t j) {
   for (int k = 0; k < kBands; ++k) { const float d = a.tone[i][size_t(k)] - b.tone[j][size_t(k)]; s += d * d; }
   // A rise belongs to a rise: that is where a word begins.
   const float ra = i >= 3 ? a.db[i] - a.db[i - 3] : 0, rb = j >= 3 ? b.db[j] - b.db[j - 3] : 0;
-  return 0.75f * std::min(1.0f, std::sqrt(s / kBands) / 11) + 0.2f * loud + 0.35f * std::min(1.0f, std::fabs(ra - rb) / 24);
+  return 0.6f * std::min(1.0f, std::max(0.0f, std::sqrt(s / kBands) - 3) / 9) + 0.2f * loud + 0.35f * std::min(1.0f, std::fabs(ra - rb) / 24) + (a.turn.empty() || b.turn.empty() ? 0.0f : 0.8f * std::min(1.0f, std::fabs(a.turn[i] - b.turn[j]) / 2));
 }
 
 bool readMono(const std::string& path, int64_t from, int64_t frames, float gain, float* to, std::string& error) {
@@ -134,7 +156,6 @@ std::vector<float> through(const std::vector<float>& v, const std::vector<float>
   for (size_t k = size_t(last + 1); k < n; ++k) out[k] = last < 0 ? 0 : out[size_t(last)];
   return out;
 }
-float midiOf(float hz) { return 69 + 12 * std::log2(hz / 440); }
 }  // namespace
 
 bool parseGuide(const std::string& text, std::vector<GuideClip>& out) {
@@ -175,8 +196,21 @@ Aligned alignVoice(const AlignJob& job, const std::string& target, const std::fu
     if (a < b && !readMono(g.path, g.source + a - g.start, b - a, g.gain, guide.data() + (a - song), r.error)) return r;
   }
   if (!readMono(job.voice, first, frames, 1, voice.data(), r.error)) return r;
-  const Looks A = lookAt(guide), B = lookAt(voice);
-  if (!step(0.15f)) return fail("Cancelled");
+  Looks A = lookAt(guide), B = lookAt(voice);
+  if (!step(0.08f)) return fail("Cancelled");
+  // The notes of both. Without them the words alone have to do.
+  auto own = std::make_shared<PitchTrack>();
+  PitchTrack lead;
+  bool noted = false;
+  {
+    const std::string one = target + ".guide", two = target + ".own";
+    const auto save = [&](const std::string& p, const std::vector<float>& x) { WavWriter w; return w.open(p, 48000, 1, 24) && w.write(x.data(), int64_t(x.size())) && w.close(); };
+    std::string bad;
+    noted = save(one, guide) && save(two, voice) && analysePitch(one, lead, bad, [&](float x) { return step(0.08f + 0.17f * x); }) && analysePitch(two, *own, bad, [&](float x) { return step(0.25f + 0.17f * x); });
+    std::remove(one.c_str()); std::remove(two.c_str());
+    if (!step(0.42f)) return fail("Cancelled");
+    if (noted) { lookForTurns(A, lead); lookForTurns(B, *own); }
+  }
 
   // ---- Which moment belongs to which ----
   const size_t n = A.db.size(), wide = size_t(2 * kReach + 1);
@@ -189,7 +223,7 @@ Aligned alignVoice(const AlignJob& job, const std::string& target, const std::fu
       const int64_t j = int64_t(i) + int64_t(k) - kReach;
       if (j < 0 || j >= int64_t(n)) continue;
       // Staying together costs nothing extra. Holding one of them still does, less so in a pause.
-      const float off = 0.0006f * float(std::abs(int(k) - kReach)), d = apart(A, i, B, size_t(j)) + off;
+      const float off = 0.0012f * float(std::abs(int(k) - kReach)), d = apart(A, i, B, size_t(j)) + off;
       float best = i == 0 ? 0.004f * float(std::abs(int(k) - kReach)) : cost[k];
       uint8_t way = 0;
       if (k + 1 < wide && i > 0) { const float c = cost[k + 1] + (quiet(B, j) ? 0.03f : 0.16f); if (c < best) { best = c; way = 1; } }   // the voice waits
@@ -197,7 +231,7 @@ Aligned alignVoice(const AlignJob& job, const std::string& target, const std::fu
       next[k] = best + d; came[i * wide + k] = way;
     }
     cost.swap(next);
-    if (i % 512 == 511 && !step(0.15f + 0.25f * float(i) / float(n))) return fail("Cancelled");
+    if (i % 512 == 511 && !step(0.42f + 0.25f * float(i) / float(n))) return fail("Cancelled");
   }
   std::vector<float> off(n, 0.0f), weight(n, 0.0f), fit(n, 0.0f);
   {
@@ -235,15 +269,11 @@ Aligned alignVoice(const AlignJob& job, const std::string& target, const std::fu
     const int64_t got = in.read(first, have.data(), frames);
     if (got < frames) std::fill(have.begin() + long(std::max<int64_t>(0, got) * ch), have.end(), 0.0f);
   }
-  if (job.pitch > 0 && r.found) {
-    const std::string one = target + ".guide", two = target + ".voice";
+  if (job.pitch > 0 && r.found && noted) {
+    const std::string two = target + ".voice";
     const auto save = [&](const std::string& p, const std::vector<float>& x, int channels) { WavWriter w; return w.open(p, 48000, channels, 24) && w.write(x.data(), int64_t(x.size()) / channels) && w.close(); };
-    auto own = std::make_shared<PitchTrack>();
-    PitchTrack lead;
     std::string bad;
-    const bool ok = save(one, guide, 1) && save(two, have, ch) && analysePitch(one, lead, bad, [&](float x) { return step(0.4f + 0.15f * x); }) && analysePitch(two, *own, bad, [&](float x) { return step(0.55f + 0.15f * x); });
-    std::remove(one.c_str());
-    if (ok) {
+    if (save(two, have, ch)) {
       const size_t looks = own->hz.size();
       std::vector<float> far(looks, 0.0f), sure(looks, 0.0f), midi(looks, 0.0f);
       // Where a moment of the voice lies in the guide: the way back through `path`.

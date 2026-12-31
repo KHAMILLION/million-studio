@@ -792,6 +792,33 @@ TEST(alignWords, "Vocal Align: a double and a harmony land on the words of the l
   job.length = 100; CHECK(!alignVoice(job, tmp("no.wav")).ok); job.length = all; job.voice = tmp("gone.wav"); CHECK(!alignVoice(job, tmp("no.wav")).ok); job.voice = tmp("dub.wav"); job.start = 0; job.pitch = 1; CHECK(!alignVoice(job, tmp("no.wav"), [](float x) { return x < 0.6f; }).ok); for (auto n : {"no.wav", "no.wav.part", "no.wav.guide", "no.wav.voice"}) { FILE* f = std::fopen(tmp(n).c_str(), "rb"); CHECK(!f); }
   std::vector<GuideClip> g; CHECK(parseGuide("0,5,100,0.5,/a b,c.wav\n7,0,9,1,/d.wav\n", g)); CHECK(g.size() == 2 && g[0].path == "/a b,c.wav" && g[1].start == 7); CHECK(!parseGuide("0,5,x", g)); CHECK(!parseGuide("", g));
 }
+TEST(alignLegato, "Vocal Align: notes sung in one breath on one vowel land on the notes of the lead, also a third higher") {
+  // No pause and no consonant between the notes. Only the notes themselves tell where they are.
+  const std::vector<double> lead = {0.7, 1.35, 2.0, 2.8, 3.4, 4.1}, late = {0.78, 1.28, 2.1, 2.72, 3.5, 4.02}; const std::vector<double> notes = {57, 60, 62, 59, 64, 62, 57};
+  const auto sing = [&](const std::string& name, const std::vector<double>& at, double up) {
+    std::vector<float> x(48000 * 5); double phase = 0;
+    for (size_t i = 0; i < x.size(); ++i) {
+      const double t = double(i) / 48000; size_t k = 0; while (k < at.size() && t >= at[k]) ++k;
+      double midi = notes[k]; if (k > 0) midi = notes[k - 1] + (notes[k] - notes[k - 1]) * std::min(1.0, (t - at[k - 1]) / 0.03);
+      const double hz = 440 * std::pow(2, (midi + up - 69) / 12); phase += hz / 48000; double s = 0; for (int h = 1; h <= 12; ++h) s += std::sin(6.283185307 * h * phase) / h * std::exp(-std::pow((h * hz - 700) / 900, 2));
+      x[i] = float(0.25 * s * std::min(1.0, std::min(t, 5 - t) * 20));
+    }
+    saveWav(tmp(name), x, 1);
+  };
+  const auto turns = [&](const std::string& name) {
+    PitchTrack p; std::string e; CHECK(analysePitch(tmp(name), p, e)); std::vector<double> out; double last = -1; int run = 0;
+    for (size_t h = 0; h < p.hz.size(); ++h) { const double m = p.hz[h] > 0 ? std::round(69 + 12 * std::log2(p.hz[h] / 440)) : -1; if (m == last) { if (++run == 25 && m > 0) out.push_back(double(h - 25) * 0.005); } else { last = m; run = 0; } }
+    return out;
+  };
+  sing("leg-lead.wav", lead, 0);
+  for (double up : {0.0, 4.0}) {
+    sing("leg-dub.wav", late, up);
+    AlignJob j; j.guide = {{tmp("leg-lead.wav"), 0, 0, 48000 * 5, 1}}; j.voice = tmp("leg-dub.wav"); j.length = 48000 * 5; const auto r = alignVoice(j, tmp("leg-out.wav")); CHECK(r.ok && r.found);
+    const auto a = turns("leg-lead.wav"), b = turns("leg-dub.wav"), c = turns("leg-out.wav"); CHECK(a.size() == 7 && b.size() == 7 && c.size() == 7); if (c.size() != 7 || a.size() != 7) continue;
+    double was = 0, is = 0; for (size_t k = 1; k < 7; ++k) { was = std::max(was, std::fabs(b[k] - a[k])); is = std::max(is, std::fabs(c[k] - a[k])); }
+    std::cout << "    " << (up ? "a third higher" : "a double") << ": the furthest note was " << was * 1000 << " ms off, now " << is * 1000 << "\n"; CHECK(was > 0.07 && is < 0.025);
+  }
+}
 TEST(pitchFind, "Pitch: what was sung is found to a few cents, from a deep to a high voice, without wrong octaves") {
   for (double base : {43.0, 55.0, 67.0, 77.0}) {
     const auto m = phrase(base, {0, 2, 4, 5, 7, -99, 9, 7, 4, 0}); saveWav(tmp("find.wav"), sing(m), 1); PitchTrack p; std::string e; CHECK(analysePitch(tmp("find.wav"), p, e));

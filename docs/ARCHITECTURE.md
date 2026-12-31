@@ -59,7 +59,7 @@ A time effect only answers one question: which place of the track is heard at th
 
 ### Putting a double onto the lead
 
-This is done ahead of time and makes a new file. Both voices are looked at in steps of 10 ms: how loud each band of the sound is, and where words begin. The best path between the two, up to 0.6 seconds apart, says where every word belongs. The double is then laid out again in small pieces that keep its own sound, and its notes and loudness can be drawn towards the lead. The path never goes backwards. The recording itself stays as it is.
+This is done ahead of time and makes a new file. Both voices are looked at in steps of 10 ms: how loud each band of the sound is, where words begin, and where the note goes up or down. The best path between the two, up to 0.6 seconds apart, says where every word belongs. The double is then laid out again in small pieces that keep its own sound, and its notes and loudness can be drawn towards the lead. The path never goes backwards. The recording itself stays as it is.
 
 ### The whole song
 

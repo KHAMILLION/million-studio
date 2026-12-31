@@ -103,6 +103,7 @@ def tap(label, wait=2, last=False):
             time.sleep(wait)
             return True
     print(f"      no button named {label!r}")
+    seen = [n.get("content-desc") or n.get("text") for n in ET.fromstring(adb("shell", "cat", "/sdcard/ui.xml")).iter("node")]; print("        there is: " + ", ".join(x for x in seen if x)[:300])
     return False
 
 
@@ -299,7 +300,7 @@ def tools():
     adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Back"); tap("Vocal Align", 3); shot("14-align")
     begins("Align ", 14); shot("14-aligned"); note("A double is put onto the lead", there("Aligned")); tap("Back")
     adb("shell", "input", "swipe", "360", "1100", "360", "500", "600"); time.sleep(2)
-    tap("Time FX", 3); note("A time effect is put at the line", tap("Stutter. Put it at the line")); shot("14-time"); tap("Play", 3); shot("14-time-playing"); tap("Stop"); tap("Back")
+    tap("Time FX", 3); note("A time effect is put at the line", tap("Stutter. Put it at the line")); shot("14-time"); box = bounds("Play"); play = lambda: adb("shell", "input", "tap", str((box[0] + box[2]) // 2), str((box[1] + box[3]) // 2)); play(); time.sleep(2); shot("14-time-playing"); play(); time.sleep(2); tap("Back")
     adb("shell", "input", "swipe", "360", "1100", "360", "300", "600"); time.sleep(2)
     tap("Mix Snapshots"); tap("Keep this mix"); shot("14-mixes"); tap("Back")
     for _ in range(3): adb("shell", "input", "swipe", "360", "1100", "360", "300", "400"); time.sleep(1.5)
