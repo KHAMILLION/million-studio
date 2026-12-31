@@ -168,3 +168,9 @@ export const noteName = (bpm: number, time: number): string => ([[2, '1/2'], [1,
 export const paramsFor = (x: Unit['settings'][number], bpm: number): Params => (x.beats ? { ...x.params, timeMs: beatTime(bpm, x.beats) } : { ...x.params });
 /** Which of its own settings a unit has right now, or -1. */
 export const settingOf = (e: Effect, bpm: number): number => unitOf(e.type)?.settings.findIndex((x) => Object.entries(paramsFor(x, bpm)).every(([n, v]) => Math.abs((e.params[n] ?? NaN) - v) <= Math.abs(v) * 1e-4 + 1e-6)) ?? -1;
+
+// ---- Typing a value ----
+/** Shares are typed in percent, everything else as it is shown. */
+export const typed = (n: Knob): number => (n.show(n.max).includes('%') ? 100 : 1);
+/** "6.5" on a knob that shows kHz means 6.5 kHz. */
+export const typedIn = (k: Knob, n: number): number => Math.max(k.min, Math.min(k.max, n / typed(k) < 20 && k.min >= 20 && k.show(k.max).includes('kHz') ? n * 1000 : n / typed(k)));

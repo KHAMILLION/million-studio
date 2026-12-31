@@ -103,13 +103,30 @@ export const engine = {
   setTrackMute: (track: number, on: boolean): boolean => native.setTrackMute(track, on),
   setTrackPan: (track: number, pan: number): boolean => native.setTrackPan(track, pan),
   setTrackSolo: (track: number, on: boolean): boolean => native.setTrackSolo(track, on),
+  /** Still heard while other tracks play alone. */
+  setTrackSafe: (track: number, on: boolean): boolean => native.setTrackSafe(track, on),
+  /** Plays with time on a track, heard at once while playing. See engineTimes. */
+  setTimes: (track: number, times: string): boolean => native.setTimes(track, times),
+  /** The sound of the metronome, by its number in CLICKS. */
+  setClickSound: (sound: number): void => native.setClickSound(sound),
+  /** One bar of the metronome while nothing plays. stop() ends it. */
+  hearClick: (volume: number, bpm: number, beatsPerBar: number) => read<Reply>(native.hearClick(volume, bpm, beatsPerBar)),
+  /** Loudness and highest sample of every second of the song, in dB. Shares its progress with an export. */
+  measureLevels: async (s: EngineSong): Promise<Loudness & { seconds: { lufs: number; peakDb: number }[] }> => {
+    const r = await read<Loudness & { loud: string; peak: string }>(native.measureLevels(JSON.stringify(s))), list = (t: string) => t.split(',').filter(Boolean).map((x) => Number(x) / 10), peaks = list(r.peak);
+    return { ...r, seconds: list(r.loud).map((lufs, i) => ({ lufs, peakDb: peaks[i] ?? -100 })) };
+  },
+  /** Puts one voice onto another, word for word, into a new file. Shares its progress and its end with treat(). */
+  alignVoice: (job: { guide: { uri: string; start: number; source: number; length: number; gain: number }[]; voice: string; start: number; source: number; length: number; timing: number; pitch: number; loudness: number }, target: string) => read<Reply & { frames: number; before: number; found: boolean; moved: number; most: number }>(native.alignVoice(JSON.stringify(job), target)),
   setMasterGain: (gain: number): boolean => native.setMasterGain(gain),
   /** Metronome volume, 0 is off. It is made inside the engine, on the beat. */
   setClick: (volume: number): boolean => native.setClick(volume),
   /** Repeats this part while playing, from the next play() on. 0, 0 is off. */
   setLoop: (from: number, to: number): void => native.setLoop(Math.round(from), Math.round(to)),
-  /** While playing: from here on the song follows `scrubTo`. Forwards it keeps its pitch, backwards it turns like tape. play() ends it. */
+  /** While playing: from here on the song follows `scrubTo`. It keeps its pitch, forwards and in reverse. play() ends it. */
   scrubStart: (from: number) => read<Reply>(native.scrubStart(Math.round(from))),
+  /** A finger lies on the playing song and may move it: everything is made ready beside the sound, so it follows at once. */
+  scrubReady: (from: number): Promise<void> => native.scrubReady(Math.round(from)),
   scrubTo: (frame: number): void => native.scrubTo(Math.max(0, Math.round(frame))),
   /** Which track the meter listens to, -1 is the whole song. */
   setMeter: (track: number): void => native.setMeter(track),
@@ -177,6 +194,8 @@ export const engine = {
   /** Sends a file and carries on after an interruption. An empty `id` makes a new one. */
   cloudSend: (account: string, uri: string, type: string, id: string, meta: string): Promise<string> => native.cloudSend(account, uri, type, id, meta),
   cloudGet: (account: string, id: string, uri: string, md5: string): Promise<void> => native.cloudGet(account, id, uri, md5),
+  /** The picture of the account. False when it has none. */
+  cloudFace: (account: string, uri: string): Promise<boolean> => native.cloudFace(account, uri),
   cloudShare: (): number => native.cloudShare(),
   cloudStop: (): void => native.cloudStop(),
   /** The card outside the app while a finished song plays. Times in milliseconds. */

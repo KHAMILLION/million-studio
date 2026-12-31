@@ -6,7 +6,7 @@
 // pure functions. A line belongs to one knob of one track, and its points are
 // places in the song. What the engine gets is worked out here as well.
 
-import { placeOf, unitOf, valueAt as knobValue } from './effects.ts';
+import { placeOf, typed, typedIn, unitOf, valueAt as knobValue } from './effects.ts';
 import { spread } from './curves.ts';
 import type { AudioClip, AutomationLane, AutomationPoint, Project, Track, Tune } from './format.ts';
 import { newId } from './format.ts';
@@ -18,7 +18,7 @@ export const fromSlider = (x: number): number => Math.round((x >= 1 ? 12 : x <= 
 export const dbText = (n: number): string => (n <= -59.5 ? 'Off' : `${n > 0 ? '+' : ''}${n.toFixed(1)}`);
 
 /** One knob that can have a line. `now` is where it stands without one, and `place` its height on the lane, 0 to 1. */
-export interface Target { id: string; name: string; short: string; group: string; now: number; place: (v: number) => number; value: (x: number) => number; show: (v: number) => string; step?: boolean; straight?: boolean }
+export interface Target { id: string; name: string; short: string; group: string; now: number; place: (v: number) => number; value: (x: number) => number; show: (v: number) => string; step?: boolean; straight?: boolean; /** A value as it is typed, and back. */ text: (v: number) => string; read: (n: number) => number }
 const even = (min: number, max: number) => ({ place: (v: number) => Math.max(0, Math.min(1, (v - min) / (max - min))), value: (x: number) => min + Math.max(0, Math.min(1, x)) * (max - min), straight: true });
 const pc = (n: number) => `${Math.round(n * 100)}%`;
 const side = (v: number) => (Math.abs(v) < 0.005 ? 'Middle' : `${Math.round(Math.abs(v) * 100)} ${v < 0 ? 'left' : 'right'}`);
@@ -26,23 +26,24 @@ const TUNE: { key: 'level' | 'vibrato' | 'tone' | 'humanize' | 'amount' | 'voice
   { key: 'level', name: 'Autotune', min: 0, max: 1, show: pc }, { key: 'amount', name: 'Strength', min: 0, max: 1, show: pc }, { key: 'humanize', name: 'Humanize', min: 0, max: 1, show: pc },
   { key: 'vibrato', name: 'Vibrato', min: 0, max: 100, show: (v) => `${Math.round(v)}` }, { key: 'tone', name: 'Voice tone', min: -6, max: 6, show: (v) => `${v > 0.05 ? '+' : ''}${v.toFixed(1)}` }, { key: 'voicesDb', name: 'Harmonies', min: -24, max: 12, show: (v) => `${dbText(v)} dB` },
 ];
-const volume = { place: toSlider, value: fromSlider, show: (v: number) => (v <= -59.5 ? 'Off' : `${dbText(v)} dB`) };
+const short = (v: number) => String(Math.round(v * 10) / 10), within = (min: number, max: number, by = 1) => ({ text: (v: number) => short(v * by), read: (n: number) => Math.max(min, Math.min(max, n / by)) });
+const volume = { ...within(-60, 12), place: toSlider, value: fromSlider, show: (v: number) => (v <= -59.5 ? 'Off' : `${dbText(v)} dB`) };
 
 /** Every knob of a track that can move, in groups. The first group are the ones of the mixer. */
 export function targetsOf(p: Project, t: Track): Target[] {
   const out: Target[] = [
     { id: 'gainDb', name: 'Volume', short: 'Volume', group: '', now: t.gainDb, ...volume },
-    { id: 'pan', name: 'Left and right', short: 'Left, right', group: '', now: t.pan, ...even(-1, 1), show: side },
+    { id: 'pan', name: 'Left and right', short: 'Left, right', group: '', now: t.pan, ...even(-1, 1), ...within(-1, 1, 100), show: side },
   ];
   for (const s of t.sends ?? []) { const to = p.tracks.find((x) => x.id === s.to); if (to) out.push({ id: `sends/${s.to}`, name: `Into ${to.name}`, short: to.name, group: '', now: s.gainDb, ...volume }); }
-  if (t.tune?.on) for (const k of TUNE) if (k.key !== 'voicesDb' || numbersOf(t.tune).layers.length) out.push({ id: `tune/${k.key}`, name: k.name, short: k.name, group: 'Milli Tune', now: t.tune[k.key], ...even(k.min, k.max), show: k.show });
+  if (t.tune?.on) for (const k of TUNE) if (k.key !== 'voicesDb' || numbersOf(t.tune).layers.length) out.push({ id: `tune/${k.key}`, name: k.name, short: k.name, group: 'Milli Tune', now: t.tune[k.key], ...even(k.min, k.max), ...within(k.min, k.max, k.show(k.max).includes('%') ? 100 : 1), show: k.show });
   const seen = new Map<string, number>();
   for (const e of t.effects) {
     const u = unitOf(e.type);
     if (!u) continue;
     const n = (seen.get(u.name) ?? 0) + 1, group = n > 1 ? `${u.name} ${n}` : u.name; seen.set(u.name, n);
-    for (const k of u.knobs) out.push({ id: `effects/${e.id}/${k.key}`, name: k.name, short: k.name, group, now: e.params[k.key] ?? k.rest, place: (v) => placeOf(k, v), value: (x) => knobValue(k, x), show: k.show, straight: !k.log });
-    out.push({ id: `effects/${e.id}/on`, name: 'On and off', short: 'On, off', group, now: e.enabled ? 1 : 0, place: (v) => (v >= 0.5 ? 0.82 : 0.18), value: (x) => (x >= 0.5 ? 1 : 0), show: (v) => (v >= 0.5 ? 'On' : 'Off'), step: true });
+    for (const k of u.knobs) out.push({ id: `effects/${e.id}/${k.key}`, name: k.name, short: k.name, group, now: e.params[k.key] ?? k.rest, place: (v) => placeOf(k, v), value: (x) => knobValue(k, x), show: k.show, straight: !k.log, text: (v) => short(v * typed(k)), read: (n) => typedIn(k, n) });
+    out.push({ id: `effects/${e.id}/on`, name: 'On and off', short: 'On, off', group, now: e.enabled ? 1 : 0, place: (v) => (v >= 0.5 ? 0.82 : 0.18), value: (x) => (x >= 0.5 ? 1 : 0), show: (v) => (v >= 0.5 ? 'On' : 'Off'), step: true, ...within(0, 1) });
   }
   return out;
 }
@@ -85,9 +86,13 @@ export function shiftLine(points: AutomationPoint[], g: Target, from: number, to
   const by = g.place(to) - g.place(from);
   return points.map((q) => ({ ...q, value: clean(g.step ? to : g.value(g.place(q.value) + by)) }));
 }
+/** The same line for another knob, as high there as it was here. */
+export const lineFor = (points: AutomationPoint[], from: Pick<Target, 'place'>, to: Pick<Target, 'value' | 'step'>): AutomationPoint[] => points.map((q) => ({ ...q, value: clean(to.value(from.place(q.value))), curve: to.step ? 'hold' : q.curve }));
 /** Leaves out points nobody would miss: closer than `near` (0 to 1) to the line between the others. */
 export function thin(points: AutomationPoint[], g: Pick<Target, 'place'>, near = 0.006): AutomationPoint[] {
   if (points.length < 3) return points;
+  // Points with a shape of their own, and the ones behind them, always stay.
+  if (points.some((q) => q.curve !== 'linear')) { const cuts = [0, ...points.flatMap((q, i) => (q.curve !== 'linear' ? [i, i + 1] : [])), points.length - 1].filter((x, i, a) => x < points.length && a.indexOf(x) === i).sort((a, b) => a - b), out: AutomationPoint[] = []; cuts.forEach((c, i) => { const n = cuts[i + 1] ?? c, part = points.slice(c, n + 1); out.push(...(part.length > 2 ? thin(part.map((q) => ({ ...q, curve: 'linear' as const })), g, near) : part).slice(0, -1)); }); return [...out, points[points.length - 1]].map((q) => points.find((x) => x.frame === q.frame)!); }
   const keep = new Set([0, points.length - 1]), work: [number, number][] = [[0, points.length - 1]];
   while (work.length) {
     const [a, b] = work.pop()!, A = points[a], B = points[b];

@@ -390,13 +390,14 @@ export interface PhoneSettings {
   countInBars?: number;
   input?: InputKind; // the chosen microphone; left out: the one of the phone
   clickVolume?: number; // 0 to 1
+  clickSound?: string; // the metronome, see CLICKS in studio.ts
   chains?: Preset[]; // effect chains of one's own
   loved?: string[]; // starred units and presets
   recent?: string[]; // units, the last one first
   me?: Artist; // only on this phone
   seen?: string; // the greetings that were seen, see greeting.ts
   clock?: string; // how the studio's clock counts
-  cloud?: { account: string; mobile?: boolean; at?: string; base: Record<string, string>; gone: string[] }; // the user's own Google Drive, once signed in
+  cloud?: { account: string; mobile?: boolean; at?: string; base: Record<string, string>; gone: string[]; face?: string }; // the user's own Google Drive, once signed in
 }
 const settingsFile = () => new File(Paths.document, 'settings.json');
 export async function loadSettings(): Promise<PhoneSettings> {

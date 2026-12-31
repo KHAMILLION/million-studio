@@ -24,7 +24,7 @@ import { pullMixer } from '../ui/slide';
 import { ClipWave } from '../ui/wave';
 import { gainText } from './ClipTool';
 import { useScrub, useSongMotion, Playhead } from '../ui/song';
-import { LaneChip, LaneView, LANE } from './Lines';
+import { DotTools, LaneChip, LaneView, LANE } from './Lines';
 import { PartStrip, PartsMenu } from './SongParts';
 import { TrackMenu } from './TrackMenu';
 import { KeptScroll } from '../ui/keep';
@@ -178,10 +178,10 @@ export function Tracks() {
   const [held, setHeld] = useState<Held | null>(null), [box, setBox] = useState<Box | null>(null), [more, setMore] = useState(false), [scroll, setScroll] = useState(0), [tall, setTall] = useState(400), [across, setAcross] = useState(false), [trackMenu, setTrackMenu] = useState('');
   // Groups and shared effects have no sound of their own, so they stand in the mixer and not here. They come last in the song, so a row is also the place of its track.
   const list = useMemo(() => soundTracks(v.project), [v.project]), rows = useMemo(() => list.map((t) => regions(v.project, t)), [v.project, list]);
-  // An open line stands right under its track and moves the next ones down.
-  const lineOf = (t: Track) => (v.lines[t.id] && targetOf(v.project, t, v.lines[t.id]) ? v.lines[t.id] : ''), tops: number[] = [];
+  // The lines of a track stand right under it and move the next ones down.
+  const linesOf = (t: Track): string[] => (v.lines[t.id] ?? []).filter((x) => targetOf(v.project, t, x)), tops: number[] = [];
   let bottom = 0;
-  for (const t of list) { tops.push(bottom); bottom += ROW + (lineOf(t) ? LANE : 0); }
+  for (const t of list) { tops.push(bottom); bottom += ROW + linesOf(t).length * LANE; }
   const act = useRef({ v, rows, scale, held, middle, tops, list }); act.current = { v, rows, scale, held, middle, tops, list };
 
   const hands = useMemo(() => {
@@ -323,7 +323,7 @@ export function Tracks() {
             {chosen && !held && !v.tool && [chosen.start, chosen.end].map((f, k) => <View key={k} style={[s.handle, { left: f * scale - 7, top: tops[chosenRow] + ROW / 2 - 8 }]} />)}
             {v.fix && list.map((t, i) => t.id === v.fix!.trackId && <View key="fix" style={{ position: 'absolute', left: v.fix!.start * scale, width: Math.max(2, (v.fix!.end - v.fix!.start) * scale), top: tops[i], height: ROW - 1, backgroundColor: 'rgba(255,90,90,0.3)' }} />)}
           </Animated.View>
-          {list.map((t, i) => { const target = lineOf(t); return target ? <View key={`${t.id}/line`} style={[s.line, { top: tops[i] + ROW }]}><LaneView track={t} target={target} m={m} scale={scale} onBusy={setAcross} /><LaneChip track={t} target={target} /></View> : null; })}
+          {list.map((t, i) => linesOf(t).map((target, k) => <View key={`${t.id}/${target}`} style={[s.line, { top: tops[i] + ROW + k * LANE }]}><LaneView track={t} target={target} m={m} scale={scale} onBusy={setAcross} /><LaneChip track={t} target={target} /></View>))}
           {list.map((t, i) => <View key={t.id} pointerEvents="none" style={[s.icon, { top: tops[i] }, t.id === v.trackId && { backgroundColor: tint(colorOfTrack(t), 0.13) }]}><TrackIcon track={t} index={i} on={t.id === v.trackId} playing={v.mode !== 'stopped'} />{fxOn(t) && <Txt style={[s.iconFx, t.id === v.trackId && { color: colorOfTrack(t) }]}>FX</Txt>}</View>)}
           <View style={[s.add, { top: bottom + 7 }]}><Tap label="Add track" onPress={() => nav.go({ name: 'newTrack' })} style={s.addButton}><Icon name="plus" size={21} /></Tap></View>
         </View>
@@ -341,6 +341,7 @@ export function Tracks() {
           <MenuButton label={chosen ? 'More for this clip' : 'More for these clips'} onPress={() => setMore(true)} style={[u.bare, { backgroundColor: C.chip, width: 38, height: 38, marginHorizontal: 2 }]}><Icon name="chev" /></MenuButton>
         </View>
       )}
+      <DotTools top={(id, target) => { const i = list.findIndex((t) => t.id === id), k = i < 0 ? -1 : linesOf(list[i]).indexOf(target), y = (tops[i] ?? 0) + ROW + k * LANE - scroll; return k < 0 ? null : y + LANE + 50 < tall ? y + LANE + 4 : y - 48; }} />
       {!chosen && !many.size && toolRow >= 0 && !held && !v.tool && <View style={[s.tools, { top: Math.max(4, toolsTop) }]}><Tap label="Paste at the line" onPress={st.paste} style={s.paste}><Icon name="put" color={C.brand} /><Txt style={{ fontWeight: '600', fontSize: 14 }}>Paste</Txt></Tap></View>}
       {!empty && !v.tool && <View style={s.bring}><Round icon="note" label="Import a sound" size={46} onPress={() => st.importFile()} /></View>}
       <Menu pop onClose={() => setMore(false)} items={more && chosen ? clipMenu(p, chosen) : more && many.size ? manyMenu() : null} />

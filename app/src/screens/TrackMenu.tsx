@@ -29,7 +29,7 @@ export function TrackMenu({ trackId, onClose }: { trackId: string; onClose: () =
   const t = p.tracks.find((x) => x.id === (trackId || id));
   if (!t) return null;
   const change = (c: Parameters<typeof setTrack>[2], what: string) => st.edit(setTrack(st.view.project, t.id, c), what, { sound: false });
-  const sound = isSound(t), line = v.lines[t.id] || (t.automation.find((l) => l.points.length)?.target ?? 'gainDb'), group = p.tracks.find((x) => x.id === t.out);
+  const sound = isSound(t), line = v.lines[t.id]?.[0] ?? t.automation.find((l) => l.points.length)?.target ?? 'gainDb', group = p.tracks.find((x) => x.id === t.out);
   const pan = t.pan === 0 ? 'Middle' : `${Math.round(Math.abs(t.pan) * 100)} ${t.pan < 0 ? 'left' : 'right'}`, volume = t.gainDb <= -59.5 ? 'Off' : `${t.gainDb > 0 ? '+' : ''}${t.gainDb.toFixed(1)} dB`;
   const main: MenuItem[] = [
     { label: 'Effects', icon: 'tune', more: true, onPress: () => st.set({ trackId: t.id, panel: 'effects', mixer: false, tab: 'tracks' }) },

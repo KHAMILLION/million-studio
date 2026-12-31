@@ -5,7 +5,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Image, PanResponder, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 
-import { blendOf, changeEffect, clearEffects, fxOn, GROUPS, KINDS, MOST_UNITS, moveEffect, noteName, paramsFor, placeOf, PRESETS, setBlend, settingOf, TABS, unitOf, UNITS, valueAt, type Knob, type Preset, type Unit } from '../effects';
+import { blendOf, changeEffect, clearEffects, fxOn, GROUPS, KINDS, MOST_UNITS, moveEffect, noteName, paramsFor, placeOf, PRESETS, setBlend, settingOf, TABS, unitOf, UNITS, valueAt, type Knob, type Preset, type Unit, typed, typedIn } from '../effects';
 import { engine } from '../engine';
 import type { Effect, Track } from '../format';
 import type { LaterId } from '../later';
@@ -153,10 +153,6 @@ const Strip = memo(function Strip({ track, unit }: { track: Track; unit: string 
   );
 });
 
-/** Shares are typed in percent, everything else as it is shown. */
-const typed = (n: Knob): number => (n.show(n.max).includes('%') ? 100 : 1);
-/** "6.5" on a knob that shows kHz means 6.5 kHz. */
-const typedIn = (k: Knob, n: number): number => Math.max(k.min, Math.min(k.max, n / typed(k) < 20 && k.min >= 20 && k.show(k.max).includes('kHz') ? n * 1000 : n / typed(k)));
 function Value({ knob, value, text, onTurn, onDone, small, track, effect }: { track: string; effect: string; knob: Knob; value: number; text: (v: number) => string; onTurn: (v: number) => void; onDone: (v: number) => void; small: boolean }) {
   const [live, setLive] = useState<number | null>(null), now = live ?? value;
   return <View style={[s.tile, small && { paddingTop: 9, paddingBottom: 1 }]}><View style={{ flexDirection: 'row', alignItems: 'center' }}><Txt lines={1} style={[s.tileTitle, { flexShrink: 1 }]}>{knob.name}</Txt><View style={u.grow} /><Txt lines={1} style={[s.tileValue, { flexShrink: 0 }]}>{text(now)}</Txt><View style={{ width: 22, height: 18, alignItems: 'center', justifyContent: 'center', marginRight: -8 }}><KnobDots small track={track} target={`effects/${effect}/${knob.key}`} name={knob.name} text={String(Math.round(value * typed(knob) * 100) / 100)} note={`From ${knob.show(knob.min)} to ${knob.show(knob.max)}`} read={(n) => typedIn(knob, n)} onSet={onDone} onReset={Math.abs(value - knob.rest) < 1e-6 ? undefined : () => onDone(knob.rest)} /></View></View>
