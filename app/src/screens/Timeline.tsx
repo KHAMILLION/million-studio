@@ -376,7 +376,7 @@ export function LaneTools() {
  * finger and has ends to pull, and holding lifts any of them. What is moved
  * here is moved in the song.
  */
-export function TrackLane({ track, height, dim, paged, still }: { track: Track | undefined; height: number; dim?: boolean; /** It stands in a page that scrolls up and down. */ paged?: boolean; /** Only to look at and to move through. */ still?: boolean }) {
+export function TrackLane({ track, height, dim, paged, still, marks }: { track: Track | undefined; height: number; dim?: boolean; /** It stands in a page that scrolls up and down. */ paged?: boolean; /** Only to look at and to move through. */ still?: boolean; /** Something drawn over it, see ui/scene.ts. */ marks?: (string | false)[] }) {
   const v = useStudio(), { width } = useScreen(), scale = v.zoom / RATE, middle = width / 2, [held, setHeld] = useState<Held | null>(null), bar = height > 90 ? 19 : 14, pad = height > 90 ? 8 : 2;
   useShapes(v.project, v.project.assets.map((a) => a.id));
   const list = useMemo(() => (track ? regions(v.project, track) : []), [v.project, track]), chosen = v.mode === 'recording' || still ? null : list.find((r) => r.id === v.regionId) ?? null, act = useRef({ v, list, scale, middle, chosen, track, paged, still, bar, pad }); act.current = { v, list, scale, middle, chosen, track, paged, still, bar, pad };
@@ -425,7 +425,7 @@ export function TrackLane({ track, height, dim, paged, still }: { track: Track |
   const look = track ? sc.scene(
     sc.grid(v.project, 0, height), v.mode === 'recording' && v.trackId === track.id && v.panel === 'voice' ? sc.sung(pad, height - 2 * pad, colorOfTrack(track), C.ink)
       : [...list].sort((a, b) => Number(a.id === held?.id) - Number(b.id === held?.id)).map((r) => { const h = held?.id === r.id ? held : null; return sc.clip(v.project, h ? moved(r, h) : r, { y: pad, h: height - 2 * pad, bar, ...clipLook(track, !dim), chosen: !still && r.id === v.regionId, lifted: !!h, name: track.name, about: aboutClip(v.project, r) }); }),
-    chosen && !held && !v.tool && [chosen.start, chosen.end].map((f) => sc.dot(f, height / 2, 7.5, C.white)), sc.glow(C.brand),
+    chosen && !held && !v.tool && [chosen.start, chosen.end].map((f) => sc.dot(f, height / 2, 7.5, C.white)), marks, sc.glow(C.brand),
   ) : '';
   return <View style={{ height, overflow: 'hidden' }} {...hands} accessible accessibilityLabel={`${track?.name ?? 'Voice'}, ${list.length} ${list.length === 1 ? 'clip' : 'clips'}`}><SongCanvas style={StyleSheet.absoluteFill} scene={look} /></View>;
 }

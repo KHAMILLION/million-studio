@@ -5,15 +5,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { alignedTo, alignTracks, leadOf, SHARES, unalign, voices } from '../src/align.ts';
-import { arrange, moveStretch, removeStretch, repeatStretch, stretches } from '../src/arrange.ts';
+import { addLeave, addPin, alignedTo, alignTracks, dropMark, leadOf, marksOn, SHARES, spotAt, unalign, voices, whereIs } from '../src/align.ts';
+import { addOrder, arrange, insertSilence, moveMany, moveStretch, openOrder, ordersOf, pasteAt, pasteMany, removeMany, removeOrder, removeStretch, repeatMany, repeatStretch, resizeStretch, splitStretch, STRUCTURES, stretches, structure, switchOrder, tidyOrders } from '../src/arrange.ts';
 import { CURVES, curveKey, setCurve, shapeAt, spread } from '../src/curves.ts';
-import { addImport, addTake, regions, setTrack, songLength, unusedSounds } from '../src/edit.ts';
+import { addImport, addTake, moveRegion, regions, removeTrack, setTrack, songLength, unusedSounds } from '../src/edit.ts';
 import { addEffect, UNITS } from '../src/effects.ts';
 import { createProject, parseProject, serialiseProject, toEngineSong, type Asset, type AudioClip, type AutomationPoint, type Project } from '../src/format.ts';
 import { drawnOn, engineLanes, setPoints, targetOf, tuneMoves, valueOn } from '../src/lanes.ts';
+import { addGroup, addShared, settleRoutes } from '../src/routes.ts';
 import { addPart, partsOf, setPart } from '../src/sections.ts';
-import { isMix, keepMix, recallMix, removeMix, renameMix, snapshotsOf, updateMix } from '../src/snapshots.ts';
+import { isMix, keepMix, noteMix, READY_MIXES, recallMix, removeMix, renameMix, snapshotsOf, updateMix } from '../src/snapshots.ts';
 import { addTime, copyTime, engineTimes, removeTime, setKind, setTime, tidyTimes, TIME_KINDS, timeEnd, timesOf } from '../src/timefx.ts';
 import { changeTune } from '../src/tune.ts';
 
@@ -69,6 +70,16 @@ test('plays with time lie on the song like clips, for one track or for all', () 
   assert.equal(timesOf(removeTime(p, b.id)).length, 2); const less = tidyTimes({ ...p, tracks: p.tracks.slice(0, 1) }); assert.equal(timesOf(less).length, 1); again(less); assert.ok(!('timeFx' in removeTime(less, timesOf(less)[0].id)));
   assert.equal(toEngineSong(all, (x) => x.file).song.tracks[0].times.split(';').length, 3);
 });
+test('a pinned word and a place that is left alone go along with their clips, and only reach the recording they belong to', () => {
+  let p = choir(); const lead = voice(p), dub = p.tracks.find((t) => t.id === 't-dub')!, a = spotAt(p, lead, (lead.clips[0] as AudioClip).startFrame + 50000)!, b = spotAt(p, dub, (dub.clips[0] as AudioClip).startFrame + 62000)!;
+  assert.equal(whereIs(p, dub, b), (dub.clips[0] as AudioClip).startFrame + 62000); p = addPin(p, dub.id, a, b); p = addPin(p, dub.id, a, { ...b, at: b.at + 100 }); assert.equal(p.tracks.find((t) => t.id === dub.id)!.align!.pins.length, 1);
+  p = addLeave(p, dub.id, b.asset, 90000, 99000); p = addLeave(p, dub.id, b.asset, 95000, 120000); assert.deepEqual(p.tracks.find((t) => t.id === dub.id)!.align!.leave, [{ asset: b.asset, from: 90000, to: 120000 }]);
+  assert.deepEqual(parseProject(serialiseProject(p)).project.tracks.map((t) => t.align), p.tracks.map((t) => t.align));
+  const moved = moveRegion(p, regions(p, p.tracks.find((t) => t.id === dub.id)!)[0].id, (dub.clips[0] as AudioClip).startFrame + 24000), r = alignTracks(moved, lead.id, [dub.id], SHARES, (id) => `audio/${id}.wav`), j = r.jobs[0];
+  const [g, w] = j.pins.split(';')[0].split(',').map(Number); assert.equal(g, (lead.clips[0] as AudioClip).startFrame + 50000); assert.equal(w, (dub.clips[0] as AudioClip).startFrame + 62000 + 100 + 24000); assert.equal(j.leave.split(',').length, 2);
+  const t = r.project.tracks.find((x) => x.id === dub.id)!, on = marksOn(r.project, t, lead); assert.equal(on[0].from, g); assert.equal(on[1].to - on[1].from, 29999); assert.equal(spotAt(r.project, t, w), null);
+  let q = r.project; q = dropMark(dropMark(q, dub.id, 'pins', 0), dub.id, 'leave', 0); assert.equal(q.tracks.find((x) => x.id === dub.id)!.align, undefined);
+});
 test('doubles follow the lead in new sounds, and find back to their first recording', () => {
   let p = choir(); assert.deepEqual(voices(p).map((t) => t.name).sort(), ['Vocal', 'dub', 'high'].sort()); assert.equal(leadOf(p)!.id, voice(p).id);
   const lead = voice(p).id, r = alignTracks(p, lead, ['t-dub', 't-high'], SHARES, (id) => `audio/${id}.wav`); again(r.project); assert.equal(r.jobs.length, 2);
@@ -112,4 +123,50 @@ test('the new fields of the format may be left out, and damaged ones are refused
   const p = addTime(keepMix(choir()).project, 0, '', 'gate').project, text = (f: (x: Record<string, any>) => void) => { const x = JSON.parse(serialiseProject(p)); f(x); return JSON.stringify(x); };
   for (const f of [(x: any) => { x.timeFx[0].mix = 2; }, (x: any) => { x.timeFx[0].lengthFrames = 0; }, (x: any) => { x.snapshots[0].tracks[0].pan = 'left'; }, (x: any) => { x.tracks[0].safe = 1; }, (x: any) => { x.assets[0].aligned = { asset: 'nobody', from: 0, guide: '', timing: 1, pitch: 0, loudness: 0 }; }, (x: any) => { x.assets[0].aligned = { asset: x.assets[0].id, from: 0, guide: '', timing: 1, pitch: 0, loudness: 0 }; }]) assert.throws(() => parseProject(text(f)), /damaged/);
   assert.doesNotThrow(() => parseProject(text((x) => { delete x.timeFx; delete x.snapshots; x.formatVersion = '0.13.0'; })));
+});
+
+test('a mix keeps groups, shares and lines, brings a deleted group back, and can give back one track alone', () => {
+  let p = choir(); const lead = voice(p).id, g = addGroup(p, lead)!; p = g.project; const s = addShared(p, 'space', lead)!; p = setPoints(s.project, lead, 'gainDb', [pt(0, 0), pt(S, -6)]);
+  const k = keepMix(p); p = k.project; assert.ok(isMix(p, k.id)); again(p); p = noteMix(p, k.id, ' for the radio '); assert.equal(snapshotsOf(p)[0].note, 'for the radio'); assert.equal('note' in snapshotsOf(noteMix(p, k.id, ''))[0], false);
+  let q = settleRoutes(removeTrack(removeTrack(setPoints(p, lead, 'gainDb', []), g.id), s.id)); q = setTrack(q, 't-dub', { gainDb: -20 }); assert.ok(!isMix(q, k.id)); assert.equal(q.tracks.find((t) => t.id === lead)!.out, undefined);
+  const back = recallMix(q, k.id); assert.ok(isMix(back, k.id)); const t = back.tracks.find((x) => x.id === lead)!; assert.equal(t.out, g.id); assert.equal(t.sends![0].to, s.id); assert.equal(t.automation[0].points.length, 2); assert.equal(back.tracks.find((x) => x.id === g.id)!.type, 'group'); again(back);
+  const one = recallMix(setTrack(q, 'high', { gainDb: -3 }), k.id, undefined, 't-dub'); assert.equal(one.tracks.find((x) => x.id === 't-dub')!.gainDb, 0); assert.equal(one.tracks.find((x) => x.id === lead)!.automation.length, 0);
+  const only = recallMix(q, k.id, ['volume']); assert.equal(only.tracks.some((x) => x.type === 'group'), false); assert.equal(only.tracks.find((x) => x.id === lead)!.automation.length, 1);
+  // A mix from before 0.16 knows nothing of ways and lines, and leaves them alone.
+  const old = { ...p, snapshots: p.snapshots!.map((x) => ({ ...x, master: { gainDb: x.master.gainDb }, tracks: x.tracks.map(({ type: _t, name: _n, color: _c, out: _o, outOff: _f, sends: _s, automation: _a, ...r }) => r) })) } as Project; assert.ok(isMix(old, k.id)); assert.deepEqual(recallMix(old, k.id).tracks.find((x) => x.id === lead)!.sends, t.sends);
+});
+test('ready mixes change only what they say', () => {
+  const p = choir(), lead = leadOf(p)!.id, make = (id: string) => READY_MIXES.find((x) => x.id === id)!.make(p) as Project;
+  for (const x of READY_MIXES) { const q = x.make(p); assert.equal(typeof q, 'object', x.name); again(q as Project); assert.ok(x.id === 'all' || typeof x.make(createProject('e')) === 'string'); }
+  assert.deepEqual(make('show').tracks.filter((t) => t.mute).map((t) => t.id), [lead]); assert.ok(make('beat').tracks.every((t) => t.mute === (t.role === 'voice'))); assert.ok(make('voices').tracks.every((t) => t.mute === (t.role !== 'voice'))); assert.deepEqual(make('up').tracks.map((t) => t.gainDb), p.tracks.map((t) => t.gainDb + (t.role === 'voice' ? 1 : 0)));
+});
+/** A song of four parts of two bars each, with a beat and a lead. */
+const parted = (): Project => { let p = { ...song(), parts: [] as Project['parts'] }; const bar = 2 * S; p = { ...p, parts: ['Intro', 'Verse', 'Hook', 'Outro'].map((name, i) => ({ id: `p${i}`, name, startFrame: i * 2 * bar, lengthFrames: 2 * bar })) }; return p; };
+const names = (p: Project) => stretches(p).map((x) => x.name);
+test('parts are copied with their music, moved several at once, and silence is laid in anywhere', () => {
+  const p = parted(), long = songLength(p), B = 4 * S; assert.deepEqual(names(p), ['Intro', 'Verse', 'Hook', 'Outro', '']);
+  let q = pasteMany(p, [2], 0); assert.deepEqual(names(q), ['Intro', 'Hook', 'Verse', 'Hook', 'Outro', '']); assert.equal(heard(q, 0, B + 100), heard(p, 0, 2 * B + 100)); assert.equal(songLength(q), long + B); again(q);
+  q = moveMany(p, [1, 3], 0); assert.deepEqual(names(q), ['Verse', 'Outro', 'Intro', 'Hook', '']); assert.equal(heard(q, 0, B + 5), heard(p, 0, 3 * B + 5)); assert.deepEqual(names(removeMany(p, [0, 1])), ['Hook', 'Outro', '']); assert.deepEqual(names(repeatMany(p, [1, 2])), ['Intro', 'Verse', 'Hook', 'Verse', 'Hook', 'Outro', '']);
+  q = insertSilence(p, B, 2 * S); assert.equal(heard(q, 0, B + S), ''); assert.equal(heard(q, 0, B + 2 * S + 7), heard(p, 0, B + 7)); assert.deepEqual(names(q), ['Intro', '', 'Verse', 'Hook', 'Outro', '']); again(q);
+  q = insertSilence(p, B + S, 2 * S); assert.deepEqual(names(q), names(p)); assert.equal(partsOf(q)[1].lengthFrames, B + 2 * S); assert.equal(heard(q, 0, B + 3 * S + 9), heard(p, 0, B + S + 9)); again(q);
+  q = pasteAt(p, [1], B + S); assert.equal(heard(q, 0, B + S + 11), heard(p, 0, B + 11)); q = pasteAt(p, [2], B + S); assert.equal(heard(q, 0, B + S + 11), heard(p, 0, 2 * B + 11)); assert.equal(songLength(q), long + B); again(q);
+});
+test('a part gets shorter, or longer with silence or with its last bars again, and stays one part', () => {
+  const p = parted(), B = 4 * S; let q = resizeStretch(p, 1, B / 2); assert.equal(partsOf(q)[1].lengthFrames, B / 2); assert.equal(heard(q, 0, B + B / 2 + 3), heard(p, 0, 2 * B + 3)); again(q);
+  q = resizeStretch(p, 1, 2 * B); assert.deepEqual(names(q), names(p)); assert.equal(heard(q, 0, 2 * B + 5), ''); assert.equal(heard(q, 0, 3 * B + 5), heard(p, 0, 2 * B + 5)); again(q);
+  q = resizeStretch(p, 1, B + 3 * S, 2 * S); assert.equal(heard(q, 0, 2 * B + 5), heard(p, 0, 2 * B - 2 * S + 5)); assert.equal(heard(q, 0, 2 * B + 2 * S + 5), heard(p, 0, 2 * B - 2 * S + 5)); assert.equal(partsOf(q).length, 4); assert.equal(heard(q, 0, 2 * B + 3 * S + 5), heard(p, 0, 2 * B + 5)); again(q);
+  assert.deepEqual(names(splitStretch(p, 1, B + 2 * S)!).length, 6);
+});
+test('other orders of the song wait beside it, keep their sounds, and come back exactly', () => {
+  const p = parted(); let q = addOrder(p)!; assert.deepEqual(ordersOf(q).map((x) => [x.name, !!x.held]), [['Order 1', true], ['Order 2', false]]); q = moveStretch(q, 2, 0); again(q); const second = q;
+  q = switchOrder(q, ordersOf(q)[0].id); assert.deepEqual(names(q), names(p)); assert.deepEqual(q.tracks, p.tracks); assert.equal(openOrder(q)!.name, 'Order 1'); again(q);
+  q = switchOrder(q, ordersOf(q)[1].id); assert.deepEqual(q.tracks, second.tracks); assert.deepEqual(q.parts, second.parts);
+  // A sound that is only heard in an order that waits is not thrown away.
+  const made = { ...asset('made', S, 'recording'), origin: { asset: 'lead', from: 0, length: S, semitones: 0, speed: 1, reverse: true, denoise: 0 } }, only = { ...q, assets: [...q.assets, made], orders: q.orders!.map((x) => (x.held ? { ...x, held: { ...x.held, tracks: x.held.tracks.map((t, i) => (i === 1 ? { ...t, clips: t.clips.map((c) => ({ ...c, asset: 'made', sourceStartFrame: 0, lengthFrames: S / 2 })) as AudioClip[], takeGroups: [] } : t)) } } : x)) }; assert.equal(unusedSounds(only).length, 0);
+  const less = tidyOrders({ ...q, tracks: q.tracks.slice(0, 1) }); again(less); const one = removeOrder(q, openOrder(q)!.id); assert.equal(one.orders, undefined); assert.deepEqual(one.tracks, p.tracks);
+  assert.throws(() => parseProject(serialiseProject({ ...q, orders: q.orders!.map((x) => (x.held ? { ...x, held: { ...x.held, tracks: x.held.tracks.map((t) => ({ ...t, clips: t.clips.map((c) => ({ ...c, asset: 'nowhere' })) as AudioClip[] })) } } : x)) })));
+});
+test('a ready structure lays names, or puts the parts that are there into its order', () => {
+  const p = parted(); for (const x of STRUCTURES) { const q = structure(p, x); if (x.rebuild && typeof q === 'string') continue; again(q as Project); if (!x.rebuild) { assert.deepEqual((q as Project).tracks, p.tracks); assert.equal(partsOf(q as Project).length, x.parts.length); } }
+  const q = structure(p, STRUCTURES.find((x) => x.id === 'short-mine')!) as Project; assert.deepEqual(partsOf(q).map((x) => x.name), ['Hook', 'Verse', 'Hook']); assert.equal(heard(q, 0, 10), heard(p, 0, 8 * S + 10)); assert.equal(typeof structure({ ...p, parts: undefined }, STRUCTURES.find((x) => x.rebuild)!), 'string');
 });

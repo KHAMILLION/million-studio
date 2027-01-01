@@ -444,7 +444,7 @@ export function treatRegion(p: Project, id: string, want: Treatment, fileFor: (i
 }
 /** Made sounds that no clip uses. They can be made again at any time. */
 export function unusedSounds(p: Project, others: Project[] = []): Asset[] {
-  const used = new Set([p, ...others].flatMap((x) => x.tracks.flatMap((t) => [...t.clips.map((c) => (c.type === 'audio' ? c.asset : '')), ...t.takeGroups.flatMap((g) => g.takes.map((k) => k.asset))])));
+  const used = new Set([p, ...others].flatMap((x) => [...x.tracks, ...(x.orders ?? []).flatMap((o) => o.held?.tracks ?? [])].flatMap((t) => [...t.clips.map((c) => (c.type === 'audio' ? c.asset : '')), ...t.takeGroups.flatMap((g) => g.takes.map((k) => k.asset))])));
   // What an aligned voice was made from is kept with it, so it can always go back.
   for (const x of [p, ...others]) for (const a of x.assets) if (a.aligned && used.has(a.id)) used.add(a.aligned.asset);
   for (const x of [p, ...others]) for (const a of x.assets) if (a.origin && used.has(a.id)) { used.add(a.origin.asset); const b = x.assets.find((y) => y.id === a.origin!.asset); if (b?.aligned) used.add(b.aligned.asset); }

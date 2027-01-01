@@ -106,10 +106,14 @@ export interface SongPart { id: string; name: string; startFrame: number; length
 /** A play with time on the song, see timefx.ts. `track` is empty for the whole song, `step` counts in beats. */
 export interface TimeFx { id: string; track: string; kind: string; startFrame: number; lengthFrames: number; step: number; smooth: number; mix: number }
 /** The mixer as it stood at a moment, see snapshots.ts. */
-export interface SnapshotTrack { id: string; gainDb: number; pan: number; mute: boolean; solo: boolean; effects: Effect[]; effectsOff?: boolean; blend?: number; preset?: { id: string; edited?: boolean }; tune?: Tune }
-export interface Snapshot { id: string; name: string; at: string; master: { gainDb: number; finish?: Finish }; tracks: SnapshotTrack[] }
-/** What was set by hand for Vocal Align, in frames of the song: a word of this track that belongs to a word of the lead, and places that stay as they were sung. */
-export interface AlignMarks { pins: { guide: number; voice: number }[]; leave: { from: number; to: number }[] }
+/** Another order of the same song. The one that is open has nothing in `held`, because it is the song itself. */
+export interface SongOrder { id: string; name: string; held?: { tracks: { id: string; clips: (AudioClip | MidiClip)[]; takeGroups: TakeGroup[]; automation: AutomationLane[] }[]; parts?: SongPart[]; timeFx?: TimeFx[]; lines: AutomationLane[] } }
+export interface SnapshotTrack { /** Since 0.16: what it is, so a group or a shared effect that was deleted can come back, where it goes, and its lines. */ type?: Track['type']; name?: string; color?: string; out?: string; outOff?: boolean; sends?: Send[]; automation?: AutomationLane[]; id: string; gainDb: number; pan: number; mute: boolean; solo: boolean; effects: Effect[]; effectsOff?: boolean; blend?: number; preset?: { id: string; edited?: boolean }; tune?: Tune }
+export interface Snapshot { id: string; name: string; note?: string; at: string; master: { gainDb: number; finish?: Finish; automation?: AutomationLane[] }; tracks: SnapshotTrack[] }
+/** What was set by hand for Vocal Align: a word of this track that belongs to a word of the lead, and places that stay as they were sung. Both are places in the recordings, so they go along with their clips. */
+export interface AlignMarks { pins: { guide: Spot; voice: Spot }[]; leave: { asset: string; from: number; to: number }[] }
+/** A moment in a recording. */
+export interface Spot { asset: string; at: number }
 export interface Track {
   id: string;
   type: 'audio' | 'midi' | 'group' | 'shared'; // the last two have no clips: others play into a group, or give a part to a shared effect
@@ -175,6 +179,7 @@ export interface Project {
   tracks: Track[];
   lyrics: LyricSection[];
   parts?: SongPart[];
+  orders?: SongOrder[]; // try-outs: the same song in other orders, see arrange.ts
   timeFx?: TimeFx[];
   snapshots?: Snapshot[];
   settings: Record<string, unknown>;
@@ -416,9 +421,19 @@ function validate(p: Json): void {
     int(o.from, 'aligned voice'); num(o.timing, 'aligned voice', 0, 1); num(o.pitch, 'aligned voice', 0, 1); num(o.loudness, 'aligned voice', 0, 1);
   }
   if (p.timeFx !== undefined) { const ids = new Set<string>(); for (const x of list(p.timeFx, 'time effects')) { unique(ids, x.id, 'time effect'); if (typeof x.track !== 'string' || typeof x.kind !== 'string') bad('time effect'); int(x.startFrame, 'time effect'); int(x.lengthFrames, 'time effect', 1); num(x.step, 'time effect', 0.01, 64); num(x.smooth, 'time effect', 0, 1); num(x.mix, 'time effect', 0, 1); } }
-  if (p.snapshots !== undefined) { const ids = new Set<string>(); for (const x of list(p.snapshots, 'snapshots')) { unique(ids, x.id, 'snapshot'); if (typeof x.name !== 'string' || typeof x.at !== 'string' || !x.master) bad('snapshot'); num(x.master.gainDb, 'snapshot', -200, 24); for (const t of list(x.tracks, 'snapshot')) { if (typeof t.id !== 'string' || typeof t.mute !== 'boolean' || typeof t.solo !== 'boolean') bad('snapshot'); num(t.gainDb, 'snapshot', -200, 24); num(t.pan, 'snapshot', -1, 1); effects(t.effects, 'snapshot'); } } }
+  if (p.snapshots !== undefined) { const ids = new Set<string>(); for (const x of list(p.snapshots, 'snapshots')) { unique(ids, x.id, 'snapshot'); if (typeof x.name !== 'string' || typeof x.at !== 'string' || !x.master || (x.note !== undefined && typeof x.note !== 'string')) bad('snapshot'); if (x.master.automation !== undefined) lanes(x.master.automation, 'snapshot'); num(x.master.gainDb, 'snapshot', -200, 24); for (const t of list(x.tracks, 'snapshot')) { if (typeof t.id !== 'string' || typeof t.mute !== 'boolean' || typeof t.solo !== 'boolean') bad('snapshot'); num(t.gainDb, 'snapshot', -200, 24); num(t.pan, 'snapshot', -1, 1); effects(t.effects, 'snapshot'); if (t.automation !== undefined) lanes(t.automation, 'snapshot'); if (t.sends !== undefined) for (const s of list(t.sends, 'snapshot')) { if (typeof s.to !== 'string') bad('snapshot'); num(s.gainDb, 'snapshot', -200, 24); } if (t.type !== undefined && !['audio', 'midi', 'group', 'shared'].includes(t.type)) bad('snapshot'); } } }
   for (const l of list(p.lyrics, 'lyrics')) if (typeof l.id !== 'string' || typeof l.kind !== 'string' || typeof l.name !== 'string' || typeof l.text !== 'string') bad('lyrics');
   if (p.parts !== undefined) { const ids = new Set<string>(); let last = -1; for (const x of list(p.parts, 'song parts')) { unique(ids, x.id, 'song part'); if (typeof x.name !== 'string') bad('song part'); int(x.startFrame, 'song part', last + 1); int(x.lengthFrames, 'song part', 1); last = x.startFrame + x.lengthFrames - 1; } }
+  if (p.orders !== undefined) {
+    const ids = new Set<string>();
+    if (list(p.orders, 'song orders').filter((x) => !x.held).length !== 1) bad('song order');
+    for (const x of p.orders!) {
+      unique(ids, x.id, 'song order');
+      if (typeof x.name !== 'string') bad('song order');
+      // What waits is checked as if it were open.
+      if (x.held) { const { orders: _o, parts: _p, timeFx: _t, ...rest } = p, held = x.held, kept = list(held.tracks, 'song order'); validate({ ...rest, tracks: p.tracks.flatMap((t: Json) => { const k = kept.find((q: Json) => q.id === t.id); return k ? [{ ...t, clips: k.clips, takeGroups: k.takeGroups, automation: k.automation }] : []; }), ...(held.parts ? { parts: held.parts } : {}), ...(held.timeFx ? { timeFx: held.timeFx } : {}), master: { ...p.master, automation: held.lines } } as Project); }
+    }
+  }
   const trackIds = new Set<string>(), clipIds = new Set<string>();
   for (const t of list(p.tracks, 'tracks')) {
     unique(trackIds, t.id, 'track id');
@@ -440,7 +455,7 @@ function validate(p: Json): void {
     }
     num(t.gainDb, 'track volume', -200, 24); num(t.pan, 'pan', -1, 1);
     if ((t.out !== undefined && typeof t.out !== 'string') || (t.outOff !== undefined && typeof t.outOff !== 'boolean')) bad('track group');
-    if (t.align !== undefined) { for (const x of list(t.align?.pins, 'align marks')) { int(x.guide, 'align mark'); int(x.voice, 'align mark'); } for (const x of list(t.align.leave, 'align marks')) { int(x.from, 'align mark'); int(x.to, 'align mark', x.from + 1); } }
+    if (t.align !== undefined) { for (const x of list(t.align?.pins, 'align marks')) for (const q of [x.guide, x.voice]) { if (typeof q?.asset !== 'string') bad('align mark'); int(q.at, 'align mark'); } for (const x of list(t.align.leave, 'align marks')) { if (typeof x.asset !== 'string') bad('align mark'); int(x.from, 'align mark'); int(x.to, 'align mark', x.from + 1); } }
     if (t.sends !== undefined) for (const s of list(t.sends, 'track shares')) { if (typeof s.to !== 'string' || (s.before !== undefined && typeof s.before !== 'boolean') || (s.off !== undefined && typeof s.off !== 'boolean')) bad('track share'); num(s.gainDb, 'track share', -200, 24); }
     effects(t.effects, 'track'); lanes(t.automation, 'track');
     for (const g of list(t.takeGroups, 'take groups')) {

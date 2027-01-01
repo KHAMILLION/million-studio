@@ -295,7 +295,7 @@ function NoteEditor({ track, onClose }: { track: Track; onClose: () => void }) {
       <View style={u.grow} onLayout={(e) => setTall(Math.round(e.nativeEvent.layout.height))}>{tall > 0 && <NoteLane height={tall} chosen={chosen} several={several} onChoose={setChosen} />}</View>
       <View style={s.tools}>
         {all.length ? <>
-          <View style={u.grow}>{now ? <><Txt style={{ fontSize: 17, fontWeight: '800' }}>{now.kept ? 'As sung' : midiName(now.note)}</Txt><Txt style={u.note}>{`Sung ${midiName(now.sung)}${off ? `, ${signed(off)}` : ''}`}</Txt></> : <><Txt style={{ fontSize: 17, fontWeight: '800' }}>{`${all.length} notes`}</Txt><Txt lines={1} style={u.note}>They move together</Txt></>}</View>
+          <View style={u.grow}>{now ? <><Txt style={{ fontSize: 17, fontWeight: '800' }}>{now.kept ? 'As sung' : midiName(now.note)}</Txt><Txt style={u.note}>{`Sung ${midiName(now.sung)}${off ? `, ${signed(off)}` : ''}`}</Txt></> : <><Txt style={{ fontSize: 17, fontWeight: '800' }}>{`${all.length} notes`}</Txt><Txt lines={1} style={u.note}>Move together</Txt></>}</View>
           <Bare icon="chev" label={now ? 'One note down' : 'All one note down'} onPress={() => move(-1)} /><Bare icon="up" label={now ? 'One note up' : 'All one note up'} onPress={() => move(1)} />{now && <Bare icon="split" label="Split the note at the line" onPress={split} />}
           <Bare icon="mic" label={now ? 'Leave it as it was sung' : 'Leave them as they were sung'} on={all.every((n) => n.kept)} onPress={leave} />
           <Bare icon="undo" label={now ? 'Reset this note' : 'Reset these notes'} disabled={!all.some((n) => n.edited)} onPress={reset} />

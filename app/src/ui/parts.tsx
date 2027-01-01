@@ -215,16 +215,16 @@ export function Dialog({ title, children, onClose, low }: { title: string; child
   const { width, wide } = useScreen();
   return <Layer onBack={onClose}><Shade dark={0.65} /><Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" /><View pointerEvents="box-none" style={[u.grow, { justifyContent: low ? 'center' : 'flex-start' }]}><Come style={[u.dialog, !low && { marginTop: wide ? 10 : '24%' }, wide && { marginHorizontal: Math.max(22, (width - 480) / 2), paddingVertical: 14, gap: 10 }]}><Txt style={u.sheetTitle2}>{title}</Txt>{children}</Come></View></Layer>;
 }
-export function AskName({ title, value, action, numeric, note, onDone, onClose }: { title: string; value: string | null; action: string; numeric?: boolean; note?: string; onDone: (v: string) => void; onClose: () => void }) {
-  return value === null ? null : <NameBox title={title} value={value} action={action} numeric={numeric} note={note} onDone={onDone} onClose={onClose} />;
+export function AskName({ title, value, action, numeric, note, empty, onDone, onClose }: { /** Nothing at all is an answer too. */ empty?: boolean; title: string; value: string | null; action: string; numeric?: boolean; note?: string; onDone: (v: string) => void; onClose: () => void }) {
+  return value === null ? null : <NameBox title={title} value={value} action={action} numeric={numeric} note={note} empty={empty} onDone={onDone} onClose={onClose} />;
 }
-function NameBox({ title, value, action, numeric, note, onDone, onClose }: { title: string; value: string; action: string; numeric?: boolean; note?: string; onDone: (v: string) => void; onClose: () => void }) {
-  const [text, setText] = useState(value), done = () => { const v = text.trim(); if (v) { onClose(); onDone(v); } };
+function NameBox({ title, value, action, numeric, note, empty, onDone, onClose }: { empty?: boolean; title: string; value: string; action: string; numeric?: boolean; note?: string; onDone: (v: string) => void; onClose: () => void }) {
+  const [text, setText] = useState(value), done = () => { const v = text.trim(); if (v || empty) { onClose(); onDone(v); } };
   return (
     <Dialog title={title} onClose={onClose}>
       <TextInput value={text} onChangeText={setText} autoFocus selectTextOnFocus maxLength={80} keyboardType={numeric ? 'numeric' : 'default'} onSubmitEditing={done} returnKeyType="done" style={u.input} selectionColor={C.brand} accessibilityLabel={title} />
       {note ? <Txt style={{ color: C.soft, fontSize: 13 }}>{note}</Txt> : null}
-      <View style={u.pair}><Button label="Cancel" onPress={onClose} style={u.grow} /><Button label={action} kind="main" disabled={!text.trim()} onPress={done} style={u.grow} /></View>
+      <View style={u.pair}><Button label="Cancel" onPress={onClose} style={u.grow} /><Button label={action} kind="main" disabled={!text.trim() && !empty} onPress={done} style={u.grow} /></View>
     </Dialog>
   );
 }
