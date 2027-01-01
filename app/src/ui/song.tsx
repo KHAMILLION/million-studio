@@ -2,88 +2,30 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, PanResponder, StyleSheet, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
+import { useMemo, useRef } from 'react';
+import { PanResponder, StyleSheet, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 
-import { Finger, glideCurve } from '../scroll';
-import { studio, useStudio, type Clock } from '../studio';
+import { Finger } from '../scroll';
+import { studio } from '../studio';
+import { now, scene } from './scene';
+import { SongCanvas } from './SongCanvas';
 import { C } from './theme';
-import { RATE } from './time';
 
-// How the song moves under the line in the middle. Everything that lies on the
-// time of the song uses this: clips, lines, parts and sung notes.
+// Fingers that move through the song, and the line in the middle. What they
+// move is drawn by SongCanvas, which knows the place and the zoom by itself.
 
-const FAR = 1e9;
-/**
- * The song's movement, driven by the phone's graphics side between two looks at
- * the engine. The moving value counts frames, not points.
- *
- * A pinch changes the scale many times a second. The graphics side would then
- * be one picture behind, with the old scale and the new picture, and things
- * would flash. So while two fingers zoom, the place is a plain number that comes
- * with the picture, and with every new scale the movement starts from a new
- * value that already stands at the right place.
- */
-export function useSongMotion(scale: number, width: number) {
-  const st = studio(), { pinching } = useStudio(), at = useMemo(() => new Animated.Value(st.now()), [scale, pinching, st]), [, again] = useState(0);
-  const seen = useRef({ last: 0, centre: st.now(), scale, glide: null as Clock['glide'] }), now = seen.current;
-  // What is drawn is always around the place that is seen, also right after the scale changed.
-  if (now.scale !== scale) { now.scale = scale; now.centre = st.now(); }
-  const moving = useMemo(() => at.interpolate({ inputRange: [0, FAR], outputRange: [0, -FAR * scale] }), [at, scale]);
-  useEffect(() => { now.glide = null; return st.onTick((c: Clock) => {
-    const to = c.position;
-    if (pinching) { now.last = to; if (c.mode !== 'stopped') again((n) => n + 1); return; }
-    // What is drawn reaches a whole screen further on both sides, and is renewed long before it runs out.
-    if (Math.abs(to - now.centre) * scale > width / 2) { now.centre = to; again((n) => n + 1); }
-    if (c.glide) {
-      // One long movement, handed to the graphics side as a whole, so it stays smooth on any phone.
-      if (c.glide !== now.glide) { const { ms, k } = c.glide; now.glide = c.glide; at.stopAnimation(); at.setValue(to); Animated.timing(at, { toValue: c.glide.to, duration: ms, easing: (t) => glideCurve(t, k), useNativeDriver: true }).start(); }
-      now.last = to;
-      return;
-    }
-    now.glide = null;
-    // While running, aim a little ahead, so the movement never waits.
-    // Going back, as at the end of a loop, is a jump and never a slide.
-    if (c.mode === 'stopped' || c.hand || to < now.last - 480 || (to - now.last) * scale > width) { at.stopAnimation(); at.setValue(to); }
-    else Animated.timing(at, { toValue: to + 0.08 * RATE, duration: 100, easing: Easing.linear, useNativeDriver: true }).start();
-    now.last = to;
-  }); }, [scale, width, at, pinching]);
-  // Points from the start of the song that are worth drawing right now.
-  return { x: pinching ? -st.now() * scale : moving, from: now.centre * scale - width * 1.5, to: now.centre * scale + width * 1.5 };
-}
 export const ZOOM = { least: 6, most: 1600 }; // points for a second
-/** Two fingers that zoom. The line in the middle stays where it is. */
+/** Two fingers that zoom. The line in the middle stays where it is. Only the pictures follow while the fingers move; nothing else in the app is drawn again until they let go. */
 export class Pinch {
-  private spread = 0; private zoom0 = 0; private at = 0;
+  private spread = 0; private zoom0 = 0;
   static gap = (e: GestureResponderEvent): number => { const t = e.nativeEvent.touches; return t.length > 1 ? Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY) : 0; };
-  start(gap: number): void { studio().letGo(); this.spread = gap; this.zoom0 = studio().view.zoom; studio().set({ pinching: true }); }
-  move(gap: number): void { const t = Date.now(); if (!gap || t - this.at < 24) return; this.at = t; studio().set({ zoom: Math.max(ZOOM.least, Math.min(ZOOM.most, (this.zoom0 * gap) / Math.max(20, this.spread))) }); }
-  end(): void { studio().set({ pinching: false }); }
+  start(gap: number): void { studio().letGo(); this.spread = gap; this.zoom0 = studio().view.zoom; }
+  move(gap: number): void { if (gap) studio().zoomTo(Math.max(ZOOM.least, Math.min(ZOOM.most, (this.zoom0 * gap) / Math.max(20, this.spread)))); }
+  end(): void { studio().zoomed(); }
 }
 
-/**
- * The line in the middle. It is bright while it is needed to aim: under a
- * finger, while recording, and while a clip is chosen or waits to be pasted.
- * Otherwise it steps back and leaves the song to be seen.
- */
-export function Playhead({ left, needed }: { left: number; needed: boolean }) {
-  const light = useRef(new Animated.Value(1)).current, need = useRef(needed); need.current = needed;
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null, wait = 0, bright = true;
-    const go = (on: boolean) => { if (on === bright) return; bright = on; Animated.timing(light, { toValue: on ? 1 : 0.28, duration: on ? 110 : 600, useNativeDriver: true }).start(); };
-    const look = (c: Clock) => {
-      const now = need.current || c.hand || !!c.glide || c.mode === 'recording';
-      if (now) { if (timer) clearTimeout(timer); timer = null; go(true); return; }
-      if (Date.now() - c.touched < 120) { if (timer) clearTimeout(timer); timer = null; go(true); }
-      const soon = c.mode === 'playing' ? 700 : 2000;
-      if (bright && (!timer || soon < wait)) { if (timer) clearTimeout(timer); wait = soon; timer = setTimeout(() => { timer = null; go(false); }, soon); }
-    };
-    const stop = studio().onTick(look);
-    return () => { stop(); if (timer) clearTimeout(timer); };
-  }, [light]);
-  useEffect(() => { if (needed) light.setValue(1); studio().nudge(); }, [needed, light]);
-  return <Animated.View pointerEvents="none" style={[s.playhead, { left: left - 1, opacity: light }]}><View style={s.dot} /></Animated.View>;
-}
+/** The line in the middle, over a whole page. It steps back when nothing moves and nobody aims with it. */
+export const Playhead = ({ needed, top = true }: { needed: boolean; /** With a round head. */ top?: boolean }) => <SongCanvas style={StyleSheet.absoluteFill} scene={scene(now(C.brand, top, needed))} />;
 
 /** One finger moves through the song, two zoom. A tap goes to `onTap` with the place in the song. */
 export function useScrub(scale: number, onTap?: (frame: number, y: number) => void) {
@@ -113,5 +55,3 @@ export function useScrub(scale: number, onTap?: (frame: number, y: number) => vo
     }).panHandlers;
   }, []);
 }
-
-const s = StyleSheet.create({ playhead: { position: 'absolute', top: 0, bottom: 0, width: 2, backgroundColor: C.white }, dot: { position: 'absolute', left: -4, top: 0, width: 10, height: 10, borderRadius: 5, backgroundColor: C.white } });

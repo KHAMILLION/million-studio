@@ -11,6 +11,7 @@ import { engine } from '../engine';
 import { kindOfPart } from '../sections';
 import { studio, useStudio } from '../studio';
 import { placeName } from '../trail';
+import { HelpMark } from '../ui/HelpMark';
 import { Icon } from '../ui/icons';
 import { KeptScroll } from '../ui/keep';
 import { Bare, Button, Dots, Menu, Txt, u } from '../ui/parts';
@@ -46,7 +47,7 @@ export function ArrangerPage() {
   };
   return (
     <View style={u.grow}>
-      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Arranger</Txt></View>
+      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Arranger</Txt><HelpMark id="arranger" /></View>
       <KeptScroll id={placeName(v)} style={u.grow} scrollEnabled={held < 0} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 6, paddingBottom: 20 }}>
         {p.parts?.length ? <View style={{ height: list.length * STEP }}><View {...hands} style={StyleSheet.absoluteFill}>{list.map(row)}</View>
           {held < 0 && list.map((x, i) => <View key={x.key} style={{ position: 'absolute', right: 2, top: i * STEP, height: HIGH, justifyContent: 'center' }}><Dots label={`Options for ${x.name || 'the part without a name'}`} size={17} color={C.soft} onPress={() => setMenu(i)} /></View>)}</View>

@@ -12,6 +12,7 @@ import type { Track } from '../format';
 import { dbText, fromSlider, pointsOf, toSlider } from '../lanes';
 import { feeding, groupsOf, isShared, MOST_GROUPS, MOST_SENDS, sendOf, setOut, SHARES, sharedOf, soundTracks } from '../routes';
 import { studio, useStudio } from '../studio';
+import { HelpMark } from '../ui/HelpMark';
 import { Icon } from '../ui/icons';
 import { Num } from '../ui/Num';
 import { useLined } from '../ui/lined';
@@ -43,7 +44,7 @@ export function RoutingPage() {
   const node = (t: Track) => { const at = place.get(t.id)!, on = t.id === chosen?.id; return <Tap key={t.id} label={t.name} on={on} onPress={() => { engine.feel(); st.set({ trackId: t.id }); }} style={[s.node, { left: at.x, top: at.y, width: wide, backgroundColor: on ? colorOfTrack(t) : C.card }]}><View style={{ width: 3, alignSelf: 'stretch', borderRadius: 2, marginVertical: 9, backgroundColor: on ? C.ink : colorOfTrack(t) }} /><Txt lines={1} style={{ flex: 1, fontSize: 12, fontWeight: '600', color: on ? C.ink : t.mute ? C.faint : C.white }}>{t.name}</Txt></Tap>; };
   return (
     <View style={u.grow}>
-      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Routing</Txt><AddWay /></View>
+      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Routing</Txt><HelpMark id="routing" /><AddWay /></View>
       <KeptScroll id={placeName(v)} showsVerticalScrollIndicator={false} style={u.grow} contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 16 }}>
         <View style={{ height: high, width: W }}>
           <Svg width={W} height={high} style={StyleSheet.absoluteFill}>{wires.sort((a, b) => Number(a.on) - Number(b.on)).map((w, i) => <Path key={i} d={w.d} stroke={w.color} strokeOpacity={w.on ? 1 : 0.22} strokeWidth={w.on ? 2.2 : 1.6} strokeDasharray={w.share ? [4, 5] : undefined} fill="none" />)}</Svg>

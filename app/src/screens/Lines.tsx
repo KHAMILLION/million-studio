@@ -3,8 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Svg, { Circle, Path } from 'react-native-svg';
+import { PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { CURVES, curveKey, setCurve, spread, TIMES } from '../curves';
 import { snapLine } from '../edit';
@@ -13,9 +12,12 @@ import type { AutomationPoint, Track } from '../format';
 import { addPoint, drawnOn, lineFor, movePoint, pointsOf, targetOf, targetsOf, thin, type Target } from '../lanes';
 import { Finger } from '../scroll';
 import { studio, useStudio } from '../studio';
+import { HelpMark } from '../ui/HelpMark';
 import { Icon, type IconName } from '../ui/icons';
 import { AskName, Bare, Menu, MenuButton, Tap, Txt, u, type MenuItem } from '../ui/parts';
-import { Playhead, useSongMotion } from '../ui/song';
+import * as sc from '../ui/scene';
+import { Playhead } from '../ui/song';
+import { SongCanvas } from '../ui/SongCanvas';
 import { C, colorOfTrack, tint } from '../ui/theme';
 import { RATE } from '../ui/time';
 import { placeName } from '../trail';
@@ -35,8 +37,7 @@ function ValueNow({ points, g }: { points: AutomationPoint[]; g: Target }) {
   return <Txt lines={1} style={{ fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{g.show(points.length ? drawnOn(points, at, g) : g.now)}</Txt>;
 }
 
-type Motion = ReturnType<typeof useSongMotion>;
-export const LaneView = memo(function LaneView({ track, target, m, scale, top = 0, onBusy }: { track: Track; target: string; m: Motion; scale: number; top?: number; /** A finger holds a point, so the list has to stand still. */ onBusy: (on: boolean) => void }) {
+export const LaneView = memo(function LaneView({ track, target, scale, top = 0, onBusy }: { track: Track; target: string; scale: number; top?: number; /** A finger holds a point, so the list has to stand still. */ onBusy: (on: boolean) => void }) {
   const v = useStudio(), st = studio(), { width } = useWindowDimensions(), middle = width / 2, [live, setLive] = useState<{ points: AutomationPoint[]; at: number } | null>(null), g = targetOf(v.project, track, target);
   const points = live?.points ?? pointsOf(track, target), chosen = v.dot && v.dot.trackId === track.id && v.dot.target === target && !live ? v.dot.at : -1, act = useRef({ track, target, g, points, scale, middle, v }); act.current = { track, target, g, points: pointsOf(track, target), scale, middle, v };
   const hands = useMemo(() => {
@@ -88,28 +89,16 @@ export const LaneView = memo(function LaneView({ track, target, m, scale, top = 
     }).panHandlers;
   }, []);
   if (!g) return null;
-  const color = colorOfTrack(track), high = LANE - 2 * PAD, y = (value: number) => PAD + (1 - g.place(value)) * high, left = Math.max(0, m.from), wide = Math.max(0, m.to - left), X = (f: number) => f * scale - left;
-  // Only the part in sight is drawn, with one point more on both sides.
-  const cut = (list: AutomationPoint[]) => { const first = Math.max(0, list.findIndex((q) => q.frame * scale > left) - 1), behind = list.findIndex((q) => q.frame * scale > m.to); return { first, some: list.slice(first, behind < 0 ? undefined : behind + 1) }; };
-  const { first, some: dots } = cut(points), { some } = cut(spread(points, g));
-  let d = '';
-  if (points.length) {
-    d = `M${Math.min(0, X(some[0]?.frame ?? 0)).toFixed(1)} ${y(some[0]?.value ?? points[points.length - 1].value).toFixed(1)}`;
-    some.forEach((q, i) => { const b = some[i - 1]; d += b?.curve === 'hold' ? `H${X(q.frame).toFixed(1)}V${y(q.value).toFixed(1)}` : `L${X(q.frame).toFixed(1)} ${y(q.value).toFixed(1)}`; });
-    d += `H${Math.max(wide, X(some[some.length - 1]?.frame ?? 0)).toFixed(1)}`;
-  }
+  const color = colorOfTrack(track), high = LANE - 2 * PAD, y = (value: number) => PAD + (1 - g.place(value)) * high, still = tint(color, 0.5);
+  const look = sc.scene(
+    sc.piece({ from: 0, to: 48000 * 3600 * 6, y: 0, h: LANE - 1, round: 0, color: tint(color, 0.09) }),
+    points.length ? sc.line(spread(points, g).map((q) => [q.frame, y(q.value), q.curve === 'hold' ? 1 : 0]), color, 2) : sc.line([[0, y(g.now), 0]], still, 1.6),
+    points.map((q, i) => sc.dot(q.frame, y(q.value), (live && live.at === i) || chosen === i ? 8 : 5, chosen === i ? C.white : color, color, chosen === i ? 2.5 : 0)),
+    live && sc.tag(points[live.at].frame, y(points[live.at].value) > 34 ? y(points[live.at].value) - 32 : y(points[live.at].value) + 12, 72, 22, g.show(points[live.at].value)),
+  );
   return (
     <View {...hands} accessible accessibilityLabel={`Line of ${g.name}, ${track.name}. ${points.length} points`} style={[s.lane, { top }]}>
-      <Animated.View pointerEvents="none" style={{ position: 'absolute', left: middle, top: 0, bottom: 0, transform: [{ translateX: m.x }] }}>
-        {wide > 0 && <View style={{ position: 'absolute', left, top: 0, width: wide, height: LANE - 1, backgroundColor: tint(color, 0.09) }}>
-          <Svg width={wide} height={LANE - 1}>
-            {!points.length && <Path d={`M0 ${y(g.now)}H${wide}`} stroke={color} strokeOpacity={0.45} strokeWidth={1.6} strokeDasharray={[5, 5]} />}
-            {d !== '' && <Path d={d} stroke={color} strokeWidth={2} fill="none" strokeLinejoin="round" />}
-            {dots.map((q, i) => <Circle key={i} cx={X(q.frame)} cy={y(q.value)} r={(live && live.at === first + i) || chosen === first + i ? 8 : 5} fill={chosen === first + i ? C.white : color} stroke={color} strokeWidth={chosen === first + i ? 2.5 : 0} />)}
-          </Svg>
-          {live && <View style={[s.bubble, { left: X(points[live.at].frame) - 36, top: y(points[live.at].value) > 34 ? y(points[live.at].value) - 32 : y(points[live.at].value) + 12 }]}><Txt lines={1} style={{ fontSize: 12, fontWeight: '800', color: C.black }}>{g.show(points[live.at].value)}</Txt></View>}
-        </View>}
-      </Animated.View>
+      <SongCanvas style={StyleSheet.absoluteFill} scene={look} />
     </View>
   );
 });
@@ -184,21 +173,21 @@ export function DotTools({ top }: { top: (trackId: string, target: string) => nu
 
 const HEAD = 26, GAP = 10;
 export function AutomationPage() {
-  const v = useStudio(), st = studio(), { width } = useWindowDimensions(), scale = v.zoom / RATE, m = useSongMotion(scale, width), [busy, setBusy] = useState(false), [adding, setAdding] = useState(false), [on, setOn] = useState(''), [knobs, setKnobs] = useState(false), [scroll, setScroll] = useState(0), [tall, setTall] = useState(400), p = v.project;
+  const v = useStudio(), st = studio(), scale = v.zoom / RATE, [busy, setBusy] = useState(false), [adding, setAdding] = useState(false), [on, setOn] = useState(''), [knobs, setKnobs] = useState(false), [scroll, setScroll] = useState(0), [tall, setTall] = useState(400), p = v.project;
   const rows = p.tracks.flatMap((t) => { const ids = new Set([...t.automation.filter((l) => l.points.length).map((l) => l.target), ...(v.lines[t.id] ?? [])]); return targetsOf(p, t).filter((g) => ids.has(g.id)).map((g) => ({ t, g })); }), chosen = p.tracks.find((t) => t.id === on);
   const under = (id: string, target: string) => { const i = rows.findIndex((r) => r.t.id === id && r.g.id === target); if (i < 0) return null; const y = i * (HEAD + LANE + GAP) + HEAD - scroll; return y + LANE + 48 < tall ? y + LANE + 3 : y - 47; };
   return (
     <View style={u.grow}>
-      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Automation</Txt><MenuButton label="Add a line" onPress={() => setAdding(true)} style={u.bare}><Icon name="plus" /></MenuButton></View>
+      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Automation</Txt><HelpMark id="automation" /><MenuButton label="Add a line" onPress={() => setAdding(true)} style={u.bare}><Icon name="plus" /></MenuButton></View>
       <View style={u.grow} onLayout={(e) => setTall(e.nativeEvent.layout.height)}>
         <KeptScroll id={placeName(v)} scrollEnabled={!busy} onScroll={(e) => setScroll(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 60 }}>
           {rows.map(({ t, g }) => <View key={`${t.id}/${g.id}`} style={{ marginBottom: GAP }}>
             <View style={s.head}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colorOfTrack(t) }} /><Txt lines={1} style={{ fontSize: 13, fontWeight: '600' }}>{t.name}</Txt><Txt lines={1} style={{ fontSize: 13, color: C.soft, flexShrink: 1 }}>{g.group}</Txt></View>
-            <View style={{ height: LANE }}><LaneView track={t} target={g.id} m={m} scale={scale} onBusy={setBusy} /><LaneChip track={t} target={g.id} /></View>
+            <View style={{ height: LANE }}><LaneView track={t} target={g.id} scale={scale} onBusy={setBusy} /><LaneChip track={t} target={g.id} /></View>
           </View>)}
           {!rows.length && <Txt style={s.none}>No lines yet</Txt>}
         </KeptScroll>
-        {rows.length > 0 && <Playhead left={width / 2} needed={false} />}
+        {rows.length > 0 && <Playhead needed={false} />}
         <DotTools top={under} />
       </View>
       <Tap label={v.writing ? 'Stop writing my moves' : 'Record my moves'} on={v.writing} disabled={v.mode === 'recording'} onPress={st.toggleWriting} style={[s.write, v.writing && { backgroundColor: C.brand }]}><View style={{ width: 12, height: 12, borderRadius: v.writing ? 3 : 6, backgroundColor: v.writing ? C.ink : C.brand }} /><Txt style={{ fontWeight: '700', color: v.writing ? C.ink : C.white }}>{v.writing ? 'Recording my moves' : 'Record my moves'}</Txt></Tap>
@@ -210,7 +199,6 @@ export function AutomationPage() {
 
 const s = StyleSheet.create({
   lane: { position: 'absolute', left: 0, right: 0, height: LANE - 1, overflow: 'hidden' }, chip: { position: 'absolute', left: 4 }, chipIn: { minWidth: 60, height: 38, borderRadius: 10, paddingHorizontal: 8, justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.78)' },
-  bubble: { position: 'absolute', width: 72, height: 22, borderRadius: 11, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
   top: { height: 48, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center' }, head: { height: HEAD, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 8 }, none: { color: C.faint, textAlign: 'center', marginTop: 60 },
   tools: { position: 'absolute', right: 10, flexDirection: 'row', borderRadius: 22, backgroundColor: C.glass, paddingHorizontal: 4, height: 44, alignItems: 'center' }, value: { height: 32, minWidth: 54, borderRadius: 16, paddingHorizontal: 11, marginHorizontal: 3, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip },
   write: { height: 44, borderRadius: 22, marginHorizontal: 14, marginTop: 6, marginBottom: 8, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: C.glass },

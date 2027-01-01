@@ -45,3 +45,23 @@ export const movePart = (p: Project, id: string, frame: number): Project => { co
 export const loopPart = (p: Project, x: SongPart): Project => setLoop(p, { on: true, start: x.startFrame, end: partEnd(x) });
 /** What a part is coloured like: its kind, without the number. */
 export const kindOfPart = (name: string): string => name.replace(/ \d+$/, '');
+
+/** Cuts a part in two at `frame`. Nothing when that is not on it, or leaves less than half a beat. */
+export function splitPart(p: Project, id: string, frame: number): { project: Project; right: string } | null {
+  const x = partsOf(p).find((q) => q.id === id), at = Math.round(frame), least = framesPerBeat(p) / 2;
+  if (!x || at - x.startFrame < least || partEnd(x) - at < least) return null;
+  const right = newId('s'), kind = kindOfPart(x.name);
+  return { right, project: put(p, partsOf(p).flatMap((q) => (q.id !== id ? [q] : [{ ...q, lengthFrames: at - q.startFrame }, { ...q, id: right, name: partName(p, kind), startFrame: at, lengthFrames: partEnd(q) - at }]))) };
+}
+/** The same part once more, beginning at `frame`. Only its name and length: the music stays where it is. */
+export function pastePart(p: Project, x: Pick<SongPart, 'name' | 'lengthFrames'>, frame: number): { project: Project; id: string } {
+  const y: SongPart = { id: newId('s'), name: partName(p, kindOfPart(x.name)), startFrame: Math.max(0, Math.round(frame)), lengthFrames: x.lengthFrames };
+  return { id: y.id, project: lay(p, y) };
+}
+/** The part behind this one, as long as nothing lies between them but room. */
+export const nextPart = (p: Project, id: string): SongPart | undefined => { const all = partsOf(p), i = all.findIndex((q) => q.id === id); return i < 0 ? undefined : all[i + 1]; };
+/** One part that goes on to the end of the next. It keeps its name. */
+export function mergeParts(p: Project, id: string): Project {
+  const x = partsOf(p).find((q) => q.id === id), y = nextPart(p, id);
+  return x && y ? put(p, partsOf(p).filter((q) => q.id !== y.id).map((q) => (q.id === id ? { ...q, lengthFrames: partEnd(y) - q.startFrame } : q))) : p;
+}

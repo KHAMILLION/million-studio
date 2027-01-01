@@ -13,6 +13,7 @@ import { studio, useStudio } from '../studio';
 import { NOTES } from '../tune';
 import { BigKnob } from '../ui/Knob';
 import { Tap, Toggle, Txt, u } from '../ui/parts';
+import { HelpMark } from '../ui/HelpMark';
 import { C, colorOfTrack } from '../ui/theme';
 import { PanelTop } from './Panels';
 
@@ -29,7 +30,7 @@ export function MasteringPanel() {
   useEffect(() => { if (f?.on) void st.matchMaster(); }, []);
   return (
     <View style={u.grow}>
-      <PanelTop icon="wand" title="Mastering" right={<Toggle label="Mastering" value={on} onChange={(x) => { if (empty) st.say('Record or import something first'); else st.mastering({ on: x }); }} />} />
+      <PanelTop icon="wand" title="Mastering" right={<><HelpMark id="master" /><Toggle label="Mastering" value={on} onChange={(x) => { if (empty) st.say('Record or import something first'); else st.mastering({ on: x }); }} /></>} />
       <ScrollView onLayout={(e) => setTall(Math.round(e.nativeEvent.layout.height))} contentContainerStyle={{ flexGrow: 1, justifyContent: 'space-evenly', gap: 18, paddingVertical: 12 }}>
         {tall > 0 && <BigKnob label="Loudness" word={loudWord} rest={FIRST_AMOUNT} size={Math.max(140, Math.min(230, tall - 220))} value={f?.amount ?? FIRST_AMOUNT} on={on} onChange={(amount) => { if (on) st.mastering({ amount }, true); }} onDone={(amount) => { if (!empty) st.mastering({ on: true, amount }); }} />}
         <View style={{ flexDirection: 'row', justifyContent: 'space-evenly', paddingHorizontal: 8 }}>

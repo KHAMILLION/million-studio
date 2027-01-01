@@ -66,6 +66,7 @@ def main():
         print(f"{'PASS' if c['pass'] else 'FAIL'}  {c['name']}{'' if needed else '  (information only here)'}\n      {c['detail']}")
     failed += not MUST_PASS <= {c["name"] for c in result["checks"]}
     failed += not killed_while_recording()
+    failed += not song_view()
     screenshots()
     pitch()
     tools(); sounds()
@@ -342,6 +343,38 @@ def sounds():
     ids = re.findall(r"_id=(\d+), _display_name=drive\.million", adb("shell", "content", "query", "--uri", "content://media/external/file", "--projection", "_id:_display_name", check=False))
     if ids:
         adb("shell", "am", "force-stop", PACKAGE); adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-t", "application/octet-stream", "-d", f"content://media/external/file/{ids[-1]}", "--grant-read-uri-permission", "-p", PACKAGE); time.sleep(9); shot("15-from-drive")
+
+
+def song_view():
+    """Two fingers zoom in and out, hard and many times, while the song plays with eight tracks. Every picture must still be there, and nobody waits."""
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "millionstudio-poc://voice", PACKAGE); time.sleep(8)
+    tap("Close panel"); tap("Mixer")
+    for _ in range(7): tap(named("Options for "), 1.5); tap("Duplicate", 2)
+    tap("Mixer", 2); shot("16-tracks"); tap("Play", 1)
+    lines = ["type= raw events", "count= 1", "speed= 1.0", "start data >>"]
+    for _ in range(6): lines += ["PinchZoom(340,700,80,700,380,700,640,700,40)", "UserWait(250)", "PinchZoom(80,700,340,700,640,700,380,700,40)", "UserWait(250)"]
+    open("build/pinch.txt", "w").write("\n".join(lines) + "\n")
+    adb("push", "build/pinch.txt", "/sdcard/pinch.txt"); adb("logcat", "-c", check=False)
+    fingers = subprocess.Popen(["adb", "shell", "monkey", "-p", PACKAGE, "-f", "/sdcard/pinch.txt", "1"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    pictures = 0
+    while fingers.poll() is None and pictures < 40: shot(f"16-zoom-{pictures:02}"); pictures += 1
+    print("      " + fingers.communicate()[0][-300:].replace("\n", " "))
+    time.sleep(3); log = adb("logcat", "-d", "-v", "raw", "-s", "MillionSong", check=False)
+    seen = [json.loads(l) for l in log.splitlines() if l.startswith("{")]
+    for x in seen: print("      " + json.dumps(x))
+    shot("16-after"); alive = tap("Stop", 2); shot("16-stopped")
+    zooms, wait, slowest = sum(x["zooms"] for x in seen), max([x["wait"] for x in seen], default=9999), max([x["slowest"] for x in seen], default=9999)
+    good = alive and zooms > 60 and wait < 400 and slowest < 120
+    print(f"{'PASS' if good else 'FAIL'}  Zoom in and out while eight tracks play: {zooms} steps, the longest wait {wait} ms, the slowest picture {slowest} ms")
+    # A tap chooses a part of the song, holding it opens its menu.
+    tap("Advanced"); find("Arranger"); tap("Arranger"); tap("New part"); tap("Verse", last=True); tap("Back"); tap("Tracks", 3)
+    x0, y0, x1, y1 = bounds(named("Song parts")); x, y = "400", str((y0 + y1) // 2)
+    adb("shell", "input", "tap", x, y); time.sleep(2); note("A tap on a part opens no menu", bounds("Repeat with the music") == (0, 300, 1080, 1500))
+    adb("shell", "input", "swipe", x, y, x, y, "900"); time.sleep(2); shot("16-part-menu"); note("Holding a part opens its menu", bounds("Repeat with the music") != (0, 300, 1080, 1500)); adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
+    tap("Voice"); tap(named("Microphone: ")); shot("16-microphone"); adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Mixer"); shot("16-strip"); tap("Mixer"); tap("Close panel")
+    tap("Advanced"); find("Time FX"); tap("Time FX", 3); tap("Stutter. Put it at the line"); shot("16-time"); tap("What is Time FX?"); shot("16-help"); adb("shell", "input", "keyevent", "BACK")
+    return good
 
 
 def note(name, ok):

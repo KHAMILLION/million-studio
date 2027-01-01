@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { PanResponder, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { engine } from '../engine';
@@ -11,6 +11,7 @@ import type { Asset, AudioClip, Project, SongKey, Track, Tune } from '../format'
 import { Finger } from '../scroll';
 import { studio, useStudio, type Inner } from '../studio';
 import { editsText, FIRST_LEVEL, HARMONIES, hasLayers, isAdvanced, keyOf, levelWord, midiName, MOST_VOICES, nearestNote, NEW_TUNE, NOTES, notesOf, ROOTS, SCALES, stepNote, styleOf, STYLES, toggleVoice, tuned, tuneText, type SungLines, type SungNote } from '../tune';
+import { HelpMark } from '../ui/HelpMark';
 import { Icon } from '../ui/icons';
 import { BigKnob } from '../ui/Knob';
 import { KnobDots } from '../ui/KnobDots';
@@ -21,7 +22,9 @@ import { C, colorOfTrack, tint } from '../ui/theme';
 import { RATE } from '../ui/time';
 import { Beside, stands } from './Mixer';
 import { PanelTop } from './Panels';
-import { Pinch, useSongMotion } from '../ui/song';
+import { Pinch, Playhead } from '../ui/song';
+import * as sc from '../ui/scene';
+import { SongCanvas } from '../ui/SongCanvas';
 import { placeName } from '../trail';
 import { KeptScroll } from '../ui/keep';
 
@@ -91,23 +94,10 @@ function usePlaced(p: Project, track: Track | undefined, sung: Map<string, SungL
   }), [p.assets, track?.clips, sung]);
 }
 
-const Line = memo(function Line({ lines, which, clip, scale, from, to, high, row, color, width, height }: { height: number; lines: SungLines; which: 'sung' | 'result'; clip: AudioClip; scale: number; from: number; to: number; high: number; row: number; color: string; width: number }) {
-  const d = useMemo(() => {
-    const v = lines[which], by = clip.startFrame - clip.sourceStartFrame, step = Math.max(1, Math.floor(1.6 / (480 * scale))), a = Math.max(clip.startFrame, from / scale), b = Math.min(clip.startFrame + clip.lengthFrames, to / scale);
-    let out = '', pen = false;
-    for (let i = Math.max(0, Math.floor((a - by) / 480)); i < v.length && i * 480 + by < b; i += step) {
-      if (!v[i]) { pen = false; continue; }
-      out += `${pen ? 'L' : 'M'}${((i * 480 + 240 + by) * scale - from).toFixed(1)} ${((high + 0.5 - v[i] / 100) * row).toFixed(1)}`; pen = true;
-    }
-    return out;
-  }, [lines, which, clip, scale, from, to, high, row]);
-  return <Svg width={to - from} height={height} style={{ position: 'absolute', left: from, top: 0 }} pointerEvents="none"><Path d={d} stroke={color} strokeWidth={width} strokeLinejoin="round" strokeLinecap="round" fill="none" /></Svg>;
-});
-
 const NAMES = 34;
 /** The voice as notes over time. In the panel a small picture to look at, in the editor something to touch. */
 function NoteLane({ height, chosen, onChoose, onOpen }: { height: number; chosen?: string; onChoose?: (n: Placed | null) => void; onOpen?: () => void }) {
-  const v = useStudio(), p = v.project, { width } = useWindowDimensions(), scale = v.zoom / RATE, m = useSongMotion(scale, width), middle = width / 2, track = p.tracks.find((t) => t.id === v.trackId), edit = !!onChoose;
+  const v = useStudio(), p = v.project, { width } = useWindowDimensions(), scale = v.zoom / RATE, middle = width / 2, track = p.tracks.find((t) => t.id === v.trackId), edit = !!onChoose;
   const sung = useSung(p, track), notes = usePlaced(p, track, sung), key = keyOf(p, track), color = colorOfTrack(track), allowed = notesOf(key), [held, setHeld] = useState<{ id: string; note: number } | null>(null), off = (key?.cents ?? 0) / 100;
   // Everything that was sung fits in, with room to move a note up and down.
   const [low, high] = useMemo(() => {
@@ -159,21 +149,21 @@ function NoteLane({ height, chosen, onChoose, onOpen }: { height: number; chosen
     }).panHandlers;
   }, []);
   const rows = []; for (let n = lo; n <= hi; n++) { const at = ((n % 12) + 12) % 12, inKey = allowed.includes(at); rows.push(<View key={n} style={{ position: 'absolute', left: 0, right: 0, top: y(n), height: Math.max(1, row - 1), backgroundColor: inKey ? '#101410' : '#060706' }} />); }
-  const live = track ? tuned(track) : false;
+  const live = track ? tuned(track) : false, clips = (track?.clips ?? []).filter((c): c is AudioClip => c.type === 'audio' && sung.has(c.asset));
+  // What was sung, once for each sound, and never again while a note is moved.
+  const curves = useMemo(() => [...sung].flatMap(([id, x]) => [`${id}/sung\t${x.sung.map(Math.round).join()}`, `${id}/result\t${x.result.map(Math.round).join()}`]).join('\n'), [sung]);
+  const look = sc.scene(
+    notes.map((n) => { const mine = held?.id === n.id, note = mine ? held.note : n.note; return sc.piece({ from: n.start, to: n.end, y: y(note) + 1, h: Math.max(4, row - 3), round: 4, color: n.kept ? '#3A3F3A' : n.edited || mine ? color : live ? tint(color, 0.36) : '#2B2F2B', line: chosen === n.id ? C.white : undefined, thick: 2 }); }),
+    clips.flatMap((c) => { const by = c.startFrame - c.sourceStartFrame, end = c.startFrame + c.lengthFrames; return [sc.tune(`${c.asset}/sung`, by, c.startFrame, end, hi + off, row, '#FFFFFF8C', 1.3), live && sc.tune(`${c.asset}/result`, by, c.startFrame, end, hi + off, row, C.white, 2.2)]; }),
+    held && notes.filter((n) => n.id === held.id).map((n) => sc.tag((n.start + n.end) / 2, Math.max(2, y(held.note) - 40), 48, 28, midiName(held.note))),
+    sc.glow(C.brand),
+  );
   return (
     <View style={{ height, overflow: 'hidden', backgroundColor: C.black }} {...hands} accessible={!edit} accessibilityLabel="What was sung, and what it becomes">
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>{rows}</View>
-      <Animated.View pointerEvents="none" style={{ position: 'absolute', left: middle, top: 0, bottom: 0, transform: [{ translateX: m.x }] }}>
-        {notes.map((n) => {
-          const left = n.start * scale, wide = Math.max(3, (n.end - n.start) * scale - 1.5), mine = held?.id === n.id, note = mine ? held.note : n.note;
-          if (left > m.to || left + wide < m.from) return null;
-          return <View key={n.id} style={[s.note, { left, width: wide, top: y(note) + 1, height: Math.max(4, row - 3), backgroundColor: n.kept ? '#3A3F3A' : n.edited || mine ? color : live ? tint(color, 0.36) : '#2B2F2B' }, chosen === n.id && s.noteOn]} />;
-        })}
-        {held && notes.filter((n) => n.id === held.id).map((n) => <View key="held" style={[s.heldName, { left: ((n.start + n.end) / 2) * scale - 24, top: Math.max(2, y(held.note) - 40) }]}><Txt style={{ fontSize: 14, fontWeight: '800', color: C.black }}>{midiName(held.note)}</Txt></View>)}
-        {(track?.clips ?? []).map((c) => { const lines = c.type === 'audio' ? sung.get(c.asset) : undefined; if (!lines || c.type !== 'audio' || c.startFrame * scale > m.to || (c.startFrame + c.lengthFrames) * scale < m.from) return null; const all = { lines, clip: c, scale, from: m.from, to: m.to, high: hi + off, row, height }; return <View key={c.id} style={{ position: 'absolute', left: 0, top: 0, bottom: 0 }}><Line {...all} which="sung" color="rgba(255,255,255,0.55)" width={1.3} />{live && <Line {...all} which="result" color={C.white} width={2.2} />}</View>; })}
-      </Animated.View>
+      <SongCanvas style={StyleSheet.absoluteFill} scene={look} curves={curves} />
       {edit && <View pointerEvents="none" style={s.names}>{Array.from({ length: hi - lo + 1 }, (_, i) => hi - i).filter((n) => row > 11 || n % 12 === (key?.root ?? 0)).map((n) => { const at = ((n % 12) + 12) % 12, inKey = allowed.includes(at); return <Txt key={n} style={[s.name, { top: y(n), height: row, lineHeight: row }, inKey && { color: C.white }, key?.root === at && { color, fontWeight: '800' }]}>{midiName(n)}</Txt>; })}</View>}
-      <View pointerEvents="none" style={[s.playhead, { left: middle - 1 }]} />
+      <Playhead needed={false} top={false} />
     </View>
   );
 }
@@ -243,7 +233,7 @@ function Advanced({ track, onClose, onNotes }: { track: Track; onClose: () => vo
   const st = studio(), { height } = useWindowDimensions(), tune = track.tune ?? NEW_TUNE, on = tuned(track), has = track.clips.length > 0, { amount, humanize, vibrato, tone, voicesDb } = NEW_TUNE;
   return (
     <View style={u.grow}>
-      <View style={s.editTop}><Bare icon="back" label="Back to pitch correction" onPress={onClose} /><Txt lines={1} style={[u.grow, { fontSize: 16, fontWeight: '700' }]}>Advanced tuning</Txt>
+      <View style={s.editTop}><Bare icon="back" label="Back to pitch correction" onPress={onClose} /><Txt lines={1} style={[u.grow, { fontSize: 16, fontWeight: '700' }]}>Advanced tuning</Txt><HelpMark id="tuning" />
         {isAdvanced(track.tune) && <Tap label="Reset advanced tuning" onPress={() => { engine.feel(); st.tune({ amount, humanize, vibrato, tone, voicesDb, voices: [] }); }} style={s.small}><Txt style={{ fontSize: 13, fontWeight: '600' }}>Reset</Txt></Tap>}
         {has && <Tap label="Edit notes" onPress={onNotes} style={s.small}><Icon name="pen" size={14} /><Txt style={{ fontSize: 13, fontWeight: '600' }}>Notes</Txt></Tap>}</View>
       <KeptScroll id={`${placeName(st.view)}${track.id}/`} contentContainerStyle={{ paddingBottom: 24 }}>
@@ -276,7 +266,7 @@ function NoteEditor({ track, onClose }: { track: Track; onClose: () => void }) {
   return (
     <View style={u.grow}>
       <View style={s.editTop}><Bare icon="back" label="Back to advanced tuning" onPress={onClose} /><Txt lines={1} style={[u.grow, { fontSize: 16, fontWeight: '700' }]}>{track.name}</Txt>
-        <Dots label="Options for the notes" onPress={() => setMenu(true)} />
+        <HelpMark id="notes" /><Dots label="Options for the notes" onPress={() => setMenu(true)} />
         <Menu pop onClose={() => setMenu(false)} items={menu ? [{ label: 'Reset all notes', icon: 'undo', disabled: !any, onPress: () => { setChosen(null); st.clearNotes(); } }, { label: 'Move several notes', icon: 'transpose', later: true, onPress: () => st.say('Moving several notes comes later') }] : null} /></View>
       <View style={u.grow} onLayout={(e) => setTall(Math.round(e.nativeEvent.layout.height))}>{tall > 0 && <NoteLane height={tall} chosen={now?.id} onChoose={setChosen} />}</View>
       <View style={s.tools}>

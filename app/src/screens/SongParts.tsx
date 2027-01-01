@@ -3,37 +3,41 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { crossed, framesPerBeat, snapLine } from '../edit';
 import { engine } from '../engine';
 import type { SongPart } from '../format';
 import { Finger } from '../scroll';
-import { kindOfPart, movePart, PART_NAMES, partEnd, partName, partsOf, removePart, renamePart, setPart } from '../sections';
+import { kindOfPart, mergeParts, movePart, nextPart, PART_NAMES, partEnd, partName, partsOf, pastePart, removePart, renamePart, setPart, splitPart } from '../sections';
 import { studio, useStudio } from '../studio';
-import { anchorAt, AskName, Menu, Txt, type MenuItem } from '../ui/parts';
-import { useSongMotion } from '../ui/song';
+import { anchorAt, AskName, Menu, type MenuItem } from '../ui/parts';
+import { glow, piece, scene } from '../ui/scene';
+import { SongCanvas } from '../ui/SongCanvas';
 import { C, shade } from '../ui/theme';
 import { clockText, RATE } from '../ui/time';
 
 // The parts of the song under the ruler: Intro, Verse, Chorus. They are handled
 // like clips: a tap chooses one, a chosen one goes with the finger and has ends
-// to pull, holding lifts any of them. The
-// menu opens with the tap. Without parts there is nothing.
+// to pull. Holding one lifts it: moved, it goes with the finger, and held still
+// it opens its menu. Without parts there is nothing.
 
 export const PARTS = 22;
 type Mode = '' | 'left' | 'right' | 'move' | 'scrub' | 'done';
+const LIFT = 300, OPEN = 560; // ms until a held part is lifted, and until its menu opens
 const END = 20; // how close to an end of the chosen part a finger pulls it
 
 export function PartStrip() {
-  const v = useStudio(), st = studio(), { width } = useWindowDimensions(), scale = v.zoom / RATE, m = useSongMotion(scale, width), middle = width / 2, p = v.project, [menu, setMenu] = useState(''), [chosen, setChosen] = useState(''), [held, setHeld] = useState<{ id: string; start: number; end: number } | null>(null);
+  const v = useStudio(), st = studio(), { width } = useWindowDimensions(), scale = v.zoom / RATE, middle = width / 2, p = v.project, [menu, setMenu] = useState(''), [chosen, setChosen] = useState(''), [held, setHeld] = useState<{ id: string; start: number; end: number } | null>(null);
   const shown = held ? setPart(p, held.id, held.start, held.end) : p, act = useRef({ p, scale, middle, chosen }); act.current = { p, scale, middle, chosen };
   // A clip that is chosen takes over.
   useEffect(() => { if (v.regionId || v.many.length) setChosen(''); }, [v.regionId, v.many.length]);
   const hands = useMemo(() => {
-    let mode: Mode = '', part: SongPart | null = null, from = 0, begin = 0, now = { start: 0, end: 0 }, gliding = false, timer: ReturnType<typeof setTimeout> | null = null, want: Mode = '';
+    let mode: Mode = '', part: SongPart | null = null, from = 0, begin = 0, now = { start: 0, end: 0 }, gliding = false, timer: ReturnType<typeof setTimeout> | null = null, want: Mode = '', waits = false;
     const finger = new Finger(), cancel = () => { if (timer) clearTimeout(timer); timer = null; }, still = () => st.view.mode === 'recording';
     const line = (f: number) => { const a = act.current; return st.view.snap ? snapLine(a.p, f, a.scale) : Math.max(0, f); };
+    /** Held still: its menu. */
+    const open = () => { cancel(); waits = false; mode = 'done'; setHeld(null); st.letGo(); engine.feel('press'); setMenu(part!.id); };
     const lift = (to: Mode) => { cancel(); mode = to; engine.feel('lift'); setChosen(part!.id); st.set({ regionId: '', many: [] }); now = { start: part!.startFrame, end: partEnd(part!) }; setHeld({ id: part!.id, ...now }); };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true, onPanResponderTerminationRequest: () => false,
@@ -42,12 +46,14 @@ export function PartStrip() {
         const at = from + (pageX - a.middle) / a.scale, near = END / a.scale, mine = all.find((x) => x.id === a.chosen), inner = mine ? Math.min(near, mine.lengthFrames / 3.5) : 0;
         part = mine && at > mine.startFrame - near && at < partEnd(mine) + near ? mine : all.find((x) => at >= x.startFrame && at < partEnd(x)) ?? null;
         if (part && part === mine) want = at < mine.startFrame + inner ? 'left' : at > partEnd(mine) - inner ? 'right' : 'move';
-        if (part && !gliding && !still()) timer = setTimeout(() => { if (mode === '') lift('move'); }, 320);
+        waits = false;
+        if (part && !gliding && !still()) timer = setTimeout(() => { if (mode !== '') return; lift('move'); waits = true; timer = setTimeout(open, OPEN - LIFT); }, LIFT);
         begin = 0; anchorAt(pageX, pageY);
       },
       onPanResponderMove: (_, g) => {
         const a = act.current, by = g.dx / a.scale;
         if (mode === '' && Math.abs(g.dx) > 5) { if (part && want && !still()) lift(want); else { cancel(); mode = 'scrub'; begin = g.dx; } }
+        if (waits) { if (Math.abs(g.dx) < 7) return; waits = false; cancel(); }
         if (mode === 'scrub') { finger.add(g.dx); st.drag(from - (g.dx - begin) / a.scale, finger.speed()); return; }
         if (!part || mode === '' || mode === 'done') return;
         const old = { start: part.startFrame, end: partEnd(part) }, least = framesPerBeat(a.p);
@@ -59,25 +65,22 @@ export function PartStrip() {
       onPanResponderRelease: () => {
         cancel(); setHeld(null);
         if (mode === 'scrub') { st.fling(finger.speed()); return; }
+        if (mode === 'done') return;
         st.letGo();
+        if (waits) { open(); return; }
         if (mode !== '' && part) { if (now.start !== part.startFrame || now.end !== partEnd(part)) st.parts(setPart(act.current.p, part.id, now.start, now.end), mode === 'move' ? 'Moved a part' : 'Changed a part'); return; }
         if (gliding) return;
         if (!part) { setChosen(''); return; }
-        engine.feel(); setChosen(part.id); st.set({ regionId: '', many: [] });
-        if (!still()) setMenu(part.id);
+        engine.feel(); setChosen(part.id === act.current.chosen ? '' : part.id); st.set({ regionId: '', many: [] });
       },
       onPanResponderTerminate: () => { cancel(); setHeld(null); st.letGo(); },
     }).panHandlers;
   }, []);
+  const look = scene([...partsOf(shown)].sort((a, b) => Number(a.id === held?.id) - Number(b.id === held?.id)).map((x) => { const { bg, ink } = shade(kindOfPart(x.name)), on = x.id === chosen;
+    return piece({ from: x.startFrame, to: partEnd(x), y: 0, h: PARTS - 2, color: bg, name: x.name, ink, pad: on ? 11 : 6, room: 18, line: on ? C.white : undefined, ends: on ? ink : undefined }); }), glow(C.brand));
   return (
     <View style={s.strip} {...hands} accessible accessibilityLabel={`Song parts: ${partsOf(p).map((x) => x.name).join(', ')}`}>
-      <Animated.View pointerEvents="none" style={{ position: 'absolute', left: middle, top: 0, transform: [{ translateX: m.x }] }}>
-        {[...partsOf(shown)].sort((a, b) => Number(a.id === held?.id) - Number(b.id === held?.id)).map((x) => { const left = Math.max(m.from, x.startFrame * scale), right = Math.min(m.to, partEnd(x) * scale) - 1, wide = right - left, look = shade(kindOfPart(x.name)), on = x.id === chosen; if (wide <= 0) return null;
-          return <View key={x.id} style={{ position: 'absolute', left, width: Math.max(3, wide), height: PARTS - 2, borderRadius: 5, overflow: 'hidden', backgroundColor: look.bg, justifyContent: 'center', ...(on ? { borderWidth: 1.5, borderColor: C.white } : {}) }}>
-            {wide > 18 && <Txt lines={1} style={{ fontSize: 11, fontWeight: '700', color: look.ink, paddingHorizontal: on && wide > 40 ? 11 : 6 }}>{x.name}</Txt>}
-            {on && wide > 26 && <><View style={[s.end, { left: 3, backgroundColor: look.ink }]} /><View style={[s.end, { right: 3, backgroundColor: look.ink }]} /></>}
-          </View>; })}
-      </Animated.View>
+      <SongCanvas style={StyleSheet.absoluteFill} scene={look} />
       <PartMenu id={menu} onClose={() => setMenu('')} />
     </View>
   );
@@ -87,14 +90,21 @@ const kinds = (pick: (name: string) => void, own: () => void, now = ''): MenuIte
 function PartMenu({ id, onClose }: { id: string; onClose: () => void }) {
   const v = useStudio(), st = studio(), p = v.project, [last, setLast] = useState(''), [page, setPage] = useState(false), [own, setOwn] = useState<string | null>(null), x = partsOf(p).find((q) => q.id === (id || last));
   if (!x) return null;
+  const busy = v.mode === 'recording', at = () => (v.snap ? snapLine(p, st.clock.position, v.zoom / RATE) : st.clock.position);
   const rename = (name: string) => st.parts(renamePart(st.view.project, x.id, name), 'Renamed a part');
   return <>
     <Menu pop title={x.name} onClose={onClose} items={id ? [
-      { label: 'Go to its beginning', icon: 'spot', onPress: () => st.seek(x.startFrame) },
-      { label: 'Name', icon: 'pen', more: true, onPress: () => { setLast(x.id); setPage(true); } },
+      { label: 'Split at the line', icon: 'split', disabled: busy, onPress: () => { const r = splitPart(p, x.id, st.clock.position); if (r) st.parts(r.project, 'Split a part'); else st.say('The line is not on this part'); } },
+      { label: 'Copy', icon: 'copy', onPress: () => { st.partCopied = { name: x.name, lengthFrames: x.lengthFrames }; engine.feel('press'); st.say(`${x.name} copied`, null, true); } },
+      ...(st.partCopied ? [{ label: 'Paste at the line', icon: 'put' as const, disabled: busy, onPress: () => st.parts(pastePart(p, st.partCopied!, at()).project, 'Pasted a part') }] : []),
+      { label: 'Duplicate', icon: 'dup', disabled: busy, onPress: () => st.parts(pastePart(p, x, partEnd(x)).project, 'Duplicated a part') },
+      ...(nextPart(p, x.id) ? [{ label: 'Merge with the next part', icon: 'merge' as const, disabled: busy, onPress: () => st.parts(mergeParts(p, x.id), 'Merged two parts') }] : []),
+      { label: 'Repeat with the music', icon: 'blocks', disabled: busy, onPress: () => st.repeatPart(x.id) },
+      { label: 'Name', icon: 'pen', more: true, line: true, onPress: () => { setLast(x.id); setPage(true); } },
       { label: 'Loop this part', icon: 'loop', onPress: () => st.loopPart(x.id) },
-      { label: 'Begin at the line', icon: 'shift', disabled: v.mode === 'recording', onPress: () => st.parts(movePart(p, x.id, v.snap ? snapLine(p, st.clock.position, v.zoom / RATE) : st.clock.position), 'Moved a part') },
-      { label: 'Remove', icon: 'trash', danger: true, line: true, onPress: () => st.parts(removePart(p, x.id), 'Removed a part') },
+      { label: 'Go to its beginning', icon: 'spot', onPress: () => st.seek(x.startFrame) },
+      { label: 'Begin at the line', icon: 'shift', disabled: busy, onPress: () => st.parts(movePart(p, x.id, at()), 'Moved a part') },
+      { label: 'Delete', icon: 'trash', danger: true, line: true, onPress: () => st.parts(removePart(p, x.id), 'Deleted a part') },
     ] : null} />
     <Menu pop title={x.name} onClose={() => setPage(false)} items={page ? kinds((n) => rename(partName(removePart(p, x.id), n)), () => setOwn(x.name), kindOfPart(x.name)) : null} />
     <AskName title="Name of the part" action="Save" value={own} onClose={() => setOwn(null)} onDone={rename} />
@@ -111,4 +121,4 @@ export function PartsMenu({ open, fresh, behind, onClose }: { open: boolean; fre
   </>;
 }
 
-const s = StyleSheet.create({ strip: { height: PARTS, overflow: 'hidden', backgroundColor: C.black }, end: { position: 'absolute', top: 4, bottom: 4, width: 2.5, borderRadius: 2, opacity: 0.6 } });
+const s = StyleSheet.create({ strip: { height: PARTS, overflow: 'hidden', backgroundColor: C.black } });

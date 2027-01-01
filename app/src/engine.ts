@@ -127,6 +127,14 @@ export const engine = {
   scrubStart: (from: number) => read<Reply>(native.scrubStart(Math.round(from))),
   /** A finger lies on the playing song and may move it: everything is made ready beside the sound, so it follows at once. */
   scrubReady: (from: number): Promise<void> => native.scrubReady(Math.round(from)),
+  /** Where the pictures of the song stand. `runs`: the song goes on from there by itself. `busy`: a finger is at it. */
+  songAt: (frame: number, runs: boolean, busy: boolean): void => native.songAt(frame, runs, busy),
+  songGlide: (from: number, to: number, ms: number, curve: number): void => native.songGlide(from, to, ms, curve),
+  songZoom: (pointsASecond: number): void => native.songZoom(pointsASecond),
+  /** One more moment of the running take, as a height from 0 to 1. Less than 0 forgets all. */
+  songSung: (frame: number, height: number): void => native.songSung(frame, height),
+  /** For the app's own test: pictures drawn, the slowest one in ms, and the longest wait between two while the song moved. */
+  songStats: (): { drawn: number; slowest: number; longest: number } => JSON.parse(native.songStats()),
   scrubTo: (frame: number): void => native.scrubTo(Math.max(0, Math.round(frame))),
   /** Which track the meter listens to, -1 is the whole song. */
   setMeter: (track: number): void => native.setMeter(track),

@@ -12,6 +12,7 @@ import { toSlider } from '../lanes';
 import { isMix, KEPT, removeMix, renameMix, snapshotsOf, updateMix, type Kept } from '../snapshots';
 import { studio, useStudio } from '../studio';
 import { placeName } from '../trail';
+import { HelpMark } from '../ui/HelpMark';
 import { Icon } from '../ui/icons';
 import { KeptScroll, useKept } from '../ui/keep';
 import { AskName, Bare, Button, Dots, Menu, Tap, Txt, u } from '../ui/parts';
@@ -28,7 +29,7 @@ export function MixesPage() {
   const v = useStudio(), st = studio(), p = v.project, { width } = useWindowDimensions(), list = snapshotsOf(p), [what, setWhat] = useKept<Kept[]>('mixes/what', ['volume', 'effects', 'tune']), [menu, setMenu] = useState(''), [name, setName] = useState<{ id: string; text: string } | null>(null), wide = Math.floor((Math.min(width, 560) - 28 - 10) / 2), chosen = list.find((x) => x.id === menu);
   return (
     <View style={u.grow}>
-      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Mix Snapshots</Txt></View>
+      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Mix Snapshots</Txt><HelpMark id="snapshots" /></View>
       <KeptScroll id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 6, paddingBottom: 20, gap: 14 }}>
         {list.length ? <View style={s.grid}>{list.map((x) => { const on = isMix(p, x.id); return <Tap key={x.id} label={on ? `${x.name}, heard now` : `Bring back ${x.name}`} on={on} onPress={() => { if (on) engine.feel(); else st.recallMix(x.id, what); }} style={[s.tile, { width: wide }, on && { backgroundColor: '#1E3A0E' }]}>
           <Faders x={x} w={wide - 32} /><View style={{ flexDirection: 'row', alignItems: 'center', height: 36, marginRight: -12 }}><Txt lines={1} style={[u.grow, { fontSize: 15, fontWeight: '700', color: on ? C.brand : C.white }]}>{x.name}</Txt><Dots label={`Options for ${x.name}`} size={17} color={C.soft} onPress={() => setMenu(x.id)} /></View></Tap>; })}</View>

@@ -67,6 +67,8 @@ An equaliser, a compressor and a limiter can lie on the whole song, before its v
 
 A turned knob, on a track or on the whole song, goes to the audio thread as plain numbers and gets there in small steps, so it can be heard at once and never clicks.
 
+The song on the screen is drawn by one native view. The app writes down what there is, clips, waves, names and lines, with their places in frames of the song (`ui/scene.ts`), and sends it only when the song changes. Where the song stands and how far it is zoomed in is kept in one native clock (`SongClock.java`), which every picture reads once for each frame (`SongPainter.java`). So moving and zooming need nothing from React Native, all pictures always show the same moment, and a zoom cannot be held up by anything else the app is doing. In a browser `ui/SongCanvas.web.tsx` draws the same.
+
 Every track has room for two chains of effects. Another preset is built beside the one that plays, and the sound moves over within 20 milliseconds, so trying presets never stops the song. The picture of an open unit is fed by the engine as well: it watches that one effect and reports how far it turned the sound down, how loud each range is and what left and right do. Nothing is measured while no unit is open, and React Native only draws it.
 
 ### Pictures

@@ -9,7 +9,7 @@ import { Image, View } from 'react-native';
 import * as S from '../storage';
 import { studio, useStudio } from '../studio';
 import { Icon } from './icons';
-import { Menu, Tap, Txt } from './parts';
+import { Menu, MenuButton, Txt } from './parts';
 import { C } from './theme';
 
 /** The artist: their photo, without one the picture of their Google account, or the first letter of their name on our green. */
@@ -31,6 +31,6 @@ export async function pickPhoto(): Promise<string> {
 /** The photo with a small sign on it. A tap changes it, or offers to take it away. */
 export function EditAvatar({ photo, name, size, onChange }: { photo?: string; name?: string; size: number; onChange: (photo: string) => void }) {
   const [menu, setMenu] = useState(false), pick = async () => { const x = await pickPhoto(); if (x) onChange(x); }, sign = Math.max(24, size * 0.27);
-  return <><Tap label={photo ? 'Change your photo' : 'Add your photo'} onPress={() => { if (photo) setMenu(true); else void pick(); }} style={{ width: size, height: size }}><Avatar photo={photo} name={name} size={size} /><View style={{ position: 'absolute', right: -2, bottom: -2, width: sign, height: sign, borderRadius: sign / 2, backgroundColor: '#2A2E2A', borderWidth: 2, borderColor: C.black, alignItems: 'center', justifyContent: 'center' }}><Icon name="image" size={sign * 0.55} /></View></Tap>
-    <Menu title="Your photo" onClose={() => setMenu(false)} items={menu ? [{ label: 'Change photo', icon: 'image', onPress: () => void pick() }, { label: 'Remove photo', icon: 'trash', danger: true, onPress: () => onChange('') }] : null} /></>;
+  return <><MenuButton label={photo ? 'Change your photo' : 'Add your photo'} onPress={() => { if (photo) setMenu(true); else void pick(); }} style={{ width: size, height: size }}><Avatar photo={photo} name={name} size={size} /><View style={{ position: 'absolute', right: -2, bottom: -2, width: sign, height: sign, borderRadius: sign / 2, backgroundColor: '#2A2E2A', borderWidth: 2, borderColor: C.black, alignItems: 'center', justifyContent: 'center' }}><Icon name="image" size={sign * 0.55} /></View></MenuButton>
+    <Menu pop title="Your photo" onClose={() => setMenu(false)} items={menu ? [{ label: 'Change photo', icon: 'image', onPress: () => void pick() }, { label: 'Remove photo', icon: 'trash', danger: true, onPress: () => onChange('') }] : null} /></>;
 }

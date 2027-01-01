@@ -4,21 +4,20 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
 
 import { deleteTake, keepChosen, pickTake, regions, setTrack, takeAt } from '../edit';
 import { engine, type Input, type InputKind } from '../engine';
 import { beatsPerBar, type LyricSection } from '../format';
 import { secondsOf } from '../guide';
 import { studio, useStudio } from '../studio';
+import { HelpMark } from '../ui/HelpMark';
 import { Icon, type IconName } from '../ui/icons';
 import { TrackIcon } from '../ui/TrackIcon';
-import { Bare, Button, Menu, Tap, Txt, u } from '../ui/parts';
+import { Bare, Button, Menu, MenuButton, Tap, Txt, u } from '../ui/parts';
 import { placeName } from '../trail';
 import { KeptScroll, useKept } from '../ui/keep';
 import { useClosePanel } from '../ui/slide';
 import { C, colorOfTrack, shade, tint } from '../ui/theme';
-import { RATE } from '../ui/time';
 import { ClipWave } from '../ui/wave';
 import { BigLane, LaneTools } from './Timeline';
 
@@ -33,26 +32,6 @@ export function PanelTop({ title, right, icon, color = C.brand }: { color?: stri
 
 /** The big waveform gives way on short screens, so the words above it stay readable. */
 const useLane = () => Math.round(Math.max(110, Math.min(210, (useWindowDimensions().height - 560) * 0.9)));
-/** The take that is being recorded right now, drawn as it comes in. */
-function LiveTake({ lane }: { lane: number }) {
-  const { width } = useWindowDimensions(), scale = useStudio().zoom / RATE, color = colorOfTrack(studio().track()), [d, setD] = useState({ path: '', wide: 0 });
-  useEffect(() => studio().onTick((c) => {
-    const list = studio().livePeaks, mid = (lane - 20) / 2;
-    if (!list.length) { setD({ path: '', wide: 0 }); return; }
-    let up = '', down = '', last = 1e9;
-    for (let i = list.length - 1; i >= 0; i--) {
-      const x = width / 2 - (c.position - list[i].frame) * scale;
-      if (last - x < 1.5) continue;
-      last = x;
-      const h = Math.max(0.6, Math.pow(Math.min(1, list[i].peak), 0.72) * (mid - 14));
-      up += `${up ? 'L' : 'M'}${x.toFixed(1)} ${(mid - h).toFixed(1)}`; down = `L${x.toFixed(1)} ${(mid + h).toFixed(1)}${down}`;
-      if (x < 0) break;
-    }
-    const path = up ? `${up}${down}Z` : '';
-    setD({ path, wide: Math.min(width / 2, (c.position - list[0].frame) * scale) });
-  }), [scale, width, lane]);
-  return <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 10, width: width / 2, height: lane - 20 }}><View style={[s.live, { width: d.wide, backgroundColor: color }]} /><Svg width={width / 2} height={lane - 20} style={{ position: 'absolute', left: 0, top: 0 }}><Path d={d.path} fill={C.ink} stroke={C.ink} strokeWidth={1.2} strokeLinejoin="round" /></Svg></View>;
-}
 function MicLevel() {
   const [n, setN] = useState(0), color = colorOfTrack(studio().track());
   useEffect(() => studio().onTick((c) => setN((old) => Math.max(c.input > 0 ? Math.max(0, Math.min(22, Math.round(((20 * Math.log10(c.input) + 54) / 54) * 22))) : 0, old - 2))), []);
@@ -75,7 +54,7 @@ export function useMicMenu() {
   const pick = (input: InputKind) => () => { if (track?.input) studio().edit(setTrack(studio().view.project, track.id, { input }), 'Changed a track', { sound: false }); else void studio().changeSettings({ input }); };
   return {
     name: INPUT_NAMES[chosen], missing: !has(chosen), show: () => setOpen(true),
-    menu: <Menu color={track ? colorOfTrack(track) : undefined} title="Record from" onClose={() => setOpen(false)} items={open ? [
+    menu: <Menu pop color={track ? colorOfTrack(track) : undefined} title="Record from" onClose={() => setOpen(false)} items={open ? [
       { label: INPUT_NAMES.phone, note: 'Often the best sound. Keep your earphones in for the beat', icon: 'mic', on: chosen === 'phone', onPress: pick('phone') },
       { label: INPUT_NAMES.earphones, note: has('earphones') ? 'Plugged in' : 'Plug in wired earphones with a microphone', icon: 'phones', disabled: !has('earphones'), on: chosen === 'earphones', onPress: pick('earphones') },
       ...(has('usb') || chosen === 'usb' ? [{ label: inputs.find((x) => x.kind === 'usb')?.name || INPUT_NAMES.usb, note: has('usb') ? 'USB, plugged in' : 'Not plugged in', icon: 'mixer' as const, disabled: !has('usb'), on: chosen === 'usb', onPress: pick('usb') }] : []),
@@ -84,7 +63,7 @@ export function useMicMenu() {
 }
 function MicChoice() {
   const mic = useMicMenu(), short = { [INPUT_NAMES.phone]: 'Phone', [INPUT_NAMES.earphones]: 'Earphones', [INPUT_NAMES.usb]: 'USB' }[mic.name];
-  return <><Tap label={`Microphone: ${mic.name}`} onPress={mic.show} style={s.mic}><Icon name={mic.name === INPUT_NAMES.earphones ? 'phones' : 'mic'} size={16} /><Txt style={{ fontSize: 14, fontWeight: '600', color: mic.missing ? '#FFC24A' : C.white }}>{short}</Txt></Tap>{mic.menu}</>;
+  return <><MenuButton label={`Microphone: ${mic.name}`} onPress={mic.show} style={s.mic}><Icon name={mic.name === INPUT_NAMES.earphones ? 'phones' : 'mic'} size={16} /><Txt style={{ fontSize: 14, fontWeight: '600', color: mic.missing ? '#FFC24A' : C.white }}>{short}</Txt></MenuButton>{mic.menu}</>;
 }
 /**
  * The words beside the microphone. With `auto` they flow by themselves, each
@@ -135,7 +114,7 @@ export function VoicePanel() {
           : <Txt style={s.saved}>{recording ? 'Recording' : 'Ready to record'}</Txt>}
         {v.round > 0 && <View style={[s.round, { backgroundColor: colorOfTrack(track) }]}><Icon name="loop" size={15} color={C.ink} /><Txt style={{ fontWeight: '700', color: C.ink }}>{`Take ${v.round}`}</Txt></View>}
       </View>
-      <View><BigLane height={lane} />{recording && <LiveTake lane={lane} />}{v.counting > 0 && <View pointerEvents="none" style={s.count}><Txt style={[s.countText, { color: colorOfTrack(track) }]}>{v.counting}</Txt></View>}</View>
+      <View><BigLane height={lane} />{v.counting > 0 && <View pointerEvents="none" style={s.count}><Txt style={[s.countText, { color: colorOfTrack(track) }]}>{v.counting}</Txt></View>}</View>
       <View style={s.under}>{recording ? <MicLevel /> : v.regionId || (v.spot && v.copied) ? <LaneTools /> : last ? <View style={[u.pair, s.pad]}>{last.takes > 1 && <Button label={`See ${last.takes} takes`} style={u.grow} onPress={() => studio().set({ regionId: last.id, panel: 'takes' })} />}<Button label="Record again" style={u.grow} onPress={() => studio().record()} /></View> : null}</View>
     </View>
   );
@@ -158,7 +137,7 @@ export function TakesPanel() {
   const cells = Array.from({ length: cut }, (_, i) => i), heard = cells.map((i) => takeAt(r.group, r.start + (long * (i + 0.5)) / cut)), spare = r.group.takes.some((k) => !r.group.parts.some((q) => q.take === k.id));
   return (
     <View style={u.grow}>
-      <PanelTop title={`${track.name}, ${r.takes} takes`} />
+      <PanelTop title={`${track.name}, ${r.takes} takes`} right={<HelpMark id="takes" />} />
       <KeptScroll id={`${placeName(v)}${r.id}/`} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16 }}>
         <View style={[s.between, { marginBottom: 8, alignItems: 'center' }]}><Txt style={{ fontWeight: '600', fontSize: 14 }}>You will hear</Txt>
           <View style={s.cuts}>{[1, 2, 4, 8, 16].map((n) => <Tap key={n} label={`Cut into ${n} ${n === 1 ? 'part' : 'parts'}`} on={cut === n} onPress={() => setCut(n)} style={[s.cut, cut === n && { backgroundColor: C.white }]}><Txt style={{ fontSize: 13, fontWeight: '700', color: cut === n ? C.black : C.white }}>{n}</Txt></Tap>)}</View></View>
@@ -182,7 +161,7 @@ const s = StyleSheet.create({
   words: { flex: 1, overflow: 'hidden', paddingHorizontal: 20, paddingTop: 6 }, saved: { fontSize: 22, fontWeight: '700' }, savedNote: { color: C.soft, marginTop: 6, lineHeight: 21 }, wordKind: { alignSelf: 'flex-start', borderRadius: 10, paddingHorizontal: 9, paddingVertical: 2, marginBottom: 6 }, word: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
   flow: { width: 52, height: 44, alignItems: 'center', justifyContent: 'center', gap: 2 }, mic: { height: 36, borderRadius: 18, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: C.glass },
   round: { position: 'absolute', right: 20, top: 8, height: 32, borderRadius: 16, paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.brand },
-  live: { position: 'absolute', right: 0, top: 0, bottom: 0, backgroundColor: C.brand, borderTopRightRadius: 14, borderBottomRightRadius: 14 }, under: { minHeight: 74, justifyContent: 'center' }, level: { flexDirection: 'row', gap: 3, marginTop: 9 }, levelBit: { flex: 1, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.18)' },
+  under: { minHeight: 74, justifyContent: 'center' }, level: { flexDirection: 'row', gap: 3, marginTop: 9 }, levelBit: { flex: 1, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.18)' },
   count: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' }, countText: { fontSize: 84, fontWeight: '800', color: C.brand }, none: { color: C.soft, padding: 20, lineHeight: 22 },
   cuts: { flexDirection: 'row', gap: 4 }, cut: { width: 34, height: 30, borderRadius: 15, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' }, cells: { flexDirection: 'row' }, cell: { height: 56, borderRadius: 10, overflow: 'hidden' }, cellName: { fontSize: 12, fontWeight: '600', color: C.brand, textAlign: 'center', marginTop: 4 }, hint: { color: C.soft, fontSize: 14, textAlign: 'center', marginTop: 16 },
 });

@@ -41,7 +41,7 @@ export function Mixer() {
             return (
               <Strip key={t.id} index={i} count={tracks.length} onDrag={setDrag} onTwice={() => setRename(t)} style={[s.strip, { width: wide, top: i * STRIP + shift + (mine ? drag.dy : 0), backgroundColor: on ? tint(color, 0.27) : PANE }, mine && s.stripUp]}>
                 <View style={[s.light, { backgroundColor: color, opacity: t.mute ? 0.3 : 1 }]} />
-                <View style={s.stripTop}><Txt style={{ fontSize: 11, width: 18, opacity: 0.55 }}>{i + 1}</Txt><Txt lines={1} style={[u.grow, { fontSize: 14, fontWeight: '700' }, on && { color }]}>{t.name}</Txt>
+                <View style={s.stripTop}><Txt style={{ fontSize: 11, width: 18, opacity: 0.8 }}>{i + 1}</Txt><Txt lines={1} style={[u.grow, { fontSize: 14, fontWeight: '700' }, on && { color }]}>{t.name}</Txt>
                   <Switches track={t} />
                   <View style={{ marginHorizontal: -8 }}><Dots label={`Options for ${t.name}`} size={18} onPress={() => setMenu(t.id)} /></View></View>
                 <View style={s.stripLow}><Fader track={t} dim={!on} /><Pan track={t} /></View>
@@ -238,6 +238,6 @@ const s = StyleSheet.create({
   side: { position: 'absolute', right: 0, width: SIDE, height: STRIP - 2, alignItems: 'center', justifyContent: 'center' }, sideButton: { width: 46, height: 56, borderRadius: 14, alignItems: 'center', justifyContent: 'center' }, add: { width: 46, height: 46, borderRadius: 14, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
   foot: { borderTopWidth: 1, borderColor: C.line, backgroundColor: C.black }, master: { height: 48, paddingLeft: 12, paddingRight: 16, flexDirection: 'row', alignItems: 'center', gap: 8 }, whole: { height: 30, borderRadius: 15, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: C.glass },
   wand: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' },
-  stands: { position: 'absolute', left: LEFT, top: PANEL_TOP, bottom: 0, zIndex: 4 }, stand: { width: STAND, maxHeight: '100%', borderRadius: 20, alignItems: 'center', paddingBottom: 2, elevation: 8 }, arrow: { width: 44, height: 30, alignItems: 'center', justifyContent: 'center' },
+  stands: { position: 'absolute', left: LEFT, top: PANEL_TOP, bottom: 6, zIndex: 4, justifyContent: 'flex-end' }, stand: { width: STAND, maxHeight: '100%', borderRadius: 20, alignItems: 'center', paddingBottom: 2, elevation: 8 }, arrow: { width: 44, height: 30, alignItems: 'center', justifyContent: 'center' },
   lying: { height: 86, marginHorizontal: 6, marginBottom: 4, borderRadius: 20, flexDirection: 'row', alignItems: 'center', paddingBottom: 4 },
 });

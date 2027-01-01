@@ -238,6 +238,8 @@ export async function readVersion(id: string, name: string): Promise<Project> {
 
 export const FRAMES_PER_PEAK = 240;
 const shapes = new Map<string, Promise<string>>();
+/** Where the shape of a sound is written down. */
+export const shapeFile = (p: Project, a: Asset): string => new File(folder(p.id), 'cache', `${a.id}.shape`).uri;
 export function soundShape(p: Project, a: Asset): Promise<string> {
   const uri = assetUri(p)(a), known = shapes.get(uri);
   if (known) return known;

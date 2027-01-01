@@ -13,6 +13,7 @@ import { SOUNDS } from '../sounds';
 import { studio, useStudio } from '../studio';
 import { midiName, NOTES } from '../tune';
 import { placeName } from '../trail';
+import { HelpMark } from '../ui/HelpMark';
 import { Icon } from '../ui/icons';
 import { KeptScroll, useKept } from '../ui/keep';
 import { Num } from '../ui/Num';
@@ -55,7 +56,7 @@ export function KeysPage() {
   const from = { sound, region: clip, root }, busy = v.mode === 'recording' || !!v.busy, chords = chordsOf(p.key);
   return (
     <View style={u.grow}>
-      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Play on Keys</Txt>{plan.pattern === 'random' && <Bare icon="loop" label="Throw the dice again" onPress={() => { engine.feel(); change({ dice: plan.dice + 1 }); }} />}</View>
+      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Play on Keys</Txt><HelpMark id="keys" />{plan.pattern === 'random' && <Bare icon="loop" label="Throw the dice again" onPress={() => { engine.feel(); change({ dice: plan.dice + 1 }); }} />}</View>
       <KeptScroll id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 4, paddingBottom: 18, gap: 18 }}>
         <View style={{ gap: 8 }}><Txt style={[s.head, s.side]}>Sound</Txt>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, gap: 6 }}>

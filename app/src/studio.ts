@@ -86,7 +86,6 @@ export interface View {
   regionId: string;
   snap: boolean;
   zoom: number; // points per second
-  pinching: boolean; // two fingers are zooming
   click: boolean;
   canUndo: boolean;
   canRedo: boolean;
@@ -107,12 +106,14 @@ interface Step { p: Project; what: string }
 export class Studio {
   readonly phone: DeviceInfo = engine.deviceInfo();
   view: View = {
-    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', heard: '', message: '', good: false, copied: null, many: [], spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', inner: '', rack: '', unit: '', mixer: false, strip: false, lines: {}, time: '', dot: null, writing: false, fix: null, round: 0, trackId: '', regionId: '', snap: true, zoom: 48, pinching: false,
+    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', heard: '', message: '', good: false, copied: null, many: [], spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', inner: '', rack: '', unit: '', mixer: false, strip: false, lines: {}, time: '', dot: null, writing: false, fix: null, round: 0, trackId: '', regionId: '', snap: true, zoom: 48,
     click: false, canUndo: false, canRedo: false, lastTake: '', settings: {},
   };
   clock: Clock = { position: 0, output: 0, input: 0, mode: 'stopped', at: 0, glide: null, hand: false, mark: 0, touched: 0 };
   /** Loudness of the running take, one value per look, for drawing it live. */
   livePeaks: { frame: number; peak: number }[] = [];
+
+  private forgetPeaks(): void { this.livePeaks = []; engine.songSung(0, -1); }
 
   private watchers = new Set<() => void>();
   private ticks = new Set<(c: Clock) => void>();
@@ -157,6 +158,7 @@ export class Studio {
     // So is a chosen point of a line.
     if (this.view.dot && !('dot' in change) && (change.regionId || change.many?.length || 'tab' in change || 'page' in change || 'panel' in change || change.mixer || change.tool || change.mode === 'recording')) change = { ...change, dot: null };
     if (change.rack !== undefined && change.rack !== 'add') this.fresh = false;
+    if (change.zoom) engine.songZoom(change.zoom);
     this.view = { ...this.view, ...('regionId' in change || 'panel' in change || 'mixer' in change ? { spot: false } : {}), ...change };
     if (!this.returning) { const way = step(this.trail, from, placeOf(this.view)); this.trail = way.trail; if (way.fresh) forget(placeName(this.view)); }
     this.watchers.forEach((f) => f());
@@ -181,7 +183,17 @@ export class Studio {
   };
   /** Looks again at what the clock shows, after something else changed. */
   nudge = (): void => this.tick({});
-  private tick(change: Partial<Clock>): void { this.clock = { ...this.clock, ...change, at: Date.now() }; this.ticks.forEach((f) => f(this.clock)); }
+  private tick(change: Partial<Clock>): void { this.clock = { ...this.clock, ...change, at: Date.now() }; this.show(change); this.ticks.forEach((f) => f(this.clock)); }
+  /** The pictures of the song are told where it is. In between they go on by themselves. */
+  private show(change: Partial<Clock>): void {
+    const c = this.clock;
+    if (change.glide) engine.songGlide(c.position, c.glide!.to, c.glide!.ms, c.glide!.k);
+    else if (!c.glide) engine.songAt(c.position, c.mode !== 'stopped' && !this.grabbed && !c.hand, c.hand || 'touched' in change || 'hand' in change);
+  }
+  /** Two fingers zoom. Only the pictures follow, until the fingers let go: then the rest of the app gets to know. */
+  private zooming = 0;
+  zoomTo = (zoom: number): void => { this.zooming = zoom; engine.songZoom(zoom); };
+  zoomed = (): void => { if (this.zooming) { const zoom = this.zooming; this.zooming = 0; this.set({ zoom }); } };
   say = (message: string, action: Action | null = null, good = false): void => {
     if (this.messageTimer) clearTimeout(this.messageTimer);
     this.set({ message, action, good });
@@ -206,7 +218,7 @@ export class Studio {
 
   private enter(project: Project, at: Partial<View> = {}, position = 0, before: S.Before | null = null): void {
     this.base = before?.project ?? project; this.born = !!before?.born; this.kept = !!before; this.older = false;
-    this.past = []; this.future = []; this.livePeaks = []; this.changes = []; this.newest = null; this.toolBase = null; this.settle(); this.scrubbing = false; this.saved = project;
+    this.past = []; this.future = []; this.forgetPeaks(); this.changes = []; this.newest = null; this.toolBase = null; this.settle(); this.scrubbing = false; this.saved = project;
     const track = project.tracks.find((t) => t.id === at.trackId) ?? project.tracks.find((t) => t.role === 'voice') ?? project.tracks[0];
     this.trail = []; this.left = false;
     this.set({ tab: 'tracks', panel: '', mixer: false, regionId: '', lastTake: '', strip: false, lines: linesIn(project), time: '', dot: null, writing: false, fix: null, round: 0, canUndo: false, canRedo: false, tool: null, version: '', message: '', action: null, copied: null, many: [], spot: false, metered: '', ...at, project, trackId: track?.id ?? '' });
@@ -558,6 +570,10 @@ export class Studio {
     engine.feel('press');
     this.edit(P.addPart(p, frame, P.partName(p, name)).project, 'Added a part', { sound: false });
   };
+  /** A part that waits to be pasted: its name and how long it is. */
+  partCopied: { name: string; lengthFrames: number } | null = null;
+  /** Repeats a part together with its music, right behind itself. */
+  repeatPart = (id: string): void => { const at = G.stretches(this.view.project).findIndex((x) => x.key === id); if (at >= 0) this.repeatStretch(at); };
   parts = (next: Project, what: string): void => this.edit(next, what, { sound: false });
   loopPart = (id: string): void => { const x = P.partsOf(this.view.project).find((q) => q.id === id); if (x) { this.loop({ on: true, start: x.startFrame, end: P.partEnd(x) }); if (this.view.mode === 'stopped') this.seek(x.startFrame); } };
 
@@ -1247,7 +1263,7 @@ export class Studio {
     if (!track || track.role === 'beat' || track.type !== 'audio') track = p.tracks.find((t) => t.role !== 'beat' && t.type === 'audio');
     if (!track) { if (this.full()) return; track = E.voiceTrack(p); p = E.addTrack(p, track); this.put(p, false); }
     this.set({ trackId: track.id, panel: fix ? '' : 'voice', tab: 'tracks', mixer: false, regionId: '', lastTake: '' });
-    this.livePeaks = [];
+    this.forgetPeaks();
     // With the loop on, the part comes round until Stop, and every round is a take.
     // For one line, the song begins a little earlier, so the singer can come in.
     const l = E.loopOf(p), round = l.on && !fix ? l.end - l.start : 0, lead = Math.max(96000, Math.round(E.framesPerBar(p))), from = fix ? Math.max(0, fix.start - lead) : round ? l.start : Math.max(0, Math.round(this.clock.position)), target = S.newAudioFile(p);
@@ -1289,8 +1305,8 @@ export class Studio {
       const left = this.take.from - s.position, counting = left > 0 ? Math.ceil(left / E.framesPerBeat(this.view.project) - 0.001) : 0;
       if (counting !== this.view.counting) this.set({ counting });
       const last = this.livePeaks[this.livePeaks.length - 1];
-      if (last && s.position < last.frame - 480) { this.livePeaks = []; this.set({ round: this.view.round + 1 }); }
-      if ((!left || left < 0) && (!this.take.part || (s.position >= this.take.part.start && s.position < this.take.part.end))) this.livePeaks.push({ frame: s.position, peak: s.inputPeak });
+      if (last && s.position < last.frame - 480) { this.forgetPeaks(); this.set({ round: this.view.round + 1 }); }
+      if ((!left || left < 0) && (!this.take.part || (s.position >= this.take.part.start && s.position < this.take.part.end))) { this.livePeaks.push({ frame: s.position, peak: s.inputPeak }); engine.songSung(s.position, Math.pow(Math.min(1, s.inputPeak), 0.72)); }
       // Half a second more than the line, for the delay of the microphone.
       if (this.take.part && s.position >= this.take.part.end + 24000) { void this.stop(); return; }
     }
@@ -1349,7 +1365,7 @@ export class Studio {
   private lineAt = 0;
   private lines = () => { const p = this.view.project, beat = E.framesPerBeat(p); return { bar: E.framesPerBar(p), beat, grid: E.gridLine(p, this.view.zoom / 48000) }; };
   /** A finger lies on the song. True when it was still gliding, so this touch only stops it. */
-  grab = (): boolean => { const was = !!this.clock.glide; this.settle(); this.grabbed = this.view.mode !== 'recording'; this.tick({ touched: Date.now() }); if (this.view.mode === 'playing' && !this.scrubbing) void engine.scrubReady(this.now()).catch(() => {}); return was; };
+  grab = (): boolean => { const was = !!this.clock.glide; this.settle(); const position = this.now(); this.grabbed = this.view.mode !== 'recording'; this.tick({ touched: Date.now(), ...(this.view.mode === 'playing' ? { position } : {}) }); if (this.view.mode === 'playing' && !this.scrubbing) void engine.scrubReady(this.now()).catch(() => {}); return was; };
   /** `speed`: of the finger, in points per ms. A slow one feels the lines of the ruler while snap is on. */
   drag = (frame: number, speed = 9): void => {
     if (this.view.mode === 'recording') return;

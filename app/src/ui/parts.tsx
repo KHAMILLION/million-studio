@@ -166,22 +166,22 @@ const Items = ({ items, onClose, tight, color }: { color: string; items: MenuIte
 ))}</>;
 
 const WIDE = 268;
-function Popover({ title, items, onClose, color }: { color: string; title?: string; items: MenuItem[]; onClose: () => void }) {
+const Popover = ({ title, items, onClose, color }: { color: string; title?: string; items: MenuItem[]; onClose: () => void }) => <Pop onClose={onClose}><View style={{ paddingVertical: 8 }}>{title ? <Txt style={u.popTitle} lines={1}>{title}</Txt> : null}<Items items={items} onClose={onClose} color={color} tight /></View></Pop>;
+/** A box that hangs on the button that opened it. */
+export function Pop({ children, onClose, wide: want = WIDE }: { children: ReactNode; onClose: () => void; wide?: number }) {
   const [at] = useState(anchor), [tall, setTall] = useState(0), [host, setHost] = useState<Rect | null>(null), box = useRef<ViewInstance>(null), show = useRef(new Animated.Value(0)).current;
   const ready = !!host && tall > 0;
   useEffect(() => { if (ready) Animated.timing(show, { toValue: 1, duration: 230, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }, [ready, show]);
-  const H = host?.height ?? 700, W = host?.width ?? 360, top = at.y - (host?.y ?? 0), under = top + at.height + 8, below = H - under - 12, above = top - 8 - 12;
+  const H = host?.height ?? 700, W = host?.width ?? 360, wide = Math.min(want, W - 20), top = at.y - (host?.y ?? 0), under = top + at.height + 8, below = H - under - 12, above = top - 8 - 12;
   // Beside the button: under it when there is room, otherwise over it.
   const down = tall <= below || below >= above, high = Math.min(tall || 1000, Math.max(160, down ? below : above)), y = down ? under : top - 8 - high;
-  const x = Math.max(10, Math.min(W - WIDE - 10, at.x - (host?.x ?? 0) + at.width - WIDE));
+  const x = Math.max(10, Math.min(W - wide - 10, at.x - (host?.x ?? 0) + at.width - wide));
   return (
     <Layer onBack={onClose}>
       <View ref={box} collapsable={false} style={u.grow} onLayout={() => box.current?.measureInWindow((hx, hy, width, height) => setHost({ x: hx, y: hy, width, height }))}>
         <Shade dark={0.45} /><Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close menu" />
-        <Animated.View style={[u.pop, { left: x, top: y, height: tall ? high : undefined }, coming(show, 18)]}>
-          <ScrollView bounces={false} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="always"><View style={{ paddingVertical: 8 }} onLayout={(e) => setTall(Math.ceil(e.nativeEvent.layout.height))}>
-            {title ? <Txt style={u.popTitle} lines={1}>{title}</Txt> : null}<Items items={items} onClose={onClose} color={color} tight />
-          </View></ScrollView>
+        <Animated.View style={[u.pop, { width: wide, left: x, top: y, height: tall ? high : undefined }, coming(show, 18)]}>
+          <ScrollView bounces={false} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="always"><View onLayout={(e) => setTall(Math.ceil(e.nativeEvent.layout.height))}>{children}</View></ScrollView>
         </Animated.View>
       </View>
     </Layer>
@@ -237,7 +237,7 @@ export const u = StyleSheet.create({
   row: { minHeight: 56, paddingHorizontal: 18, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 10 }, rowTitle: { fontSize: 15, fontWeight: '600' }, note: { color: C.soft, fontSize: 13, marginTop: 2 },
   radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: C.faint, alignItems: 'center', justifyContent: 'center' }, radioDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: C.brand },
   slider: { height: 36, justifyContent: 'center', flexGrow: 1 }, bar: { position: 'absolute', height: 3, borderRadius: 2 }, track: { position: 'absolute', left: 0, right: 0, height: 1.5, borderRadius: 1 },
-  panKnob: { width: 40, height: 38 }, lr: { position: 'absolute', bottom: 0, fontSize: 9, lineHeight: 11, fontWeight: '600' },
+  panKnob: { width: 40, height: 38 }, lr: { position: 'absolute', bottom: 0, fontSize: 9, lineHeight: 11, fontWeight: '700', color: C.white },
   panValue: { position: 'absolute', left: -2, right: -2, bottom: 42, height: 34, borderRadius: 11, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', elevation: 6 }, panText: { fontSize: 14, fontWeight: '800', color: C.black, fontVariant: ['tabular-nums'] },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: -60, backgroundColor: C.pop, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingTop: 10, paddingBottom: 26 }, grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginBottom: 12, backgroundColor: 'rgba(255,255,255,0.28)' },
   later: { height: 20, borderRadius: 10, paddingHorizontal: 8, justifyContent: 'center', backgroundColor: C.chip }, laterText: { fontSize: 11, fontWeight: '700', color: C.soft },

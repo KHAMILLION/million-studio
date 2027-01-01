@@ -81,6 +81,16 @@ class MillionEngineModule : Module() {
     Function("setClickSound") { sound: Int -> Native.setClickSound(sound) }
     Function("setMasterGain") { gain: Float -> Native.setMasterGain(gain) }
     Function("setClick") { volume: Float -> Native.setClick(volume) }
+    // The pictures of the song read where it is from one place, see SongCanvas.kt.
+    Function("songAt") { frame: Double, runs: Boolean, busy: Boolean -> SongView.at(frame, runs, busy) }
+    Function("songGlide") { from: Double, to: Double, ms: Double, curve: Double -> SongView.glide(from, to, ms, curve) }
+    Function("songZoom") { zoom: Double -> SongView.zoom(zoom) }
+    Function("songSung") { frame: Double, height: Double -> SongView.sung(frame, height) }
+    Function("songStats") { SongView.stats() }
+    View(SongCanvas::class) {
+      Prop("scene") { view: SongCanvas, text: String -> view.scene(text) }
+      Prop("curves") { view: SongCanvas, text: String -> view.curves(text) }
+    }
     Function("scrubTo") { frame: Double -> Native.scrubTo(frame.toLong()) }
     Function("pitchProgress") { Native.pitchProgress() }
     Function("setMeter") { track: Int -> Native.setMeter(track) }

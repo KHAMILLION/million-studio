@@ -441,7 +441,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   deleteProject(project.id);
   return {
-    app: '0.15.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: '0.16.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }

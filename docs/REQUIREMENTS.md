@@ -135,6 +135,13 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 128 | An end that is pulled over the other end goes on there: clips, song parts, the loop, time effects | `crossed` in `edit.ts` |
 | 129 | A song of ours opens from Google Drive, also one whose sounds lie beside it | `Backup.kt`, `screens/Project.tsx` |
 | 130 | The mixer is made of glass, with the colour of every track | `ui/glass.tsx`, `screens/Mixer.tsx` |
+| 131 | Zooming never stalls the app: place and zoom are drawn by one native view, and nothing else is drawn again until the fingers let go | `SongCanvas.kt`, `SongPainter.java`, `SongClock.java`, `ui/song.tsx` |
+| 132 | Every clip has a bar with the name of its track | `SongPainter.java`, `screens/Timeline.tsx` |
+| 133 | The line is our green and leaves light behind while the song runs | `SongPainter.java` |
+| 134 | A song part is chosen with a tap, and its menu opens when it is held | `screens/SongParts.tsx`, `sections.ts` |
+| 135 | A clip can be moved on every page that shows one, and moves in the song with it | `TrackLane` in `screens/Timeline.tsx` |
+| 136 | A menu opens beside the button that was tapped | `Pop` in `ui/parts.tsx` |
+| 137 | A small question mark says what an advanced tool does, when to use it, and how | `help.ts`, `ui/HelpMark.tsx` |
 
 Also standing: everything works without internet and without an account; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 

@@ -3,13 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { alignedTo, leadOf, SHARES, voices, type Shares } from '../align';
 import { regions } from '../edit';
 import { engine } from '../engine';
 import { studio, useStudio } from '../studio';
 import { placeName } from '../trail';
+import { HelpMark } from '../ui/HelpMark';
 import { Icon } from '../ui/icons';
 import { Num } from '../ui/Num';
 import { KeptScroll, useKept } from '../ui/keep';
@@ -17,7 +18,7 @@ import { Bare, Button, Dots, Menu, Slider, Tap, Txt, u } from '../ui/parts';
 import { Playhead } from '../ui/song';
 import { C, colorOfTrack } from '../ui/theme';
 import { RATE } from '../ui/time';
-import { SongLane } from './Timeline';
+import { LaneTools, TrackLane } from './Timeline';
 
 // Vocal Align: doubles, harmonies and ad-libs follow the words of the lead.
 
@@ -28,7 +29,7 @@ function useShare(): number {
   return share;
 }
 export function AlignPage() {
-  const v = useStudio(), st = studio(), p = v.project, all = voices(p), { width } = useWindowDimensions(), [leadId, setLead] = useKept('align/lead', leadOf(p)?.id ?? ''), lead = all.find((t) => t.id === leadId) ?? leadOf(p), [off, setOff] = useKept<string[]>('align/off', []), share = useShare(), [menu, setMenu] = useState('');
+  const v = useStudio(), st = studio(), p = v.project, all = voices(p), [leadId, setLead] = useKept('align/lead', leadOf(p)?.id ?? ''), lead = all.find((t) => t.id === leadId) ?? leadOf(p), [off, setOff] = useKept<string[]>('align/off', []), share = useShare(), [menu, setMenu] = useState('');
   const known = all.map((t) => (t.id === lead?.id ? undefined : alignedTo(p, t))).find(Boolean), [shares, setShares] = useKept<Shares>('align/shares', known ? { timing: known.timing, pitch: known.pitch, loudness: known.loudness } : SHARES), [live, setLive] = useState<Partial<Shares>>({});
   // The voices are looked at, so the line goes to them when it stands somewhere else.
   useEffect(() => { const spots = lead ? regions(p, lead) : [], at = st.clock.position; if (spots.length && st.view.mode === 'stopped' && !spots.some((r) => at >= r.start && at < r.end)) st.seek(spots[0].start + Math.min(spots[0].end - spots[0].start, 2 * RATE) / 2); }, []);
@@ -47,10 +48,11 @@ export function AlignPage() {
               </Tap>
               <Dots label={`Options for ${t.name}`} size={17} color={C.soft} onPress={() => setMenu(t.id)} />
             </View>
-            <SongLane track={t} height={first ? 66 : 52} dim={!lit} />
+            <TrackLane track={t} height={first ? 72 : 60} dim={!lit} paged />
           </View>; })}
-          <Playhead left={width / 2} needed={false} />
+          <Playhead needed={false} top={false} />
         </View>
+        {!busy && <LaneTools />}
         <View style={s.card}>{slider('Timing', 'timing')}{slider('Pitch', 'pitch')}{slider('Loudness', 'loudness')}</View>
       </KeptScroll>
       <View style={{ paddingHorizontal: 14, paddingVertical: 8 }}>
@@ -65,7 +67,7 @@ export function AlignPage() {
     </View>
   );
 }
-const Head = () => <View style={s.top}><Bare icon="back" label="Back" onPress={studio().back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Vocal Align</Txt></View>;
+const Head = () => <View style={s.top}><Bare icon="back" label="Back" onPress={studio().back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Vocal Align</Txt><HelpMark id="align" /></View>;
 
 const s = StyleSheet.create({
   top: { height: 48, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center' }, head: { height: 40, paddingLeft: 14, paddingRight: 6, flexDirection: 'row', alignItems: 'center' }, name: { flex: 1, height: 40, flexDirection: 'row', alignItems: 'center', gap: 10 }, box: { width: 24, height: 24, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },

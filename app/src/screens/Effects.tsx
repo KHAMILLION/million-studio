@@ -15,8 +15,9 @@ import { backupFile, packSongs } from '../storage';
 import { studio, useStudio } from '../studio';
 import { placeName } from '../trail';
 import { coverOf, FACE, TALL } from '../ui/art';
+import { UnitHelp } from '../ui/HelpMark';
 import { Icon, type IconName } from '../ui/icons';
-import { anchorAt, AskName, Bare, Dots, Later, Menu, MenuButton, Sheet, Slider, Tap, Toggle, Txt, u, type MenuItem } from '../ui/parts';
+import { anchorAt, AskName, Bare, Dots, Later, Menu, MenuButton, Slider, Tap, Toggle, Txt, u, type MenuItem } from '../ui/parts';
 import { KeptScroll, useKept } from '../ui/keep';
 import { Pages, Pills, Sideways } from '../ui/swipe';
 import { C, colorOfTrack } from '../ui/theme';
@@ -170,7 +171,7 @@ function Value({ knob, value, text, onTurn, onDone, small, track, effect }: { tr
 }
 
 export function Rack() {
-  const v = useStudio(), st = studio(), track = st.track(), { width, height } = useWindowDimensions(), after = useRef(false), menu = usePresetMenu(() => { if (after.current) { after.current = false; st.back(); } }), [help, setHelp] = useState(false), [more, setMore] = useState(false);
+  const v = useStudio(), st = studio(), track = st.track(), { width, height } = useWindowDimensions(), after = useRef(false), menu = usePresetMenu(() => { if (after.current) { after.current = false; st.back(); } }), [more, setMore] = useState(false);
   // While a finger turns something, the picture and the sliders below follow each other. Twenty times a second is enough for the eye; the engine hears every step.
   const [live, setLive] = useState<Effect['params'] | null>(null), drawn = useRef(0);
   const at = track?.effects.findIndex((e) => e.id === v.unit) ?? -1, e = track?.effects[at], unit = e && unitOf(e.type), lined = useLinedParams(track, e);
@@ -199,7 +200,7 @@ export function Rack() {
       <Pages at={at} count={track.effects.length} onGo={(i) => st.set({ unit: track.effects[i]?.id ?? v.unit })}>
         <KeptScroll key={e.id} id={`${placeName(v)}${e.id}/`} contentContainerStyle={{ paddingBottom: 14 }} showsVerticalScrollIndicator={false}>
           <View style={s.name}><Toggle color={colorOfTrack(track)} label={unit.name} value={e.enabled && !track.effectsOff} onChange={(enabled) => { engine.feel(); st.fx(changeEffect(v.project, track.id, e.id, { enabled }), 'Changed effects'); }} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 16, fontWeight: '700' }}>{unit.name}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{unit.kind}</Txt></View>
-            <Bare icon="info" label="What the controls do" onPress={() => setHelp(true)} /><Star id={unit.id} name={unit.name} color={colorOfTrack(track)} /><Bare icon="trash" label={`Remove ${unit.name}`} onPress={() => st.removeUnit(e.id)} /></View>
+            <UnitHelp unit={unit} /><Star id={unit.id} name={unit.name} color={colorOfTrack(track)} /><Bare icon="trash" label={`Remove ${unit.name}`} onPress={() => st.removeUnit(e.id)} /></View>
           <View style={[{ alignItems: 'center', marginTop: 2 }, (!e.enabled || !!track.effectsOff) && { opacity: 0.55 }]}><UnitPicture key={unit.id} unit={unit} effect={{ ...e, params: now, enabled: e.enabled && !track.effectsOff }} W={W} bpm={bpm} onTurn={turn} onSwitch={() => st.fx(changeEffect(v.project, track.id, e.id, { enabled: !e.enabled }), 'Changed effects')} /></View>
           <View style={s.bar}>
             <View style={s.steps}><Bare icon="back" size={16} label="Setting before" onPress={() => step(-1)} /><Txt lines={1} style={{ fontSize: 14, fontWeight: '600' }}>{which < 0 ? 'Your own' : unit.settings[which].name}</Txt><Bare icon="right" size={16} label="Next setting" onPress={() => step(1)} /></View>
@@ -210,7 +211,6 @@ export function Rack() {
             {unit.knobs.some((n) => n.more) && !more && <Tap label="More controls" onPress={() => setMore(true)} style={[s.tile, s.moreTile, { width: (width - 40) / 2 }]}><Txt style={{ fontSize: 13, fontWeight: '600' }}>More</Txt><Icon name="chev" size={15} /></Tap>}</View>
         </KeptScroll>
       </Pages>
-      {help && <Sheet title={unit.name} onClose={() => setHelp(false)}><View style={{ paddingHorizontal: 22, gap: 14, paddingBottom: 8 }}><Txt style={{ color: C.soft }}>{unit.about}</Txt>{unit.ways && <View><Txt style={{ fontWeight: '700' }}>{unit.ways.names.join(', ')}</Txt><Txt style={{ color: C.soft, marginTop: 2, lineHeight: 20 }}>{unit.ways.help}</Txt></View>}{unit.knobs.map((n) => <View key={n.key}><Txt style={{ fontWeight: '700' }}>{n.name}</Txt><Txt style={{ color: C.soft, marginTop: 2, lineHeight: 20 }}>{n.help}</Txt></View>)}</View></Sheet>}
       {menu.menu}
     </View>
   );
