@@ -7,10 +7,12 @@ import { test } from 'node:test';
 
 import { addFix, addImport, addTake, clipToTrack, copyTrack, linesIn, loopOf, regions, setTempo, silentPart, setTrack } from '../src/edit.ts';
 import { addEffect, applyPreset, PRESETS, removeEffect, UNITS } from '../src/effects.ts';
-import { createProject, newTrack, parseProject, serialiseProject, toEngineSong, type Asset, type AutomationPoint, type Project } from '../src/format.ts';
+import { createProject, engineRoute, newTrack, parseProject, serialiseProject, toEngineSong, type Asset, type AutomationPoint, type Project } from '../src/format.ts';
 import { addPoint, engineLanes, lineFor, movePoint, setPoints, shiftLine, targetOf, targetsOf, thin, tidyLanes, tuneMoves, valueOn, writeMoves } from '../src/lanes.ts';
-import { addGroup, addShared, canListen, feeding, groupsOf, setListen, setOut, setSend, settleRoutes, sharedOf, soundTracks } from '../src/routes.ts';
+import { addGroup, addShared, aloneWay, canListen, feeding, groupsOf, setBefore, setListen, setOut, setSend, settleRoutes, SETUPS, sharedOf, soundTracks, switchWay } from '../src/routes.ts';
 import { addPart, freeFrom, loopPart, movePart, partEnd, partName, partsOf, removePart, setPart } from '../src/sections.ts';
+import { masterChain, setFinish, unfinished } from '../src/master.ts';
+import * as L from '../src/lanes.ts';
 import { changeTune } from '../src/tune.ts';
 
 const asset = (id: string, frames: number): Asset => ({ id, file: `audio/${id}.wav`, kind: 'import', name: id, channels: 1, frames, sampleRate: 48000 });
@@ -121,4 +123,68 @@ test('making a line thinner never takes a point that has a shape of its own', ()
   assert.equal(thin(flat, pan).length, 2);
   const bent = flat.map((q, i) => (i === 4 ? { ...q, curve: 'bend' as const, amount: 0.6 } : q));
   assert.ok(thin(bent, pan).some((q) => q.frame === 4 * 4800 && q.curve === 'bend'));
+});
+
+// ---- Build 10: drawing, pieces, shaping, and the whole song ----
+const vol = (): { p: Project; g: L.Target } => { const p = { ...createProject('x'), tracks: [newTrack('Lead', 'audio')] }; return { p, g: L.targetOf(p, p.tracks[0], 'gainDb')! }; };
+test('a drawn line takes the place of what lay there, and nothing beside it changes', () => {
+  const { g } = vol(), old = [pt(0, 0), pt(48000, -6), pt(96000, -6), pt(144000, 0)];
+  const drawn = Array.from({ length: 50 }, (_, i) => ({ frame: 60000 + i * 400, value: -6 - 6 * Math.sin((i / 49) * Math.PI) })), next = L.drawOver(old, drawn, g);
+  assert.ok(next.every((q, i) => !i || q.frame > next[i - 1].frame)); assert.ok(next.length < 24, `${next.length} points`);
+  for (const f of [0, 24000, 48000, 59000, 100000, 120000, 144000]) assert.ok(Math.abs(L.valueOn(next, f) - L.valueOn(old, f)) < 0.05, `${f}`);
+  assert.ok(Math.abs(L.valueOn(next, 69800) + 12) < 0.4);
+  const first = L.drawOver([], drawn, g); assert.equal(first[0].value, 0); assert.ok(Math.abs(first[first.length - 1].value + 6) < 0.3); // a fade drawn at the end does not jump back
+  const on = L.targetOf({ ...vol().p }, { ...vol().p.tracks[0], effects: [{ id: 'e', type: 'million.eq', version: 1, enabled: true, params: {} }] }, 'effects/e/on')!, steps = L.drawOver([], [{ frame: 0, value: 1 }, { frame: 1000, value: 1 }, { frame: 2000, value: 0 }], on);
+  assert.deepEqual(steps.map((q) => [q.frame, q.value, q.curve]), [[0, 1, 'hold'], [2000, 0, 'hold']]);
+});
+test('a piece of a line is copied, laid down, repeated to the end, moved and deleted', () => {
+  const { g } = vol(), old = [pt(0, 0), pt(48000, -12), pt(96000, 0)], s = { from: 24000, to: 72000 }, x = L.takeSpan(old, s, g);
+  assert.equal(x.long, 48000); assert.deepEqual(x.points.map((q) => q.frame), [0, 24000, 48000]);
+  const laid = L.laySpan(old, x, 200000, g); assert.equal(L.valueOn(laid, 96000), 0); assert.equal(L.valueOn(laid, 224000), -12); assert.equal(L.valueOn(laid, 300000), 0);
+  const many = L.repeatSpan(old, s, 480000, g); for (let k = 0; k < 8; k++) assert.ok(Math.abs(L.valueOn(many, 48000 + k * 48000) + 12) < 0.01, `round ${k}`);
+  assert.ok(many.every((q, i) => !i || q.frame > many[i - 1].frame));
+  const moved = L.moveSpan(old, { from: 40000, to: 50000 }, 12000, 0, g); assert.deepEqual(moved.map((q) => q.frame), [0, 60000, 96000]);
+  assert.deepEqual(L.clearSpan(old, { from: 40000, to: 50000 }).length, 2);
+  // A bend that is cut through keeps its shape in the copy.
+  const bent = [{ ...pt(0, 0, 'bend'), amount: 0.6 }, pt(96000, -20)], half = L.takeSpan(bent, { from: 48000, to: 96000 }, g); assert.ok(Math.abs(L.valueOn(half.points, 24000) - L.drawnOn(bent, 72000, g)) < 0.3);
+});
+test('a line is pulled higher, lower, stronger and weaker', () => {
+  const { g } = vol(), old = [pt(0, -6), pt(48000, -12), pt(96000, -6)], up = L.shapeSpan(old, null, 0.1, 1, g), flat = L.shapeSpan(old, null, 0, 0, g), strong = L.shapeSpan(old, null, 0, 2, g);
+  assert.ok(up.every((q, i) => q.value > old[i].value)); assert.ok(Math.abs(flat[0].value - flat[1].value) < 0.11); assert.ok(strong[0].value > -6 && strong[1].value < -12);
+  const part = L.shapeSpan(old, { from: 24000, to: 72000 }, 0.1, 1, g); assert.ok(Math.abs(L.valueOn(part, 12000) - L.valueOn(old, 12000)) < 0.02); assert.ok(L.valueOn(part, 48000) > -12);
+  assert.equal(L.shapeSpan(old, null, 0, 1, g)[1].value, -12);
+});
+test('the whole song has lines for its volume and its mastering, and they go along when parts change places', () => {
+  let p = setFinish({ ...vol().p, tracks: [newTrack('Lead', 'audio')] }, { on: true, lufs: -20 });
+  assert.deepEqual(L.targetsOf(p, L.wholeOf(p)).map((g) => g.id), ['gainDb', 'finish/amount', 'finish/on']);
+  p = L.setPoints(p, L.WHOLE, 'gainDb', [pt(0, 0), pt(48000, -12)]); p = L.setPoints(p, L.WHOLE, 'finish/amount', [pt(0, 0), pt(48000, 1)]); p = L.setPoints(p, L.WHOLE, 'finish/on', [pt(0, 1, 'hold')]);
+  const lanes = L.engineLanes(p, L.wholeOf(p)); assert.deepEqual(lanes.map((l) => l.target), ['gain', 'fx:2:gainDb', 'fx:0:on', 'fx:1:on', 'fx:2:on']);
+  const ends = lanes[1].points.split(';').filter(Boolean).map((x) => x.split(',').map(Number)), db = (amount: number) => masterChain({ ...p.master.finish!, amount })[2].params.gainDb; assert.ok(Math.abs(ends[0][1] - db(0)) < 1e-3); assert.ok(Math.abs(ends[ends.length - 1][1] - db(1)) < 1e-3); assert.ok(ends.length > 6);
+  assert.equal(toEngineSong(p, () => '').song.masterLanes.length, 5); assert.equal(unfinished(p).master.automation.length, 1);
+  assert.deepEqual(parseProject(serialiseProject(p)).project.master.automation, p.master.automation);
+});
+test('a knob that stays where it was left holds until the song stops, and then the old line comes back', () => {
+  const { g } = vol(), old = [pt(0, 0), pt(480000, 0)], moves = [{ frame: 48000, value: 0 }, { frame: 96000, value: -12 }];
+  const held = L.writeMoves(old, moves, g, Infinity); assert.equal(L.valueOn(held, 400000), -12); assert.ok(held.every((q) => Number.isFinite(q.frame)));
+  const back = L.giveBack(held, old, 200000, g); assert.equal(L.valueOn(back, 199999), -12); assert.equal(L.valueOn(back, 204800), 0); assert.equal(L.valueOn(back, 300000), 0);
+});
+
+// ---- Build 10: ways that are off, ignore the volume, are heard alone, and ready set-ups ----
+test('a way can be turned off and on, ignore the volume, and is kept in the file', () => {
+  let p: Project = { ...createProject('x'), tracks: [newTrack('Lead', 'audio', 'voice'), newTrack('Beat', 'audio', 'beat')] }; const id = p.tracks[0].id;
+  const g = addGroup(p, id)!; p = g.project; const s = addShared(p, 'space', id)!; p = s.project;
+  p = setBefore(switchWay(p, id, '', true), id, s.id, true); let r = engineRoute(p, p.tracks[0]); assert.equal(r.out, -2); assert.equal(r.sends[0].before, true); again(p);
+  p = switchWay(switchWay(p, id, '', false), id, s.id, true); r = engineRoute(p, p.tracks[0]); assert.equal(r.out, 2); assert.equal(r.sends[0].gain, 0); assert.equal(p.tracks[0].out, g.id);
+  assert.equal(switchWay(switchWay(p, id, '', true), id, s.id, false).tracks[0].outOff, true); assert.equal(setOut(switchWay(p, id, '', true), id, '').tracks[0].outOff, undefined);
+  // Alone: the share plays only what this track gives it.
+  const a = aloneWay(switchWay(p, id, s.id, false), id, s.id); assert.deepEqual(a.map((x) => x.solo), [false, false, false, true]); assert.equal(a[0].out, -2); assert.ok(a[0].sends[0].gain > 0); assert.equal(a[3].out, -1);
+  const b = aloneWay(p, id, ''); assert.deepEqual(b.map((x) => x.solo), [true, false, false, false]); assert.equal(b[0].out, 2);
+  const q = setSend(p, g.id, s.id, -12), c = aloneWay(q, g.id, s.id); assert.equal(c[0].solo, true); assert.equal(c[0].out, 2); assert.equal(c[2].out, -2); assert.equal(c[0].sends[0].gain, 0);
+});
+test('every ready set-up fits a song with a beat and voices, can be saved, and says why when it does not fit', () => {
+  const clip = (p: Project, name: string, role: 'voice' | 'beat' | 'other', k: number): Project => { const a = { ...asset(`a${k}`, 48000 * 10), kind: role === 'voice' ? 'recording' as const : 'import' as const }, t = { ...newTrack(name, 'audio', role), clips: [{ id: `c${k}`, type: 'audio' as const, asset: a.id, startFrame: 0, sourceStartFrame: 0, lengthFrames: 480000 - k, gainDb: 0, fadeInFrames: 0, fadeOutFrames: 0 }] }; return { ...p, assets: [...p.assets, a], tracks: [...p.tracks, t] }; };
+  let full = createProject('x'); full = { ...full, tracks: [] }; (['Lead voice', 'Double', 'Harmony'] as const).forEach((n, i) => { full = clip(full, n, 'voice', i); }); full = clip(clip(full, 'Kick', 'other', 5), '808 Bass', 'other', 6);
+  for (const x of SETUPS) { const q = x.make(full); assert.equal(typeof q, 'object', `${x.name}: ${q}`); again(settleRoutes(q as Project)); assert.notDeepEqual((q as Project).tracks, full.tracks); assert.equal(typeof x.make(createProject('e')), 'string'); // and twice is no more than once
+    const t = x.make(q as Project) as Project; assert.equal(t.tracks.length, (q as Project).tracks.length, x.name); assert.deepEqual(t.tracks.map((o) => o.effects.length), (q as Project).tracks.map((o) => o.effects.length)); }
+  const bass = (SETUPS.find((x) => x.id === 'kickbass')!.make(full) as Project).tracks[4]; assert.equal(bass.effects[0].key, full.tracks[3].id);
 });

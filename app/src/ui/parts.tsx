@@ -159,7 +159,7 @@ export function Menu({ title, items, onClose, pop, color = C.brand }: { /** Of t
   if (!items) return null;
   return pop ? <Popover title={title} items={items} onClose={onClose} color={color} /> : <Sheet title={title} onClose={onClose}><Items items={items} onClose={onClose} color={color} /></Sheet>;
 }
-const Items = ({ items, onClose, tight, color }: { color: string; items: MenuItem[]; onClose: () => void; tight?: boolean }) => <>{items.map((m) => (
+export const Items = ({ items, onClose, tight, color }: { color: string; items: MenuItem[]; onClose: () => void; tight?: boolean }) => <>{items.map((m) => (
   <View key={m.label}>{m.line && <View style={u.split} />}
     <Tap label={m.label} on={m.on} disabled={m.disabled} onPress={() => { if (!m.stay) onClose(); m.onPress(); }} style={[u.menuItem, tight && u.popItem]}>
       {m.dot && <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: m.dot }} />}{m.icon && <Icon name={m.icon} size={tight ? 21 : 20} color={m.danger ? C.bad : m.later ? C.soft : C.white} />}<View style={u.grow}><Txt style={[u.rowTitle, m.danger && { color: C.bad }, m.later && { color: C.soft }]}>{m.label}</Txt>{m.note ? <Txt style={u.note}>{m.note}</Txt> : null}</View>{m.value ? <Txt style={{ color, fontSize: 13, fontWeight: '600' }}>{m.value}</Txt> : null}{m.dotAfter && <View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: m.dotAfter }} />}{m.on && <Icon name="check" color={color} />}{m.later ? <Later /> : m.more && <Icon name="right" size={16} color={C.soft} />}

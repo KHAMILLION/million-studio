@@ -22,6 +22,8 @@ internal object Native {
   external fun songMaster(song: Long, type: String, enabled: Boolean)
   external fun songMasterParam(song: Long, key: String, value: Float)
 
+  external fun songMasterLanes(song: Long, lanes: String)
+
   external fun setPerformance(tracks: Int, bursts: Int, prefetchMs: Int, bits: Int): String
   external fun setSong(song: Long): String
   external fun play(from: Long): String
@@ -52,7 +54,7 @@ internal object Native {
   external fun hearClick(volume: Float, bpm: Double, beatsPerBar: Int): String
   external fun scrubReady(from: Long)
   external fun measureLevels(song: Long): String
-  external fun alignVoice(guide: String, voice: String, place: LongArray, shares: FloatArray, target: String): String
+  external fun alignVoice(guide: String, voice: String, place: LongArray, shares: FloatArray, pins: String, leave: String, target: String): String
   external fun songMore(song: Long, safe: Boolean, times: String)
   external fun setMasterGain(gain: Float): Boolean
   external fun setClick(volume: Float): Boolean
@@ -119,7 +121,7 @@ internal object Native {
         val sends = t.optJSONArray("sends")
         val lanes = t.optJSONArray("lanes")
         songRoute(song, when (t.optString("kind")) { "group" -> 1; "shared" -> 2; else -> 0 }, t.optInt("out", -1),
-          (0 until (sends?.length() ?: 0)).joinToString("") { val s = sends!!.getJSONObject(it); "${s.getInt("to")},${s.getDouble("gain")};" },
+          (0 until (sends?.length() ?: 0)).joinToString("") { val s = sends!!.getJSONObject(it); "${s.getInt("to")},${s.getDouble("gain")}${if (s.optBoolean("before")) ",1" else ""};" },
           (0 until (lanes?.length() ?: 0)).joinToString("") { val l = lanes!!.getJSONObject(it); "${l.getString("target")} ${l.getString("points")}\n" })
         val clips = t.getJSONArray("clips")
         for (k in 0 until clips.length()) {
@@ -144,6 +146,8 @@ internal object Native {
         val params = e.getJSONObject("params")
         for (key in params.keys()) songMasterParam(song, key, params.getDouble(key).toFloat())
       }
+      val wholeLanes = root.optJSONArray("masterLanes")
+      if ((wholeLanes?.length() ?: 0) > 0) songMasterLanes(song, (0 until wholeLanes!!.length()).joinToString("") { val l = wholeLanes.getJSONObject(it); "${l.getString("target")} ${l.getString("points")}\n" })
       return use(song)
     } finally {
       songFree(song)

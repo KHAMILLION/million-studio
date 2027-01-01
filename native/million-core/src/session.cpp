@@ -792,8 +792,13 @@ void Session::mix(size_t k, float* whole, int n) noexcept {
   const int out = c.out.load(std::memory_order_relaxed);
   if (first_) { t.out = out; t.way = 1; }
   const auto busOf = [&](int to, TrackKind least) -> float* { return to >= 0 && size_t(to) < tracks_.size() && int(tracks_[size_t(to)]->kind) >= int(least) && int(tracks_[size_t(to)]->kind) > int(t.kind) ? tracks_[size_t(to)]->sum.data() : nullptr; };
-  float* group = busOf(t.out, TrackKind::Group);
-  if (!group) group = whole;
+  // -2 is nowhere: only its shares are heard.
+  const auto busFor = [&](int to) -> float* {
+    if (to == -2) { std::fill(old_.begin(), old_.begin() + long(want), 0.0f); return old_.data(); }
+    float* b = busOf(to, TrackKind::Group);
+    return b ? b : whole;
+  };
+  float* group = busFor(t.out);
   struct Way { float* sum; float level; const Lane* lane; int place; bool open, before; } ways[kMaxSends];
   int count = 0;
   for (int i = 0; i < kMaxSends; ++i) {
@@ -832,7 +837,7 @@ void Session::mix(size_t k, float* whole, int n) noexcept {
       peak = std::max({peak, std::fabs(l), std::fabs(r)});
       if (t.out != out || t.way < 1) {
         t.way = std::clamp(t.way + (t.out != out ? -1.0f : 1.0f) / 240.0f, 0.0f, 1.0f);
-        if (t.out != out && t.way <= 0) { t.out = out; group = busOf(out, TrackKind::Group); if (!group) group = whole; }
+        if (t.out != out && t.way <= 0) { t.out = out; group = busFor(out); }
       }
       group[2 * i] += l * t.way; group[2 * i + 1] += r * t.way;
       if (int(k) == measure) { measured_[size_t(2 * i)] = l; measured_[size_t(2 * i + 1)] = r; }

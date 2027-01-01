@@ -10,6 +10,7 @@ import { placeOf, typed, typedIn, unitOf, valueAt as knobValue } from './effects
 import { spread } from './curves.ts';
 import type { AudioClip, AutomationLane, AutomationPoint, Project, Track, Tune } from './format.ts';
 import { newId } from './format.ts';
+import { masterChain } from './master.ts';
 import { numbersOf, resting } from './tune.ts';
 
 // ---- Volume, as all sliders show it: most of the way for the loudness people really use ----
@@ -29,8 +30,27 @@ const TUNE: { key: 'level' | 'vibrato' | 'tone' | 'humanize' | 'amount' | 'voice
 const short = (v: number) => String(Math.round(v * 10) / 10), within = (min: number, max: number, by = 1) => ({ text: (v: number) => short(v * by), read: (n: number) => Math.max(min, Math.min(max, n / by)) });
 const volume = { ...within(-60, 12), place: toSlider, value: fromSlider, show: (v: number) => (v <= -59.5 ? 'Off' : `${dbText(v)} dB`) };
 
+// ---- The whole song, which has lines like a track ----
+export const WHOLE = 'master';
+const whole = new WeakMap<Project['master'], Track>();
+/** The whole song as something that carries lines. It has no clips and stands in no list of tracks. */
+export function wholeOf(p: Project): Track {
+  let t = whole.get(p.master);
+  if (!t) { t = { id: WHOLE, type: 'group', role: 'other', name: 'Whole song', color: '#C9CEC7', gainDb: p.master.gainDb, pan: 0, mute: false, solo: false, effects: [], automation: p.master.automation, clips: [], takeGroups: [] }; whole.set(p.master, t); }
+  return t;
+}
+/** What a line belongs to: a track, or the whole song. */
+export const holderOf = (p: Project, id: string): Track | undefined => (id === WHOLE ? wholeOf(p) : p.tracks.find((t) => t.id === id));
+function wholeTargets(p: Project): Target[] {
+  const f = p.master.finish, out: Target[] = [{ id: 'gainDb', name: 'Volume', short: 'Volume', group: '', now: p.master.gainDb, ...volume }];
+  if (f && f.lufs > -60) out.push(
+    { id: 'finish/amount', name: 'How loud', short: 'How loud', group: 'Mastering', now: f.amount, ...even(0, 1), ...within(0, 1, 100), show: pc },
+    { id: 'finish/on', name: 'On and off', short: 'On, off', group: 'Mastering', now: f.on ? 1 : 0, place: (v) => (v >= 0.5 ? 0.82 : 0.18), value: (x) => (x >= 0.5 ? 1 : 0), show: (v) => (v >= 0.5 ? 'On' : 'Off'), step: true, ...within(0, 1) });
+  return out;
+}
 /** Every knob of a track that can move, in groups. The first group are the ones of the mixer. */
 export function targetsOf(p: Project, t: Track): Target[] {
+  if (t.id === WHOLE) return wholeTargets(p);
   const out: Target[] = [
     { id: 'gainDb', name: 'Volume', short: 'Volume', group: '', now: t.gainDb, ...volume },
     { id: 'pan', name: 'Left and right', short: 'Left, right', group: '', now: t.pan, ...even(-1, 1), ...within(-1, 1, 100), show: side },
@@ -66,11 +86,10 @@ export function valueOn(points: AutomationPoint[], frame: number): number {
 export const drawnOn = (line: AutomationPoint[], frame: number, g: Pick<Target, 'place' | 'value' | 'straight' | 'step'>, points = spread(line, g)): number =>
   (g.straight || g.step ? valueOn(points, frame) : g.value(valueOn(points.map((q) => ({ ...q, value: g.place(q.value) })), frame)));
 /** Puts a line on a knob. Without points there is none. */
-export const setPoints = (p: Project, trackId: string, target: string, points: AutomationPoint[]): Project => ({ ...p, tracks: p.tracks.map((t) => {
-  if (t.id !== trackId) return t;
-  const lane: AutomationLane = { target, points }, had = t.automation.some((l) => l.target === target);
-  return { ...t, automation: !points.length ? t.automation.filter((l) => l.target !== target) : had ? t.automation.map((l) => (l.target === target ? lane : l)) : [...t.automation, lane] };
-}) });
+export function setPoints(p: Project, trackId: string, target: string, points: AutomationPoint[]): Project {
+  const lane: AutomationLane = { target, points }, put = (all: AutomationLane[]): AutomationLane[] => (!points.length ? all.filter((l) => l.target !== target) : all.some((l) => l.target === target) ? all.map((l) => (l.target === target ? lane : l)) : [...all, lane]);
+  return trackId === WHOLE ? { ...p, master: { ...p.master, automation: put(p.master.automation) } } : { ...p, tracks: p.tracks.map((t) => (t.id === trackId ? { ...t, automation: put(t.automation) } : t)) };
+}
 const clean = (v: number): number => Math.round(v * 1e5) / 1e5;
 /** A new point. Where one is already, it moves there. */
 export function addPoint(points: AutomationPoint[], frame: number, value: number, step = false): { points: AutomationPoint[]; at: number } {
@@ -104,15 +123,83 @@ export function thin(points: AutomationPoint[], g: Pick<Target, 'place'>, near =
   return points.filter((_, i) => keep.has(i));
 }
 /** A knob that was moved while the song ran. The line takes the movement, and goes back to what it was a moment after the finger lifts. Without a line before, the knob stays where it was left. */
-export function writeMoves(old: AutomationPoint[], moves: { frame: number; value: number }[], g: Target): AutomationPoint[] {
+export function writeMoves(old: AutomationPoint[], moves: { frame: number; value: number }[], g: Target, /** The last value stays until here, and only then the old line comes back. */ until = -1): AutomationPoint[] {
   const list: AutomationPoint[] = [];
   for (const m of moves) { const frame = Math.max(0, Math.round(m.frame)); if (list.length && frame <= list[list.length - 1].frame) list[list.length - 1].value = clean(m.value); else list.push({ frame, value: clean(m.value), curve: g.step ? 'hold' : 'linear' }); }
   if (!list.length) return old;
-  const from = list[0].frame, to = list[list.length - 1].frame, back = to + 4800, curve = g.step ? 'hold' as const : 'linear' as const;
+  const from = list[0].frame, to = list[list.length - 1].frame, back = Math.max(to, until) + 4800, curve = g.step ? 'hold' as const : 'linear' as const;
   const before = old.filter((q) => q.frame < from), after = old.filter((q) => q.frame > back), start = old.length ? drawnOn(old, from, g) : g.now;
   const lead: AutomationPoint[] = from > 0 ? [{ frame: from - 1, value: clean(start), curve }] : [];
   const middle = g.step ? list.filter((q, i) => !i || q.value !== list[i - 1].value) : thin(list, g);
-  return [...before.filter((q) => q.frame < from - 1), ...lead, ...middle, ...(old.length ? [{ frame: back, value: clean(drawnOn(old, back, g)), curve }] : []), ...after];
+  return [...before.filter((q) => q.frame < from - 1), ...lead, ...middle, ...(old.length && until > to && until < Infinity ? [{ frame: until, value: list[list.length - 1].value, curve }] : []), ...(old.length && back < Infinity ? [{ frame: back, value: clean(drawnOn(old, back, g)), curve }] : []), ...after];
+}
+// ---- Drawing with a finger, and many points at once ----
+/** From one moment of the song to another, `to` is not part of it any more. */
+export interface Span { from: number; to: number }
+export const within2 = (q: { frame: number }, s: Span): boolean => q.frame >= s.from && q.frame <= s.to;
+/** What was drawn takes the place of what lay there. To the left and right of it nothing changes. */
+export function drawOver(old: AutomationPoint[], drawn: { frame: number; value: number }[], g: Target): AutomationPoint[] {
+  const list = new Map<number, number>();
+  for (const d of drawn) list.set(Math.max(0, Math.round(d.frame)), clean(d.value));
+  const all = [...list].sort((a, b) => a[0] - b[0]).map(([frame, value]): AutomationPoint => ({ frame, value, curve: g.step ? 'hold' : 'linear' }));
+  if (!all.length) return old;
+  const from = all[0].frame, to = all[all.length - 1].frame, curve = g.step ? 'hold' as const : 'linear' as const, line = cut(old, g, [from, to]);
+  const lead: AutomationPoint[] = from > 0 ? [{ frame: from - 1, value: clean(old.length ? drawnOn(old, from, g) : g.now), curve }] : [], tail: AutomationPoint[] = old.length && to < old[old.length - 1].frame ? [{ frame: to + 1, value: clean(drawnOn(old, to, g)), curve }] : [];
+  // A line that only begins later on stays as it is there.
+  return [...line.filter((q) => q.frame < from - 1), ...lead, ...(g.step ? all.filter((q, i) => !i || q.value !== all[i - 1].value) : thin(all, g, 0.008)), ...tail, ...line.filter((q) => q.frame > to + 1)];
+}
+/** A round piece of the line that is cut in the middle becomes straight pieces, so that it keeps its shape. */
+function cut(points: AutomationPoint[], g: Target, at: number[]): AutomationPoint[] {
+  if (points.every((q) => q.curve === 'linear' || q.curve === 'hold')) return points;
+  return points.flatMap((q, i) => { const n = points[i + 1]; return n && q.curve !== 'linear' && q.curve !== 'hold' && at.some((f) => f > q.frame && f < n.frame) ? spread([q, n], g).slice(0, -1) : [q]; });
+}
+/** A piece of a line to lay somewhere else: counted from its beginning, and by height, so that it fits any knob. */
+export interface Piece { long: number; points: AutomationPoint[]; from: Target }
+export function takeSpan(points: AutomationPoint[], s: Span, g: Target): Piece {
+  const line = cut(points, g, [s.from, s.to]), curve = g.step ? 'hold' as const : 'linear' as const, inside = line.filter((q) => within2(q, s)), at = (f: number) => clean(points.length ? drawnOn(points, f, g) : g.now);
+  const all = [...(inside[0]?.frame === s.from ? [] : [{ frame: s.from, value: at(s.from), curve }]), ...inside, ...(inside.length && inside[inside.length - 1].frame === s.to ? [] : [{ frame: s.to, value: at(s.to), curve }])];
+  return { long: s.to - s.from, from: g, points: all.map((q) => ({ ...q, frame: q.frame - s.from })) };
+}
+/** Lays a piece down. Under it the old line is gone, and around it nothing changes. */
+export function laySpan(old: AutomationPoint[], x: Piece, frame: number, g: Target): AutomationPoint[] {
+  const from = Math.max(0, Math.round(frame)), to = from + x.long, line = cut(old, g, [from, to]), curve = g.step ? 'hold' as const : 'linear' as const, at = (f: number) => clean(old.length ? drawnOn(old, f, g) : g.now);
+  return [...line.filter((q) => q.frame < from - 1), ...(from > 0 ? [{ frame: from - 1, value: at(from - 1), curve }] : []), ...lineFor(x.points, x.from, g).map((q) => ({ ...q, frame: q.frame + from })), { frame: to + 1, value: at(to + 1), curve }, ...line.filter((q) => q.frame > to + 1)];
+}
+/** The piece again and again behind itself, up to `end`. */
+export function repeatSpan(points: AutomationPoint[], s: Span, end: number, g: Target): AutomationPoint[] {
+  const x = takeSpan(points, s, g);
+  let list = points;
+  // One behind the other without a gap, so the last point of one is the first of the next.
+  if (x.long < 480) return points;
+  for (let at = s.to, n = 0; at < end && n < 400; at += x.long, n++) list = laySpan(list, { ...x, points: x.points.map((q, i) => (i === 0 ? { ...q, frame: 1 } : q)) }, at, g);
+  return tidyPoints(list, g);
+}
+/** The chosen points go `by` frames and `up` the height of the lane. What they run into makes room. */
+export function moveSpan(points: AutomationPoint[], s: Span, by: number, up: number, g: Target): AutomationPoint[] {
+  const shift = Math.max(-s.from, Math.round(by)), mine = points.filter((q) => within2(q, s)), to = { from: s.from + shift, to: s.to + shift };
+  if (!mine.length) return points;
+  const rest = points.filter((q) => !within2(q, s) && !within2(q, to));
+  return [...rest, ...mine.map((q) => ({ ...q, frame: q.frame + shift, value: clean(g.step ? q.value : g.value(g.place(q.value) + up)) }))].sort((a, b) => a.frame - b.frame);
+}
+export const clearSpan = (points: AutomationPoint[], s: Span): AutomationPoint[] => points.filter((q) => !within2(q, s));
+/** Pulls a line higher or lower (`up`, by the height of the lane), and makes what moves in it stronger or weaker around its middle (`strength` 1 is as it was). Without a span: all of it. */
+export function shapeSpan(points: AutomationPoint[], s: Span | null, up: number, strength: number, g: Target): AutomationPoint[] {
+  if (g.step || (!points.length && !s)) return points;
+  const all = s ? laySpan(points, takeSpan(points, s, g), s.from, g) : points, mine = all.filter((q) => !s || within2(q, s));
+  if (!mine.length) return points;
+  // The middle of the line as it is heard, so a long rest counts more than a short turn.
+  let sum = 0, long = 0;
+  for (let i = 1; i < mine.length; i++) { const d = mine[i].frame - mine[i - 1].frame; sum += d * (g.place(mine[i].value) + g.place(mine[i - 1].value)) / 2; long += d; }
+  const middle = long ? sum / long : g.place(mine[0].value), same = new Set(mine);
+  return all.map((q) => (same.has(q) ? { ...q, value: clean(g.value(middle + (g.place(q.value) - middle) * strength + up)) } : q));
+}
+/** Takes out points that say the same as the line without them. */
+export const tidyPoints = (points: AutomationPoint[], g: Target): AutomationPoint[] => points.filter((q, i) => { const a = points[i - 1], b = points[i + 1]; return !a || !b || a.curve === 'hold' || q.curve !== 'linear' || a.curve !== 'linear' || Math.abs(g.place(a.value) - g.place(q.value)) > 1e-6 || Math.abs(g.place(b.value) - g.place(q.value)) > 1e-6; });
+
+/** The old line comes back behind `until`; up to there the last value of the new one stays. */
+export function giveBack(now: AutomationPoint[], old: AutomationPoint[], until: number, g: Target): AutomationPoint[] {
+  const last = now[now.length - 1], back = until + 4800, curve = g.step ? 'hold' as const : 'linear' as const;
+  return [...now, ...(until > last.frame ? [{ frame: Math.round(until), value: last.value, curve }] : []), { frame: Math.round(back), value: clean(drawnOn(old, back, g)), curve }, ...cut(old, g, [back]).filter((q) => q.frame > back)];
 }
 /** Lines of knobs that are not there any more are left out. */
 export function tidyLanes(p: Project): Project {
@@ -142,14 +229,30 @@ function pieces(points: AutomationPoint[], g: Target): AutomationPoint[] {
   });
 }
 export interface EngineLane { target: string; points: string }
+const row = (q: AutomationPoint) => `${q.frame},${num(q.value)},${q.curve === 'hold' ? 1 : 0};`;
+/** The lines of the whole song: its volume, and its mastering, which is a few effects behind each other. */
+function wholeLanes(p: Project): EngineLane[] {
+  const all = wholeTargets(p), f = p.master.finish;
+  return p.master.automation.flatMap((l): EngineLane[] => {
+    const g = all.find((x) => x.id === l.target);
+    if (!g || !l.points.length) return [];
+    if (l.target === 'gainDb') return [{ target: 'gain', points: pieces(spread(l.points, g), g).map(row).join('') }];
+    const chain = masterChain(f), limiter = chain.findIndex((e) => e.type === 'million.limiter');
+    if (l.target === 'finish/on') return chain.map((_, i) => ({ target: `fx:${i}:on`, points: l.points.map(row).join('') }));
+    // How loud it gets does not go in a straight line with the slider, so the way is made of small pieces.
+    const db = (v: number) => masterChain({ ...f!, on: true, amount: v })[limiter].params.gainDb;
+    return [{ target: `fx:${limiter}:gainDb`, points: pieces(spread(l.points, g), { ...g, straight: false }).map((q) => row({ ...q, value: db(q.value) })).join('') }];
+  });
+}
 export function engineLanes(p: Project, t: Track): EngineLane[] {
   if (!t.automation.length) return [];
+  if (t.id === WHOLE) return wholeLanes(p);
   const all = targetsOf(p, t);
   return t.automation.flatMap((l) => {
     const g = all.find((x) => x.id === l.target), [what, id, key] = l.target.split('/');
     if (!g || !l.points.length || what === 'tune') return [];
     const target = what === 'gainDb' ? 'gain' : what === 'pan' ? 'pan' : what === 'sends' ? `send:${(t.sends ?? []).findIndex((s) => s.to === id)}` : `fx:${t.effects.findIndex((e) => e.id === id)}:${key}`;
-    return [{ target, points: pieces(spread(l.points, g), g).map((q) => `${q.frame},${num(q.value)},${q.curve === 'hold' ? 1 : 0};`).join('') }];
+    return [{ target, points: pieces(spread(l.points, g), g).map(row).join('') }];
   });
 }
 /** What the lines on the autotune knobs make of one clip, in the frames of its sound. Empty without any. */

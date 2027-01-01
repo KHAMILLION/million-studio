@@ -8,9 +8,9 @@
 
 import { spread } from './curves.ts';
 import { layPieces, soundEnd } from './edit.ts';
-import type { AutomationPoint, Project, SongPart, TimeFx } from './format.ts';
+import type { AutomationPoint, Project, SongPart, TimeFx, Track } from './format.ts';
 import { newId } from './format.ts';
-import { targetsOf, valueOn } from './lanes.ts';
+import { targetsOf, valueOn, wholeOf } from './lanes.ts';
 import { partEnd, partsOf } from './sections.ts';
 
 /** One stretch of the song. Between the parts there may be room, which counts as a stretch without a name. */
@@ -40,10 +40,10 @@ export function arrange(p: Project, order: number[]): Project {
   });
   // What lies behind the last stretch does not exist: the last one ends with the sound.
   let q = layPieces(p, blocks);
-  q = { ...q, tracks: q.tracks.map((t) => {
-    if (!t.automation.length) return t;
+  const along = <T extends Pick<Track, 'automation'>>(held: T, t: Track): T => {
+    if (!t.automation.length) return held;
     const knobs = targetsOf(p, t);
-    return { ...t, automation: t.automation.map((l) => {
+    return { ...held, automation: t.automation.map((l) => {
       if (!l.points.length) return l;
       const g = knobs.find((x) => x.id === l.target), even = spread(l.points, g), out: AutomationPoint[] = [];
       for (const b of blocks) {
@@ -60,7 +60,8 @@ export function arrange(p: Project, order: number[]): Project {
       }
       return { ...l, points: tidy(out) };
     }) };
-  }) };
+  };
+  q = { ...q, tracks: q.tracks.map((t) => along(t, t)), master: along(q.master, wholeOf(p)) };
   const parts = list.reduce<{ at: number; out: SongPart[] }>((x, i) => { const s = all[i], long = s.to - s.from; if (s.part) x.out.push({ ...s.part, id: x.out.some((y) => y.id === s.part!.id) ? newId('s') : s.part.id, startFrame: x.at, lengthFrames: long }); return { at: x.at + long, out: x.out }; }, { at: 0, out: [] }).out;
   const times = (p.timeFx ?? []).length ? blocks.flatMap((b) => p.timeFx!.flatMap((x): TimeFx[] => { const from = Math.max(b.from, x.startFrame), to = Math.min(b.to, x.startFrame + x.lengthFrames); return to - from < 2400 ? [] : [{ ...x, startFrame: from + b.at - b.from, lengthFrames: to - from }]; })) : [];
   const { parts: _p, timeFx: _t, ...rest } = q, ids = new Set<string>();

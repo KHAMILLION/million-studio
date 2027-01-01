@@ -7,13 +7,13 @@
 // Native, Android or the audio engine.
 
 import { blended } from './effects.ts';
-import { engineLanes, tuneMoves, type EngineLane } from './lanes.ts';
+import { engineLanes, tuneMoves, wholeOf, type EngineLane } from './lanes.ts';
 import { masterChain } from './master.ts';
 import { editsText, sungUri, tuneText } from './tune.ts';
 import { engineTimes } from './timefx.ts';
 
 export const FORMAT = 'million-studio-project';
-export const FORMAT_VERSION = '0.15.0';
+export const FORMAT_VERSION = '0.16.0';
 export const SAMPLE_RATE = 48000;
 export const TICKS_PER_BEAT = 960;
 
@@ -100,7 +100,7 @@ export interface Finish { on: boolean; color: string; amount: number; lufs: numb
 /** The key of the song, or of one track. `scale` "own" takes the notes from the list, 0 is C. */
 export interface SongKey { root: number; scale: string; notes?: number[]; cents?: number }
 /** A part of a track that goes to a shared effect, after its own volume. */
-export interface Send { to: string; gainDb: number }
+export interface Send { to: string; gainDb: number; before?: boolean; off?: boolean } // `before`: it ignores the volume of the track
 /** A part of the song on the ruler. Parts never lie on each other, and there may be room between them. */
 export interface SongPart { id: string; name: string; startFrame: number; lengthFrames: number }
 /** A play with time on the song, see timefx.ts. `track` is empty for the whole song, `step` counts in beats. */
@@ -108,6 +108,8 @@ export interface TimeFx { id: string; track: string; kind: string; startFrame: n
 /** The mixer as it stood at a moment, see snapshots.ts. */
 export interface SnapshotTrack { id: string; gainDb: number; pan: number; mute: boolean; solo: boolean; effects: Effect[]; effectsOff?: boolean; blend?: number; preset?: { id: string; edited?: boolean }; tune?: Tune }
 export interface Snapshot { id: string; name: string; at: string; master: { gainDb: number; finish?: Finish }; tracks: SnapshotTrack[] }
+/** What was set by hand for Vocal Align, in frames of the song: a word of this track that belongs to a word of the lead, and places that stay as they were sung. */
+export interface AlignMarks { pins: { guide: number; voice: number }[]; leave: { from: number; to: number }[] }
 export interface Track {
   id: string;
   type: 'audio' | 'midi' | 'group' | 'shared'; // the last two have no clips: others play into a group, or give a part to a shared effect
@@ -129,6 +131,8 @@ export interface Track {
   blend?: number; // 0 to 1, how much of all effects together is heard. Left out: all of it
   automation: AutomationLane[];
   out?: string; // the group it plays into. Left out: the whole song
+  outOff?: boolean; // it goes nowhere but into its shared effects
+  align?: AlignMarks;
   sends?: Send[];
   clips: (AudioClip | MidiClip)[];
   takeGroups: TakeGroup[];
@@ -307,6 +311,9 @@ const MIGRATIONS: { from: string; to: string; run: (p: Json) => void }[] = [
   // 0.14 adds plays with time, snapshots of the mix, voices that follow another one, tracks that are safe from solo, and more shapes for lines. All of them may be left out.
   { from: '0.13.0', to: '0.14.0', run() {} },
   { from: '0.14.0', to: '0.15.0', run() {} },
+  // 0.16 adds lines of the whole song, shares that ignore the volume or rest, marks for Vocal Align, the plan of a played clip,
+  // ways and lines in mix snapshots, and other orders of the song. All of them may be left out.
+  { from: '0.15.0', to: '0.16.0', run() {} },
 ];
 
 export function tickToFrame(tick: number, tempo: { tick: number; bpm: number }[], ticksPerBeat = TICKS_PER_BEAT, rate = SAMPLE_RATE): number {
@@ -432,8 +439,9 @@ function validate(p: Json): void {
       for (const e of list(x.edits, 'placed notes')) { if (typeof e.asset !== 'string') bad('placed note'); int(e.from, 'placed note', Number.MIN_SAFE_INTEGER); int(e.to, 'placed note', e.from + 1); if (e.note !== null) num(e.note, 'placed note', -24, 151); }
     }
     num(t.gainDb, 'track volume', -200, 24); num(t.pan, 'pan', -1, 1);
-    if (t.out !== undefined && typeof t.out !== 'string') bad('track group');
-    if (t.sends !== undefined) for (const s of list(t.sends, 'track shares')) { if (typeof s.to !== 'string') bad('track share'); num(s.gainDb, 'track share', -200, 24); }
+    if ((t.out !== undefined && typeof t.out !== 'string') || (t.outOff !== undefined && typeof t.outOff !== 'boolean')) bad('track group');
+    if (t.align !== undefined) { for (const x of list(t.align?.pins, 'align marks')) { int(x.guide, 'align mark'); int(x.voice, 'align mark'); } for (const x of list(t.align.leave, 'align marks')) { int(x.from, 'align mark'); int(x.to, 'align mark', x.from + 1); } }
+    if (t.sends !== undefined) for (const s of list(t.sends, 'track shares')) { if (typeof s.to !== 'string' || (s.before !== undefined && typeof s.before !== 'boolean') || (s.off !== undefined && typeof s.off !== 'boolean')) bad('track share'); num(s.gainDb, 'track share', -200, 24); }
     effects(t.effects, 'track'); lanes(t.automation, 'track');
     for (const g of list(t.takeGroups, 'take groups')) {
       unique(clipIds, g.id, 'take group id');
@@ -476,7 +484,7 @@ export const engineEffects = (t: Track, p?: Project): EngineEffect[] => t.effect
 /** `key`: the place of the track it listens to, -1 or left out is its own. */
 export interface EngineEffect { type: string; enabled: boolean; params: Record<string, number>; key?: number }
 /** Where a track goes, by places in the list of tracks. -1 is the whole song. */
-export const engineRoute = (p: Project, t: Track): { out: number; sends: { to: number; gain: number }[] } => ({ out: t.out ? p.tracks.findIndex((x) => x.id === t.out) : -1, sends: (t.sends ?? []).map((s) => ({ to: p.tracks.findIndex((x) => x.id === s.to), gain: dbToGain(s.gainDb <= -59.95 ? -200 : s.gainDb) })) });
+export const engineRoute = (p: Project, t: Track): { out: number; sends: { to: number; gain: number; before?: boolean }[] } => ({ out: t.outOff ? -2 : t.out ? p.tracks.findIndex((x) => x.id === t.out) : -1, sends: (t.sends ?? []).map((s) => ({ to: p.tracks.findIndex((x) => x.id === s.to), gain: s.off ? 0 : dbToGain(s.gainDb <= -59.95 ? -200 : s.gainDb), ...(s.before ? { before: true } : {}) })) });
 /** What was placed by hand in a clip, and how the autotune knobs move over it. */
 export const clipEdits = (t: Track, c: AudioClip, a: Asset): string => (t.tune ? editsText(t, a) + tuneMoves(t, c) : '');
 
@@ -491,12 +499,13 @@ export interface EngineSong {
     clips: { uri: string; start: number; sourceStart: number; length: number; gain: number; fadeIn: number; fadeOut: number; inShape: number; outShape: number; sung: string; edits: string }[];
     effects: EngineEffect[];
     kind: 'audio' | 'group' | 'shared';
-    out: number; sends: { to: number; gain: number }[];
+    out: number; sends: { to: number; gain: number; before?: boolean }[];
     lanes: EngineLane[];
     safe: boolean;
     times: string; // see parseTimeFx in million/timefx.h
   }[];
   master: { type: string; enabled: boolean; params: Record<string, number> }[]; // on the whole song
+  masterLanes: EngineLane[];
 }
 
 export const tempoOf = (p: Project) => p.tempoMap[0].bpm;
@@ -507,7 +516,6 @@ export function toEngineSong(p: Project, assetUri: (a: Asset) => string): { song
   const skipped = new Set<string>();
   const assets = new Map(p.assets.map((a) => [a.id, a]));
   if (p.master.effects.some((e) => e.enabled)) skipped.add('effects on the whole song');
-  if (p.master.automation.length) skipped.add('automation of the whole song');
   const tracks = p.tracks.map((t) => {
     if (t.clips.some((c) => c.type !== 'audio')) skipped.add('MIDI');
     for (const e of t.effects) if (!ENGINE_EFFECTS.has(e.type)) skipped.add(`the effect "${e.type}"`);
@@ -520,5 +528,5 @@ export function toEngineSong(p: Project, assetUri: (a: Asset) => string): { song
       effects: engineEffects(t, p), kind: t.type === 'group' || t.type === 'shared' ? t.type : 'audio' as const, ...engineRoute(p, t), lanes: engineLanes(p, t), safe: !!t.safe, times: engineTimes(p, t),
     };
   });
-  return { song: { masterGain: dbToGain(p.master.gainDb), bpm: tempoOf(p), beatsPerBar: beatsPerBar(p), click: 0, tracks, master: masterChain(p.master.finish) }, skipped: [...skipped] };
+  return { song: { masterGain: dbToGain(p.master.gainDb), bpm: tempoOf(p), beatsPerBar: beatsPerBar(p), click: 0, tracks, master: masterChain(p.master.finish), masterLanes: engineLanes(p, wholeOf(p)) }, skipped: [...skipped] };
 }

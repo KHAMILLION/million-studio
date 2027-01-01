@@ -85,7 +85,7 @@ export function StudioScreen() {
           : <><Tracks />{v.mixer && <SlideMixer><Mixer /></SlideMixer>}</>}
         {standing && <TrackStrip standing />}
       </View>
-      {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && !flat && <View style={s.voice}>{pills}<View style={u.grow} />{ears}</View>}
+      {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{!keys && !!v.pen && v.tab === 'tracks' && <Penning />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && !flat && <View style={s.voice}>{pills}<View style={u.grow} />{ears}</View>}
       {!keys && v.strip && !standing && <TrackStrip standing={false} />}
       {!keys && !flat && <Transport />}</>}
     </View>
@@ -95,6 +95,7 @@ const TABS: [Tab, string, IconName][] = [['tracks', 'Tracks', 'arrange'], ['lyri
 const PANELS: [Panel, string, IconName][] = [['voice', 'Voice', 'mic'], ['effects', 'Effects', 'fx'], ['pitch', 'Pitch', 'voices']];
 
 /** While knobs write their lines, this says so and stops it. */
+const Penning = () => { const draw = useStudio().pen === 'draw'; return <Tap label="Put the pen away" onPress={() => studio().setPen('')} style={[s.writing, { backgroundColor: C.chip }]}><Icon name={draw ? 'pen' : 'choose'} size={14} color={C.brand} /><Txt style={{ fontSize: 13, fontWeight: '600', flex: 1 }}>{draw ? 'Draw on the lines' : 'Choose a piece of a line'}</Txt><Icon name="x" size={14} color={C.soft} /></Tap>; };
 const Writing = () => <Tap label="Stop recording moves" onPress={() => studio().toggleWriting()} style={s.writing}><View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: C.bad }} /><Txt style={{ fontSize: 13, fontWeight: '600', flex: 1 }}>Recording my moves</Txt><Icon name="x" size={14} color={C.soft} /></Tap>;
 /** One line that is sung again. The record button records only what is marked on the ruler. */
 function FixBar() {

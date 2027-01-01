@@ -42,4 +42,4 @@ export function mixSign(song: Pick<EngineSong, 'tracks'>): string {
 }
 export const setFinish = (p: Project, change: Partial<Finish>): Project => ({ ...p, master: { ...p.master, finish: { on: true, color: 'clean', amount: FIRST_AMOUNT, lufs: -70, mix: '', ...p.master.finish, ...change } } });
 /** The song without mastering, for single tracks. */
-export const unfinished = (p: Project): Project => (p.master.finish ? { ...p, master: { ...p.master, finish: { ...p.master.finish, on: false } } } : p);
+export const unfinished = (p: Project): Project => (p.master.finish ? { ...p, master: { ...p.master, automation: p.master.automation.filter((l) => !l.target.startsWith('finish/')), finish: { ...p.master.finish, on: false } } } : p);

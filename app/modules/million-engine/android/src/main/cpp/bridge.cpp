@@ -311,7 +311,7 @@ FN(jstring, measureLevels)(JNIEnv* env, jobject, jlong p) {
   return Json().add("ok", r.whole.ok).add("error", r.whole.error).add("lufs", r.whole.lufs).add("peakDb", r.whole.peakDb).add("trueDb", r.whole.trueDb).add("loud", loud).add("peak", peak).done(env);
 }
 // Another voice onto a first one. Shares its progress and its end with treat().
-FN(jstring, alignVoice)(JNIEnv* env, jobject, jstring guide, jstring voice, jlongArray place, jfloatArray shares, jstring target) {
+FN(jstring, alignVoice)(JNIEnv* env, jobject, jstring guide, jstring voice, jlongArray place, jfloatArray shares, jstring pins, jstring leave, jstring target) {
   const int mine = ++g_treat;
   static std::mutex one;
   std::lock_guard<std::mutex> lock(one);
@@ -319,6 +319,9 @@ FN(jstring, alignVoice)(JNIEnv* env, jobject, jstring guide, jstring voice, jlon
   env->GetLongArrayRegion(place, 0, 3, p); env->GetFloatArrayRegion(shares, 0, 3, s);
   job.voice = text(env, voice); job.start = p[0]; job.source = p[1]; job.length = p[2]; job.timing = s[0]; job.pitch = s[1]; job.loudness = s[2];
   if (!parseGuide(text(env, guide), job.guide)) return Json().add("ok", false).add("error", "There is nothing to follow").done(env);
+  std::vector<std::pair<int64_t, int64_t>> pairs;
+  if (parsePairs(text(env, pins), pairs)) for (const auto& [g, v] : pairs) job.pins.push_back({g, v});
+  parsePairs(text(env, leave), job.leave);
   g_treatProgress = 0;
   const Aligned r = alignVoice(job, text(env, target), [&](float f) { g_treatProgress = f; return g_treat.load() == mine; });
   return Json().add("ok", r.ok).add("error", r.error).add("frames", r.frames).add("before", r.before).add("found", r.found).add("moved", r.movedMs).add("most", r.mostMs).done(env);

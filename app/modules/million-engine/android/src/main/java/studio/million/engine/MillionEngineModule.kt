@@ -205,7 +205,7 @@ class MillionEngineModule : Module() {
         val clips = s.getJSONArray("guide")
         val guide = (0 until clips.length()).joinToString("") { val c = clips.getJSONObject(it); "${c.getLong("start")},${c.getLong("source")},${c.getLong("length")},${c.getDouble("gain")},${Files.path(c.getString("uri"))}\n" }
         Native.alignVoice(guide, Files.path(s.getString("voice")), longArrayOf(s.getLong("start"), s.getLong("source"), s.getLong("length")),
-          floatArrayOf(s.getDouble("timing").toFloat(), s.getDouble("pitch").toFloat(), s.getDouble("loudness").toFloat()), Files.path(target))
+          floatArrayOf(s.getDouble("timing").toFloat(), s.getDouble("pitch").toFloat(), s.getDouble("loudness").toFloat()), s.optString("pins"), s.optString("leave"), Files.path(target))
       }
     }
     AsyncFunction("makeCover") Coroutine { source: String, uri: String, size: Int ->

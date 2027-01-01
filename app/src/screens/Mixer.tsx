@@ -17,7 +17,7 @@ import { Meter } from '../ui/Meter';
 import { AskName, Dots, Menu, PanKnob, Slider, Tap, Txt, u } from '../ui/parts';
 import { Num, readNumber } from '../ui/Num';
 import { gentle } from '../scroll';
-import { dbText, fromSlider, toSlider } from '../lanes';
+import { dbText, fromSlider, toSlider, WHOLE } from '../lanes';
 import { useLined } from '../ui/lined';
 import { TrackIcon } from '../ui/TrackIcon';
 import { C, colorOfTrack, tint } from '../ui/theme';
@@ -88,7 +88,8 @@ export function Mixer() {
         { label: 'Mastering', icon: 'wand', more: true, onPress: () => st.set({ panel: 'master', mixer: false }) },
         { label: 'Type a value', icon: 'pen', value: `${dbText(v.project.master.gainDb)} dB`, onPress: () => setTyping(String(v.project.master.gainDb)) },
         { label: 'Reset volume', icon: 'undo', disabled: !v.project.master.gainDb, onPress: () => st.master(0) },
-        { label: v.writing ? 'Stop recording moves' : 'Record my moves', icon: 'curve', line: true, on: v.writing, onPress: st.toggleWriting },
+        { label: 'Automation', icon: 'curve', line: true, more: true, ...(v.project.master.automation.some((l) => l.points.length) ? { dotAfter: C.white } : {}), onPress: () => st.openLine(WHOLE, v.project.master.automation[0]?.target ?? 'gainDb') },
+        { label: v.writing ? 'Stop recording moves' : 'Record my moves', icon: 'curve', on: v.writing, onPress: st.toggleWriting },
         { label: 'Level history', icon: 'tracks', onPress: () => nav.go({ name: 'levels' }) },
         { label: 'Mix snapshots', icon: 'layers', onPress: () => st.set({ tab: 'advanced', page: 'snapshots', mixer: false }) },
       ] : null} />

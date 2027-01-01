@@ -86,7 +86,7 @@ export const engine = {
   /** While a finger is on a knob, its line rests. '' lets go. */
   holdKnob: (track: number, target: string): boolean => native.holdKnob(track, target),
   /** The group a track plays into (-1 is the whole song) and its shares of shared effects. */
-  setRoute: (track: number, out: number, sends: { to: number; gain: number }[]): boolean => native.setRoute(track, out, sends.map((s) => `${s.to},${s.gain.toFixed(5)};`).join('')),
+  setRoute: (track: number, out: number, sends: { to: number; gain: number; before?: boolean }[]): boolean => native.setRoute(track, out, sends.map((s) => `${s.to},${s.gain.toFixed(5)}${s.before ? ',1' : ''};`).join('')),
   /** The track a compressor or a gate listens to, -1 is its own. */
   setKey: (track: number, effect: number, other: number): boolean => native.setKey(track, effect, other),
   /** Looks at one effect while it plays. Track -2 is nothing. */
@@ -122,7 +122,7 @@ export const engine = {
     return { ...r, seconds: list(r.loud).map((lufs, i) => ({ lufs, peakDb: peaks[i] ?? -100 })) };
   },
   /** Puts one voice onto another, word for word, into a new file. Shares its progress and its end with treat(). */
-  alignVoice: (job: { guide: { uri: string; start: number; source: number; length: number; gain: number }[]; voice: string; start: number; source: number; length: number; timing: number; pitch: number; loudness: number }, target: string) => read<Reply & { frames: number; before: number; found: boolean; moved: number; most: number }>(native.alignVoice(JSON.stringify(job), target)),
+  alignVoice: (job: { guide: { uri: string; start: number; source: number; length: number; gain: number }[]; voice: string; start: number; source: number; length: number; timing: number; pitch: number; loudness: number; pins?: string; leave?: string }, target: string) => read<Reply & { frames: number; before: number; found: boolean; moved: number; most: number }>(native.alignVoice(JSON.stringify(job), target)),
   setMasterGain: (gain: number): boolean => native.setMasterGain(gain),
   /** Metronome volume, 0 is off. It is made inside the engine, on the beat. */
   setClick: (volume: number): boolean => native.setClick(volume),

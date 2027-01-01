@@ -9,10 +9,10 @@
 
 import type { Shares } from './align.ts';
 import { framesPerBar, framesPerBeat, linesIn, regions, songLength } from './edit.ts';
-import { addEffect, MOST_UNITS, paramsFor, unitById, type UnitId } from './effects.ts';
+import { addEffect, MOST_UNITS, paramsFor, UNITS, unitById, type UnitId } from './effects.ts';
 import type { AutomationPoint, Curve, Effect, FadeShape, Project, SongPart, Track } from './format.ts';
 import { chordsOf, type KeysPlan, type Pattern } from './keys.ts';
-import { pointsOf, setPoints, targetOf } from './lanes.ts';
+import { holderOf, pointsOf, setPoints, targetOf, WHOLE } from './lanes.ts';
 import { partEnd, partsOf } from './sections.ts';
 import { changeTune } from './tune.ts';
 
@@ -112,7 +112,7 @@ const filter = (x: MoveAt, piece: AutomationPoint[], whole = false): Project | s
 const lineAt = (x: MoveAt) => x.voice.lines.find((l) => l.to > x.at);
 const wordAt = (x: MoveAt) => x.voice.lines.flatMap((l) => l.words).find((w) => w.to > x.at);
 /** Where the sound of a track begins and where the song ends. */
-const first = (x: MoveAt) => regions(x.p, x.t)[0]?.start ?? -1;
+const first = (x: MoveAt) => (x.t.id === WHOLE ? Math.min(...x.p.tracks.flatMap((t) => regions(x.p, t).slice(0, 1).map((r) => r.start)), songLength(x.p) ? Infinity : -1) : regions(x.p, x.t)[0]?.start ?? -1);
 /** Bars are counted from where the line is, on the nearest bar. */
 const barAt = (x: MoveAt) => { const bar = framesPerBar(x.p); return Math.round(x.at / bar) * bar; };
 const tuned = (x: MoveAt): { p: Project; t: Track } => { const p = x.t.tune?.on ? x.p : changeTune(x.p, x.t.id, { on: true }); return { p, t: p.tracks.find((t) => t.id === x.t.id)! }; };
@@ -165,10 +165,11 @@ export function putMoves(p: Project, trackId: string, x: OwnMove): Project | str
   let next = p;
   const by = x.bpm / p.tempoMap[0].bpm;
   for (const l of x.lanes) {
-    const t = next.tracks.find((q) => q.id === trackId)!;
+    const t = holderOf(next, trackId)!;
     let target = l.key;
     if (l.unit) {
-      const u = ['eq', 'comp', 'deess', 'gate', 'limit', 'space', 'echo', 'pingpong', 'tape', 'slap', 'twin', 'taps', 'drift', 'motion', 'dirt', 'heat', 'wide', 'voice', 'stack', 'muffle', 'smash', 'lofi', 'shimmer', 'backwards', 'chop', 'rattle'].map((id) => unitById(id)!).find((q) => q?.type === l.unit);
+      if (trackId === WHOLE) continue; // its effects are the mastering
+      const u = UNITS.find((q) => q.type === l.unit);
       let id = t.effects.find((q) => q.type === l.unit)?.id ?? '';
       if (!id) { const r = u && addEffect(next, trackId, u); if (!r) return `${MOST_UNITS} effects are the most for one track`; id = r.id; next = { ...r.project, tracks: r.project.tracks.map((q) => (q.id === trackId ? { ...q, effects: q.effects.map((e) => (e.id === id ? { ...e, params: { ...e.params, ...l.params } } : e)) } : q)) }; }
       target = `effects/${id}/${l.key}`;
