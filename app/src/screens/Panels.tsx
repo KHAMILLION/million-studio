@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
 import { deleteTake, keepChosen, pickTake, regions, setTrack, takeAt } from '../edit';
 import { engine, type Input, type InputKind } from '../engine';
@@ -20,6 +20,7 @@ import { useClosePanel } from '../ui/slide';
 import { C, colorOfTrack, shade, tint } from '../ui/theme';
 import { ClipWave } from '../ui/wave';
 import { BigLane, LaneTools } from './Timeline';
+import { useScreen } from '../ui/screen';
 
 // The panels that open over the tracks: Voice and Takes. Effects and Pitch have files of their own.
 
@@ -31,7 +32,7 @@ export function PanelTop({ title, right, icon, color = C.brand }: { color?: stri
 // ---- Voice ----
 
 /** The big waveform gives way on short screens, so the words above it stay readable. */
-const useLane = () => Math.round(Math.max(110, Math.min(210, (useWindowDimensions().height - 560) * 0.9)));
+const useLane = () => { const { height, wide } = useScreen(); return wide ? Math.max(92, Math.min(120, height - 268)) : Math.round(Math.max(110, Math.min(210, (height - 560) * 0.9))); };
 function MicLevel() {
   const [n, setN] = useState(0), color = colorOfTrack(studio().track());
   useEffect(() => studio().onTick((c) => setN((old) => Math.max(c.input > 0 ? Math.max(0, Math.min(22, Math.round(((20 * Math.log10(c.input) + 54) / 54) * 22))) : 0, old - 2))), []);
@@ -100,22 +101,31 @@ function Words({ list, auto, bpm, perBar, waiting, singing }: { list: LyricSecti
   );
 }
 export function VoicePanel() {
-  const lane = useLane();
+  const lane = useLane(), { width, wide: flat } = useScreen();
   const v = useStudio(), track = v.project.tracks.find((t) => t.id === v.trackId), recording = v.mode === 'recording';
   const last = track && v.lastTake ? regions(v.project, track).find((r) => r.id === v.lastTake) : undefined;
   const own = track ? colorOfTrack(track) : C.brand, words = v.project.lyrics.filter((l) => l.text.trim()), [auto, setAuto] = useKept('studio/voice/auto', false);
   const flow = words.length > 0 && <Tap label="Auto scroll" on={auto} onPress={() => { engine.feel(); setAuto(!auto); }} style={s.flow}><Icon name="flow" size={18} color={auto ? own : C.white} /><Txt lines={1} style={{ fontSize: 9, fontWeight: '700', color: auto ? own : C.soft }}>Auto scroll</Txt></Tap>;
-  return (
-    <View style={u.grow}>
-      <PanelTop title={track?.name ?? 'Voice'} right={recording ? flow : <><Bare icon="fork" label="Tuner" onPress={() => studio().set({ panel: 'tuner' })} />{flow}<MicChoice /></>} />
-      <View style={s.words}>
+  const top = <View style={s.words}>
         {last && !recording ? <Txt style={s.saved}>{last.takes > 1 ? `Take ${last.takes} saved` : 'Take saved'}</Txt>
           : words.length ? <Words list={words} auto={auto} bpm={v.project.tempoMap[0].bpm} perBar={beatsPerBar(v.project)} waiting={v.counting > 0} singing={recording} />
           : <Txt style={s.saved}>{recording ? 'Recording' : 'Ready to record'}</Txt>}
         {v.round > 0 && <View style={[s.round, { backgroundColor: colorOfTrack(track) }]}><Icon name="loop" size={15} color={C.ink} /><Txt style={{ fontWeight: '700', color: C.ink }}>{`Take ${v.round}`}</Txt></View>}
-      </View>
+      </View>;
+  return (
+    <View style={u.grow}>
+      <PanelTop title={track?.name ?? 'Voice'} right={recording ? flow : <><Bare icon="fork" label="Tuner" onPress={() => studio().set({ panel: 'tuner' })} />{flow}<MicChoice /></>} />
+      {flat ? <View style={u.grow}>
+        <View style={{ flex: 1, justifyContent: 'center' }}><View><BigLane height={lane} />{v.counting > 0 && <View pointerEvents="none" style={s.count}><Txt style={[s.countText, { color: colorOfTrack(track) }]}>{v.counting}</Txt></View>}</View>
+        <View style={s.under}>{recording ? <MicLevel /> : v.regionId || (v.spot && v.copied) ? <LaneTools /> : last ? <View style={[u.pair, s.pad]}>{last.takes > 1 && <Button label={`See ${last.takes} takes`} style={u.grow} onPress={() => studio().set({ regionId: last.id, panel: 'takes' })} />}<Button label="Record again" style={u.grow} onPress={() => studio().record()} /></View> : null}</View></View>
+        {/* Sideways the words have the left half, beside what is being recorded. A chosen clip gets the whole width. */}
+        {words.length > 0 && !v.regionId && !(last && !recording) ? <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: width / 2 - 8, backgroundColor: C.black }}>{top}</View> : null}
+        {!words.length && <View style={{ position: 'absolute', left: 0, top: 0, width: width / 2 - 8 }}>{top}</View>}
+      </View> : <>
+      {top}
       <View><BigLane height={lane} />{v.counting > 0 && <View pointerEvents="none" style={s.count}><Txt style={[s.countText, { color: colorOfTrack(track) }]}>{v.counting}</Txt></View>}</View>
       <View style={s.under}>{recording ? <MicLevel /> : v.regionId || (v.spot && v.copied) ? <LaneTools /> : last ? <View style={[u.pair, s.pad]}>{last.takes > 1 && <Button label={`See ${last.takes} takes`} style={u.grow} onPress={() => studio().set({ regionId: last.id, panel: 'takes' })} />}<Button label="Record again" style={u.grow} onPress={() => studio().record()} /></View> : null}</View>
+      </>}
     </View>
   );
 }
@@ -123,7 +133,7 @@ export function VoicePanel() {
 // ---- Takes ----
 
 export function TakesPanel() {
-  const v = useStudio(), { width } = useWindowDimensions(), [cut, setCut] = useState(4);
+  const v = useStudio(), { width } = useScreen(), [cut, setCut] = useState(4);
   const track = v.project.tracks.find((t) => t.id === v.trackId), list = useMemo(() => (track ? regions(v.project, track) : []), [v.project, track]);
   const r = list.find((x) => x.id === v.regionId && x.takes > 1) ?? list.find((x) => x.takes > 1);
   if (!track || !r) return <View style={u.grow}><PanelTop title={track?.name ?? 'Takes'} /><Txt style={s.none}>Record the same part twice and your takes appear here, one under the other. One is heard and the others stay muted.</Txt></View>;

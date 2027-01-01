@@ -4,7 +4,7 @@
 
 import * as DocumentPicker from 'expo-document-picker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { ask } from '../ask';
 import { songLength } from '../edit';
@@ -29,6 +29,7 @@ import { pickProject, useShare } from './Project';
 import { useBelow } from './Bottom';
 import { dayText, lengthText, momentText } from '../ui/time';
 import { plainly } from '../words';
+import { useScreen } from '../ui/screen';
 
 // Home, Create, Songs and one song's own page.
 
@@ -106,7 +107,7 @@ export function Home() {
 
 /** Every way to begin something. */
 export function Create() {
-  const nav = useNav(), below = useBelow(), naming = useNaming(), { width } = useWindowDimensions(), wide = Math.floor((width - 32 - 28 - 10) / 2);
+  const nav = useNav(), below = useBelow(), naming = useNaming(), { width } = useScreen(), wide = Math.floor((width - 32 - 28 - 10) / 2);
   const start = (then?: () => unknown) => naming.ask(async () => { nav.go({ name: 'studio' }); await then?.(); });
   const way = (label: string, icon: IconName, go: () => void, later = false) => <Tap key={label} label={label} onPress={go} style={[s.way, { width: wide }]}><Icon name={icon} size={24} color={later ? C.soft : C.white} /><Txt style={[u.rowTitle, { fontSize: 14, textAlign: 'center' }, later && { color: C.soft }]}>{label}</Txt>{later && <Later style={{ position: 'absolute', right: 10, top: 10 }} />}</Tap>;
   return (

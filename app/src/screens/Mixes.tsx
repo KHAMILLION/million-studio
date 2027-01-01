@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useState } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { engine } from '../engine';
@@ -17,6 +17,7 @@ import { Icon } from '../ui/icons';
 import { KeptScroll, useKept } from '../ui/keep';
 import { AskName, Bare, Button, Dots, Menu, Tap, Txt, u } from '../ui/parts';
 import { C, colorOfTrack } from '../ui/theme';
+import { useScreen } from '../ui/screen';
 
 // Mix Snapshots: whole mixes to compare. A tap brings one back, also while the
 // song plays. What is there now can always be had again with Undo.
@@ -26,7 +27,7 @@ function Faders({ x, w }: { x: Snapshot; w: number }) {
   return <Svg width={w} height={64}>{list.map((t, i) => { const at = list.length === 1 ? w / 2 : 6 + i * gap, y = 58 - toSlider(t.gainDb) * 50, color = colorOfTrack(p.tracks.find((q) => q.id === t.id)); return <Path key={t.id} d={`M${at} 5V60M${at - 5.5} ${y}h11`} stroke={t.mute ? '#4A504A' : color} strokeWidth={3} strokeLinecap="round" />; })}</Svg>;
 }
 export function MixesPage() {
-  const v = useStudio(), st = studio(), p = v.project, { width } = useWindowDimensions(), list = snapshotsOf(p), [what, setWhat] = useKept<Kept[]>('mixes/what', ['volume', 'effects', 'tune']), [menu, setMenu] = useState(''), [name, setName] = useState<{ id: string; text: string } | null>(null), wide = Math.floor((Math.min(width, 560) - 28 - 10) / 2), chosen = list.find((x) => x.id === menu);
+  const v = useStudio(), st = studio(), p = v.project, { width } = useScreen(), list = snapshotsOf(p), [what, setWhat] = useKept<Kept[]>('mixes/what', ['volume', 'effects', 'tune']), [menu, setMenu] = useState(''), [name, setName] = useState<{ id: string; text: string } | null>(null), wide = Math.floor((Math.min(width, 560) - 28 - 10) / 2), chosen = list.find((x) => x.id === menu);
   return (
     <View style={u.grow}>
       <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Mix Snapshots</Txt><HelpMark id="snapshots" /></View>

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useState } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { unitOf } from '../effects';
@@ -21,13 +21,14 @@ import { C, colorOfTrack, tint } from '../ui/theme';
 import { TrackMenu } from './TrackMenu';
 import { placeName } from '../trail';
 import { KeptScroll } from '../ui/keep';
+import { useScreen } from '../ui/screen';
 
 // Routing: a map of where every sound goes. What is chosen on it can be led
 // somewhere else below.
 
 const HIGH = 40, STEP = 50;
 export function RoutingPage() {
-  const v = useStudio(), st = studio(), p = v.project, { width } = useWindowDimensions(), W = width - 28, chosen = p.tracks.find((t) => t.id === v.trackId), [menu, setMenu] = useState('');
+  const v = useStudio(), st = studio(), p = v.project, { width } = useScreen(), W = width - 28, chosen = p.tracks.find((t) => t.id === v.trackId), [menu, setMenu] = useState('');
   const sounds = soundTracks(p), groups = groupsOf(p), shared = sharedOf(p), wide = Math.floor(W * 0.29), two = Math.floor(W * 0.36), three = W - wide, right = groups.length + shared.length, rows = Math.max(sounds.length, right, 1), high = rows * STEP;
   // The middle column stands beside the middle of the tracks.
   const lift = Math.max(0, (Math.max(sounds.length, 1) - right) / 2) * STEP, place = new Map<string, { x: number; y: number }>();

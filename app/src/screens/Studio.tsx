@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useRef, useState } from 'react';
-import { BackHandler, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
+import { BackHandler, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { cloud } from '../drive';
@@ -26,19 +26,20 @@ import { Advanced } from './Advanced';
 import { MasteringPanel, TunerPanel } from './Master';
 import { ClipTool } from './ClipTool';
 import { EffectsPanel, Rack } from './Effects';
-import { Mixer, stands, TrackStrip } from './Mixer';
+import { Mixer, stands, STANDING, TrackStrip } from './Mixer';
 import { PitchPanel } from './Pitch';
 import { TakesPanel, VoicePanel } from './Panels';
 import { SoundsPanel } from './Sounds';
 import { StudioSettings } from './Settings';
 import { Ruler, Tracks } from './Timeline';
 import { KeptScroll } from '../ui/keep';
+import { useScreen } from '../ui/screen';
 
 // The studio: four tabs on top, the song in the middle, the controls below.
 
 export function StudioScreen() {
-  const v = useStudio(), nav = useNav(), st = studio(), leaving = useRef(false), wide = useRef(0); wide.current = useWindowDimensions().width;
-  const edge = useSafeAreaInsets(), keys = useKeyboard();
+  const v = useStudio(), nav = useNav(), st = studio(), leaving = useRef(false), wide = useRef(0); wide.current = useScreen().width;
+  const edge = useSafeAreaInsets(), keys = useKeyboard(), room = useScreen(), flat = room.wide;
   const leave = async () => {
     if (leaving.current) return;
     leaving.current = true;
@@ -67,25 +68,26 @@ export function StudioScreen() {
   // A dot says that there is something behind the sign already: a recording, effects that are on, a tuned voice.
   const active: Record<string, boolean> = { voice: track?.role === 'voice' && track.clips.length > 0, effects: !!track && fxOn(track), pitch: !!track && tuned(track) };
   // The effects of a track, one by one, have the whole screen. The controls stay where the thumb is.
-  if (v.tab === 'tracks' && v.panel === 'effects' && v.rack) return <Come key="rack" from={60} style={u.grow}><View style={[u.grow, { paddingTop: edge.top ? 0 : 6, paddingBottom: edge.bottom || keys ? 0 : 6 }]}><View style={[u.grow, { overflow: 'hidden' }]}><Rack /></View>{!keys && v.writing && <Writing />}{!keys && v.strip && <TrackStrip standing={false} />}{!keys && <Transport />}</View></Come>;
-  const standing = stands(v);
+  if (v.tab === 'tracks' && v.panel === 'effects' && v.rack) return flat ? <Come key="rack" from={60} style={u.grow}><View style={[u.grow, { flexDirection: 'row' }]}><View style={[u.grow, { overflow: 'hidden' }]}><View style={[u.grow, v.strip && { marginLeft: STANDING }]}><Rack /></View>{!keys && v.writing && <Writing />}{v.strip && <TrackStrip standing />}</View>{!keys && <Transport side />}</View></Come> : <Come key="rack" from={60} style={u.grow}><View style={[u.grow, { paddingTop: edge.top ? 0 : 6, paddingBottom: edge.bottom || keys ? 0 : 6 }]}><View style={[u.grow, { overflow: 'hidden' }]}><Rack /></View>{!keys && v.writing && <Writing />}{!keys && v.strip && <TrackStrip standing={false} />}{!keys && <Transport />}</View></Come>;
+  const standing = stands(v) || (flat && v.strip && v.tab === 'tracks' && !v.mixer);
+  const tabs = <Pills style={s.tabs} mark={{ borderRadius: 18, backgroundColor: C.brand }} value={v.tab} onPick={(name) => { engine.feel(); st.closeTool(); st.set({ tab: name as Tab, regionId: '' }); }} items={TABS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: flat ? (room.width < 760 ? s.smaller : s.small) : s.tab, face: (on) => <Icon name={icon} size={flat ? 19 : undefined} color={on ? C.ink : C.white} /> }))} />;
+  const pills = <Pills style={s.pills} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: flat ? (room.width < 760 ? s.smaller : s.small) : s.pill, face: (on) => <><Icon name={icon} size={flat ? 19 : 21} color={on ? C.black : C.white} />{active[id] && <View style={[s.pillDot, flat && { right: 6, top: 5 }, { backgroundColor: on ? C.black : track ? colorOfTrack(track) : C.brand }]} />}</> }))} />;
+  const exit = <Round icon="back" label="Leave the studio" onPress={leave} />, out = <Round icon="share" label="Export" disabled={recording} onPress={async () => { await st.stop(); nav.go({ name: 'export' }); }} />;
+  const ears = !recording && <Tap label="Hear yourself. Comes later" onPress={() => { engine.feel(); void st.stop().then(() => nav.go({ name: 'later', id: 'hearing' })); }} style={s.ears}><Icon name="phones" size={21} color={C.soft} /><Txt style={{ fontSize: 10, fontWeight: '700', color: C.soft }}>Later</Txt></Tap>;
   return (
-    <View style={[u.grow, { paddingTop: edge.top ? 0 : 8, paddingBottom: edge.bottom || keys ? 0 : 6 }]}>
-      <View style={s.head}>
-        <Round icon="back" label="Leave the studio" onPress={leave} />
-        <Pills style={s.tabs} mark={{ borderRadius: 18, backgroundColor: C.brand }} value={v.tab} onPick={(name) => { engine.feel(); st.closeTool(); st.set({ tab: name as Tab, regionId: '' }); }} items={TABS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: s.tab, face: (on) => <Icon name={icon} color={on ? C.ink : C.white} /> }))} />
-        <Round icon="share" label="Export" disabled={recording} onPress={async () => { await st.stop(); nav.go({ name: 'export' }); }} />
-      </View>
-      {(v.tab === 'tracks' || v.tab === 'lyrics' || (v.tab === 'advanced' && v.page === 'automation')) && <Ruler />}
+    <View style={[u.grow, { paddingTop: edge.top ? 0 : flat ? 4 : 8, paddingBottom: edge.bottom || keys || flat ? 0 : 6 }]}>
+      {/* Sideways there is little height, so everything around the song fits in one row. While typing, the words need all of it. */}
+      {!flat ? <View style={s.head}>{exit}{tabs}{out}</View> : !keys && <View style={[s.flat, room.width < 760 && { gap: 4, paddingHorizontal: 4 }]}>{exit}{tabs}{v.tab === 'tracks' && !v.fix && pills}<View style={u.grow} />{v.tab === 'tracks' && room.width > 850 && ears}<Transport />{out}</View>}
+      {!(flat && (keys || (v.tab === 'tracks' && (v.mixer || (v.panel && v.panel !== 'voice'))))) && (v.tab === 'tracks' || v.tab === 'lyrics' || (v.tab === 'advanced' && v.page === 'automation')) && <Ruler />}
       <View style={[u.grow, { overflow: 'hidden' }]}>
         {v.tab !== 'tracks' ? <Come key={v.tab} from={26} style={u.grow}>{v.tab === 'lyrics' ? <Lyrics /> : v.tab === 'settings' ? <StudioSettings /> : <Advanced />}</Come>
           : v.panel ? <SlidePanel under={<Tracks />}><View style={u.grow}>{v.panel === 'voice' ? <VoicePanel /> : v.panel === 'effects' ? <EffectsPanel /> : v.panel === 'pitch' ? <PitchPanel /> : v.panel === 'master' ? <MasteringPanel /> : v.panel === 'tuner' ? <TunerPanel /> : v.panel === 'sounds' ? <SoundsPanel /> : <TakesPanel />}</View></SlidePanel>
           : <><Tracks />{v.mixer && <SlideMixer><Mixer /></SlideMixer>}</>}
         {standing && <TrackStrip standing />}
       </View>
-      {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && <View style={s.voice}><Pills style={s.pills} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: s.pill, face: (on) => <><Icon name={icon} size={21} color={on ? C.black : C.white} />{active[id] && <View style={[s.pillDot, { backgroundColor: on ? C.black : track ? colorOfTrack(track) : C.brand }]} />}</> }))} /><View style={u.grow} />{!recording && <Tap label="Hear yourself. Comes later" onPress={() => { engine.feel(); void st.stop().then(() => nav.go({ name: 'later', id: 'hearing' })); }} style={s.ears}><Icon name="phones" size={21} color={C.soft} /><Txt style={{ fontSize: 10, fontWeight: '700', color: C.soft }}>Later</Txt></Tap>}</View>}
+      {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && !flat && <View style={s.voice}>{pills}<View style={u.grow} />{ears}</View>}
       {!keys && v.strip && !standing && <TrackStrip standing={false} />}
-      {!keys && <Transport />}</>}
+      {!keys && !flat && <Transport />}</>}
     </View>
   );
 }
@@ -99,17 +101,17 @@ function FixBar() {
   const v = useStudio(), st = studio(), recording = v.mode === 'recording', playing = v.mode === 'playing';
   return <View style={s.fix}><Bare icon="back" label="The line before" disabled={recording} onPress={() => void st.stepFix(-1)} /><View style={{ flex: 1, alignItems: 'center' }}><Txt style={{ fontWeight: '700' }}>{recording ? (v.counting ? String(v.counting) : 'Sing the red line') : 'Sing this line'}</Txt></View><Bare icon="right" label="The next line" disabled={recording} onPress={() => void st.stepFix(1)} /><Bare icon={playing ? 'stop' : 'phones'} label={playing ? 'Stop' : 'Hear this line'} disabled={recording} onPress={st.hearFix} /><Button label="Done" disabled={recording} onPress={st.closeFix} style={{ minHeight: 36, height: 36, paddingHorizontal: 14 }} /></View>;
 }
-function Transport() {
-  const [clicks, setClicks] = useState(false), v = useStudio(), st = studio(), recording = v.mode === 'recording', playing = v.mode === 'playing', { width } = useWindowDimensions(), mixing = v.mixer && v.tab === 'tracks' && !v.panel, over = v.tab !== 'tracks' || ['voice', 'effects', 'pitch'].includes(v.panel);
+function Transport({ side }: { /** Standing at the right end, for the rack when the phone lies. */ side?: boolean }) {
+  const [clicks, setClicks] = useState(false), v = useStudio(), st = studio(), recording = v.mode === 'recording', playing = v.mode === 'playing', { width, wide } = useScreen(), tight = wide && !side && width < 760 ? s.tight : undefined, mixing = v.mixer && v.tab === 'tracks' && !v.panel, over = (!wide && v.tab !== 'tracks') || ['voice', 'effects', 'pitch'].includes(v.panel);
   return (
-    <View style={s.transport}>
-      <Bare icon="mixer" label="Mixer" on={mixing || v.strip} disabled={recording} onPress={() => { if (mixing) closeMixer(width); else if (over && v.project.tracks.length) st.set({ strip: !v.strip }); else st.set({ mixer: true, tab: 'tracks', panel: '', regionId: '' }); }} />
-      <Bare icon="undo" label="Undo" disabled={!v.canUndo || recording} onPress={st.undo} />
-      <Bare icon="spot" label="Back to where you were, and from there to the beginning" disabled={recording} onPress={st.toMark} />
+    <View style={side ? s.side : [s.transport, wide && s.transportFlat]}>
+      <Bare style={tight} icon="mixer" label="Mixer" on={mixing || v.strip} disabled={recording} onPress={() => { if (mixing) closeMixer(width); else if (over && v.project.tracks.length) st.set({ strip: !v.strip }); else st.set({ mixer: true, tab: 'tracks', panel: '', regionId: '' }); }} />
+      <Bare style={tight} icon="undo" label="Undo" disabled={!v.canUndo || recording} onPress={st.undo} />
+      <Bare style={tight} icon="spot" label="Back to where you were, and from there to the beginning" disabled={recording} onPress={st.toMark} />
       {recording ? <Tap label="Stop recording" onPress={() => { engine.feel('press'); void st.stop(); }} style={[s.rec, { backgroundColor: C.brandDark }]}><Icon name="stop" size={22} color={C.brand} /></Tap> : <Tap label="Record" onPress={() => { engine.feel('press'); void st.record(); }} style={s.rec} />}
-      <Bare icon={playing ? 'stop' : 'play'} size={23} label={playing ? 'Stop' : 'Play'} disabled={recording} onPress={() => st.toggle()} />
-      <Bare icon="redo" label="Redo" disabled={!v.canRedo || recording} onPress={st.redo} />
-      <Tap label={v.click ? 'Metronome is on. Hold for its sound' : 'Metronome is off. Hold for its sound'} onPress={st.toggleClick} onLongPress={(x, y) => { anchorAt(x, y); setClicks(true); }} style={u.bare}><Icon name="metro" size={20} color={v.click ? C.brand : C.white} /></Tap>
+      <Bare style={tight} icon={playing ? 'stop' : 'play'} size={23} label={playing ? 'Stop' : 'Play'} disabled={recording} onPress={() => st.toggle()} />
+      <Bare style={tight} icon="redo" label="Redo" disabled={!v.canRedo || recording} onPress={st.redo} />
+      <Tap label={v.click ? 'Metronome is on. Hold for its sound' : 'Metronome is off. Hold for its sound'} onPress={st.toggleClick} onLongPress={(x, y) => { anchorAt(x, y); setClicks(true); }} style={[u.bare, tight]}><Icon name="metro" size={20} color={v.click ? C.brand : C.white} /></Tap>
       <Menu pop title="Metronome" onClose={() => setClicks(false)} items={clicks ? CLICKS.map((x) => ({ label: x.name, on: (v.settings.clickSound ?? 'beep') === x.id, stay: true, onPress: () => void st.setClickSound(x.id) })) : null} />
     </View>
   );
@@ -169,6 +171,7 @@ function LyricBox({ item, write, typing: open, onPlace, onLine, onFocus, onLabel
 }
 
 const s = StyleSheet.create({
+  tight: { width: 36 }, smaller: { width: 35, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' }, flat: { height: 46, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }, small: { width: 44, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' }, transportFlat: { height: 46, paddingHorizontal: 0, paddingBottom: 0, gap: 0 }, side: { width: 54, paddingVertical: 4, alignItems: 'center', justifyContent: 'space-between' },
   head: { height: 56, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, tabs: { flexDirection: 'row', padding: 2, borderRadius: 21, backgroundColor: C.glass }, tab: { width: 52, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   writing: { height: 34, marginHorizontal: 12, marginBottom: 4, borderRadius: 17, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 9, backgroundColor: '#2A1212' }, fix: { height: 48, paddingLeft: 4, paddingRight: 12, flexDirection: 'row', alignItems: 'center' },
   ears: { height: 42, minWidth: 48, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 5 }, voice: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 6, flexDirection: 'row' }, pills: { flexDirection: 'row', padding: 2, borderRadius: 22, backgroundColor: C.glass }, pill: { width: 58, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' }, pillDot: { position: 'absolute', right: 10, top: 7, width: 7, height: 7, borderRadius: 4, backgroundColor: C.brand },

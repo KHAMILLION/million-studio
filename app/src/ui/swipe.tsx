@@ -3,11 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, PanResponder, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
+import { Animated, Easing, PanResponder, StyleSheet, View, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
 
 import { engine } from '../engine';
 import { Tap } from './parts';
 import { C } from './theme';
+import { useScreen } from './screen';
 
 // What a finger expects to work without being told: a menu can be slid along,
 // and a page can be pushed aside. Every one of these also has its button.
@@ -65,7 +66,7 @@ export const Sideways = ({ children, style }: { children: ReactNode; style?: Sty
 
 /** A page that can be pushed aside for the one before or after it. `at` says which one is shown. */
 export function Pages({ at, count, onGo, onEdge, children, style }: { at: number; count: number; onGo: (at: number) => void; /** Pushed past the first (-1) or the last (1) one. */ onEdge?: (by: -1 | 1) => void; children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  const { width } = useWindowDimensions(), x = useRef(new Animated.Value(0)).current, before = useRef(at), act = useRef({ at, count, onGo, onEdge, width }); act.current = { at, count, onGo, onEdge, width };
+  const { width } = useScreen(), x = useRef(new Animated.Value(0)).current, before = useRef(at), act = useRef({ at, count, onGo, onEdge, width }); act.current = { at, count, onGo, onEdge, width };
   const back = () => Animated.timing(x, { toValue: 0, duration: 170, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   // A new page comes in from its own side, also when its button was used.
   useEffect(() => { if (before.current === at) return; const from = at > before.current ? 1 : -1; before.current = at; x.setValue(from * act.current.width * 0.32); back(); }, [at]);

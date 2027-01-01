@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Animated, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { engine } from '../engine';
@@ -18,6 +18,7 @@ import { AskName, Bare, Button, Dots, Menu, Tap, Txt, u } from './parts';
 import { SearchField } from './SearchField';
 import { Sideways } from './swipe';
 import { C } from './theme';
+import { useScreen } from './screen';
 
 // The button with ready settings, the same in every tool. It opens a list over
 // the lower half, so what is being changed stays in sight above it. A tap puts
@@ -52,7 +53,7 @@ interface Props<T extends ReadyItem> {
   small?: boolean;
 }
 export function Ready<T extends ReadyItem>(props: Props<T>) {
-  const [open, setOpen] = useState(false), narrow = useWindowDimensions().width < 345, name = `Presets for ${props.title}`;
+  const [open, setOpen] = useState(false), narrow = useScreen().width < 345, name = `Presets for ${props.title}`;
   return <>
     <Tap label={name} disabled={props.disabled} onPress={() => { engine.feel(); props.begin?.(); setOpen(true); }} style={props.small ? u.bare : [s.button, narrow && { paddingHorizontal: 10 }]}>{(props.small || !narrow) && <Icon name="list" size={props.small ? 20 : 16} />}{!props.small && <Txt style={{ fontSize: 13, fontWeight: '700' }}>Presets</Txt>}</Tap>
     {open && <ReadyList {...props} onClose={() => setOpen(false)} />}
@@ -60,7 +61,7 @@ export function Ready<T extends ReadyItem>(props: Props<T>) {
 }
 const seek = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
 function ReadyList<T extends ReadyItem>({ kind, title, items, groups, now, color = C.brand, put, what = 'Chose a preset', after, run, drop, play, above, own, mine, face, onClose }: Props<T> & { onClose: () => void }) {
-  const v = useStudio(), st = studio(), { height } = useWindowDimensions(), { bottom } = useSafeAreaInsets(), come = useComing(COMING), [group, setGroup] = useKept(`ready/${kind}`, 'All'), [find, setFind] = useState<string | null>(null);
+  const v = useStudio(), st = studio(), { height, width, wide } = useScreen(), side = wide ? Math.max(0, (width - 620) / 2) : 0, { bottom } = useSafeAreaInsets(), come = useComing(COMING), [group, setGroup] = useKept(`ready/${kind}`, 'All'), [find, setFind] = useState<string | null>(null);
   const [on, setOn] = useState(now ?? ''), [tried, setTried] = useState(false), [naming, setNaming] = useState<{ id: string; text: string } | null>(null), [menu, setMenu] = useState<T | null>(null), over = useRef(false);
   const kept = own ? st.ownOf(kind).map(own) : [], all = [...kept, ...items], loved = v.settings.loved ?? [], star = (x: T) => `${kind}:${x.id}`;
   // Whatever way the list goes, what was chosen stays, as one step for Undo. Only the cross brings back the old.
@@ -74,7 +75,7 @@ function ReadyList<T extends ReadyItem>({ kind, title, items, groups, now, color
   return (
     <Layer onBack={() => close(true)}>
       <Pressable style={StyleSheet.absoluteFill} onPress={() => close(true)} accessibilityLabel="Close presets" />
-      <Animated.View style={[s.sheet, { height: Math.round(height * (find !== null ? 0.9 : 0.58)), paddingBottom: bottom, transform: [{ translateY: come.interpolate({ inputRange: [0, 1], outputRange: [height * 0.4, 0] }) }] }]}>
+      <Animated.View style={[s.sheet, { left: side, right: side, height: Math.round(height * (wide ? 0.86 : find !== null ? 0.9 : 0.58)), paddingBottom: bottom, transform: [{ translateY: come.interpolate({ inputRange: [0, 1], outputRange: [height * 0.4, 0] }) }] }]}>
         <View style={s.top}>
           <Bare icon="x" label={tried ? 'Put it back' : 'Close'} onPress={() => close(false)} />
           <Txt lines={1} style={s.title}>{title}</Txt>

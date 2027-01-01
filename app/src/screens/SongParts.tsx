@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { PanResponder, StyleSheet, View } from 'react-native';
 
 import { crossed, framesPerBeat, snapLine } from '../edit';
 import { engine } from '../engine';
@@ -16,6 +16,7 @@ import { glow, piece, scene } from '../ui/scene';
 import { SongCanvas } from '../ui/SongCanvas';
 import { C, shade } from '../ui/theme';
 import { clockText, RATE } from '../ui/time';
+import { fingerX, useScreen } from '../ui/screen';
 
 // The parts of the song under the ruler: Intro, Verse, Chorus. They are handled
 // like clips: a tap chooses one, a chosen one goes with the finger and has ends
@@ -28,7 +29,7 @@ const LIFT = 300, OPEN = 560; // ms until a held part is lifted, and until its m
 const END = 20; // how close to an end of the chosen part a finger pulls it
 
 export function PartStrip() {
-  const v = useStudio(), st = studio(), { width } = useWindowDimensions(), scale = v.zoom / RATE, middle = width / 2, p = v.project, [menu, setMenu] = useState(''), [chosen, setChosen] = useState(''), [held, setHeld] = useState<{ id: string; start: number; end: number } | null>(null);
+  const v = useStudio(), st = studio(), { width } = useScreen(), scale = v.zoom / RATE, middle = width / 2, p = v.project, [menu, setMenu] = useState(''), [chosen, setChosen] = useState(''), [held, setHeld] = useState<{ id: string; start: number; end: number } | null>(null);
   const shown = held ? setPart(p, held.id, held.start, held.end) : p, act = useRef({ p, scale, middle, chosen }); act.current = { p, scale, middle, chosen };
   // A clip that is chosen takes over.
   useEffect(() => { if (v.regionId || v.many.length) setChosen(''); }, [v.regionId, v.many.length]);
@@ -43,7 +44,7 @@ export function PartStrip() {
       onStartShouldSetPanResponder: () => true, onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (e) => {
         const a = act.current, { pageX, pageY } = e.nativeEvent, all = partsOf(a.p); mode = ''; want = ''; finger.reset(); gliding = st.grab(); from = st.clock.position;
-        const at = from + (pageX - a.middle) / a.scale, near = END / a.scale, mine = all.find((x) => x.id === a.chosen), inner = mine ? Math.min(near, mine.lengthFrames / 3.5) : 0;
+        const at = from + (fingerX(e) - a.middle) / a.scale, near = END / a.scale, mine = all.find((x) => x.id === a.chosen), inner = mine ? Math.min(near, mine.lengthFrames / 3.5) : 0;
         part = mine && at > mine.startFrame - near && at < partEnd(mine) + near ? mine : all.find((x) => at >= x.startFrame && at < partEnd(x)) ?? null;
         if (part && part === mine) want = at < mine.startFrame + inner ? 'left' : at > partEnd(mine) - inner ? 'right' : 'move';
         waits = false;

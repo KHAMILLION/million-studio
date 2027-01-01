@@ -4,7 +4,7 @@
     "slug": "million-studio-poc",
     "scheme": "millionstudio-poc",
     "version": "0.17.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "userInterfaceStyle": "dark",
     "platforms": ["android"],
     "icon": "./assets/icon.png",

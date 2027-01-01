@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { PanResponder, StyleSheet, View } from 'react-native';
 
 import { crossed, findRegion, framesPerBar, framesPerBeat, loopOf, moveRegion, moveRegionTo, moveRegions, reachOf, regions, rejoin, snapLine, splitRegion, treatmentOf, trimRegion, type Loop, type Region } from '../edit';
 import { fxOn } from '../effects';
@@ -30,6 +30,7 @@ import { DotTools, LaneChip, LaneView, LANE } from './Lines';
 import { PartStrip, PartsMenu } from './SongParts';
 import { TrackMenu } from './TrackMenu';
 import { KeptScroll } from '../ui/keep';
+import { fingerX, useScreen } from '../ui/screen';
 
 // The timeline. The line in the middle stands still and the song moves under
 // it. One finger moves through the song, two fingers zoom, press and hold
@@ -60,7 +61,7 @@ function useMark(): number {
 }
 /** The numbers of the bars above the tracks, and the loop: a bar to tap on or off, move and stretch. No lines here, they stand behind the clips. */
 export function Ruler() {
-  const v = useStudio(), { width } = useWindowDimensions(), scale = v.zoom / RATE, middle = width / 2, p = v.project, back = useMark();
+  const v = useStudio(), { width } = useScreen(), scale = v.zoom / RATE, middle = width / 2, p = v.project, back = useMark();
   const [held, setHeld] = useState<Loop | null>(null), fix = v.fix, loop = held ?? (fix ? { on: true, start: fix.start, end: fix.end } : loopOf(p)), [ask, setAsk] = useState<{ fresh?: boolean } | null>(null);
   const now = useRef({ p, scale, middle }); now.current = { p, scale, middle };
   const hands = useMemo(() => {
@@ -81,7 +82,7 @@ export function Ruler() {
       onPanResponderGrant: (e) => {
         const n = now.current;
         gliding = studio().grab(); finger.reset();
-        was = marked(); mode = ''; const { pageX, pageY } = e.nativeEvent; from = studio().clock.position; at = from + (pageX - n.middle) / n.scale;
+        was = marked(); mode = ''; const { pageX, pageY } = e.nativeEvent; from = studio().clock.position; at = from + (fingerX(e) - n.middle) / n.scale;
         const long = was.end - was.start, out = REACH / n.scale, inside = Math.min(EDGE / n.scale, long / 3), mid = (was.start + was.end) / 2;
         if (was.on && studio().view.mode !== 'recording' && at > was.start - out && at < was.end + out) {
           // However small the loop is, there is room beside it to take hold of its ends.
@@ -146,7 +147,7 @@ type Box = { from: number; to: number; top: number; bottom: number };
 const onPill = (x: number, takes: number): boolean => x > 0 && x < 54 + String(takes).length * 7;
 
 export function Tracks() {
-  const v = useStudio(), nav = useNav(), { width } = useWindowDimensions(), scale = v.zoom / RATE, middle = width / 2;
+  const v = useStudio(), nav = useNav(), { width } = useScreen(), scale = v.zoom / RATE, middle = width / 2;
   const [held, setHeld] = useState<Held | null>(null), [box, setBox] = useState<Box | null>(null), [scroll, setScroll] = useState(0), [tall, setTall] = useState(400), [across, setAcross] = useState(false), [trackMenu, setTrackMenu] = useState('');
   // Groups and shared effects have no sound of their own, so they stand in the mixer and not here. They come last in the song, so a row is also the place of its track.
   const list = useMemo(() => soundTracks(v.project), [v.project]), rows = useMemo(() => list.map((t) => regions(v.project, t)), [v.project, list]);
@@ -208,7 +209,7 @@ export function Tracks() {
       onPanResponderGrant: (e) => {
         const now = act.current;
         gliding = studio().grab(); finger.reset(); last = 0; ready = false;
-        mode = ''; x0 = e.nativeEvent.pageX; y0 = e.nativeEvent.locationY; from = studio().clock.position; row = now.tops.findIndex((y, i) => y0 >= y && y0 < (now.tops[i + 1] ?? Infinity) && y0 < y + ROW); if (row < 0) row = now.list.length;
+        mode = ''; x0 = fingerX(e); y0 = e.nativeEvent.locationY; from = studio().clock.position; row = now.tops.findIndex((y, i) => y0 >= y && y0 < (now.tops[i + 1] ?? Infinity) && y0 < y + ROW); if (row < 0) row = now.list.length;
         const at = from + (x0 - now.middle) / now.scale, near = EDGE / now.scale, { pageX, pageY } = e.nativeEvent;
         region = [...(now.rows[row] ?? [])].reverse().find((r) => at >= r.start && at <= r.end) ?? null;
         // While a clip tool is open, a finger only moves the song.
@@ -273,6 +274,7 @@ export function Tracks() {
   // The tools stand under the chosen clip, or under the empty place where a copied clip can go.
   const toolRow = chosen ? chosenRow : many.size ? lowest : v.spot && v.copied && v.mode !== 'recording' ? list.findIndex((t) => t.id === v.trackId) : -1;
   let toolsTop = (tops[toolRow] ?? 0) + ROW - scroll + 6;
+  const low = toolsTop > tall - 104, clear = low ? { right: 66 } : undefined; // beside the round button
   if (toolsTop > tall - 50) toolsTop = (tops[toolRow] ?? 0) - scroll - 48;
   const seen = useShapes(p, p.assets.map((a) => a.id)), linesIn = list.some((t) => linesOf(t).length);
   // Everything that lies on the time of the song, from the back to the front.
@@ -304,12 +306,12 @@ export function Tracks() {
       <Playhead needed={!!chosen || !!v.tool || toolRow >= 0} />
       {empty && <View pointerEvents="box-none" style={[s.empty, { top: Math.min(tall - 170, bottom + 90) }]}><View style={u.pair}><Button label="Import a beat" icon="note" onPress={() => st.importFile()} /><Button label="Record" icon="mic" onPress={() => { if (!p.tracks.some((t) => t.role === 'voice')) st.addVoice(); st.set({ panel: 'voice' }); }} /></View></View>}
       {(chosen || many.size > 0) && !held && !box && !v.tool && (
-        <View style={[s.tools, { top: Math.max(4, toolsTop) }]}>
+        <View style={[s.tools, { top: Math.max(4, toolsTop) }, clear]}>
           <ClipButtons chosen={chosen} />
         </View>
       )}
       <DotTools top={(id, target) => { const i = list.findIndex((t) => t.id === id), k = i < 0 ? -1 : linesOf(list[i]).indexOf(target), y = (tops[i] ?? 0) + ROW + k * LANE - scroll; return k < 0 ? null : y + LANE + 50 < tall ? y + LANE + 4 : y - 48; }} />
-      {!chosen && !many.size && toolRow >= 0 && !held && !v.tool && <View style={[s.tools, { top: Math.max(4, toolsTop) }]}><Tap label="Paste at the line" onPress={st.paste} style={s.paste}><Icon name="put" color={C.brand} /><Txt style={{ fontWeight: '600', fontSize: 14 }}>Paste</Txt></Tap></View>}
+      {!chosen && !many.size && toolRow >= 0 && !held && !v.tool && <View style={[s.tools, { top: Math.max(4, toolsTop) }, clear]}><Tap label="Paste at the line" onPress={st.paste} style={s.paste}><Icon name="put" color={C.brand} /><Txt style={{ fontWeight: '600', fontSize: 14 }}>Paste</Txt></Tap></View>}
       {!empty && !v.tool && <View style={s.bring}><Round icon="note" label="Import a sound" size={46} onPress={() => st.importFile()} /></View>}
       <TrackMenu trackId={trackMenu} onClose={() => setTrackMenu('')} />
     </View>
@@ -375,7 +377,7 @@ export function LaneTools() {
  * here is moved in the song.
  */
 export function TrackLane({ track, height, dim, paged, still }: { track: Track | undefined; height: number; dim?: boolean; /** It stands in a page that scrolls up and down. */ paged?: boolean; /** Only to look at and to move through. */ still?: boolean }) {
-  const v = useStudio(), { width } = useWindowDimensions(), scale = v.zoom / RATE, middle = width / 2, [held, setHeld] = useState<Held | null>(null), bar = height > 90 ? 19 : 14, pad = height > 90 ? 8 : 2;
+  const v = useStudio(), { width } = useScreen(), scale = v.zoom / RATE, middle = width / 2, [held, setHeld] = useState<Held | null>(null), bar = height > 90 ? 19 : 14, pad = height > 90 ? 8 : 2;
   useShapes(v.project, v.project.assets.map((a) => a.id));
   const list = useMemo(() => (track ? regions(v.project, track) : []), [v.project, track]), chosen = v.mode === 'recording' || still ? null : list.find((r) => r.id === v.regionId) ?? null, act = useRef({ v, list, scale, middle, chosen, track, paged, still, bar, pad }); act.current = { v, list, scale, middle, chosen, track, paged, still, bar, pad };
   const hands = useMemo(() => {
@@ -385,7 +387,7 @@ export function TrackLane({ track, height, dim, paged, still }: { track: Track |
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true, onPanResponderTerminationRequest: () => mode === '', onShouldBlockNativeResponder: () => !act.current.paged,
       onPanResponderGrant: (e) => {
-        const a = act.current; mode = ''; want = ''; last = 0; now = null; gliding = studio().grab(); finger.reset(); from = studio().clock.position; x0 = e.nativeEvent.pageX; at = from + (x0 - a.middle) / a.scale; y = e.nativeEvent.locationY;
+        const a = act.current; mode = ''; want = ''; last = 0; now = null; gliding = studio().grab(); finger.reset(); from = studio().clock.position; x0 = fingerX(e); at = from + (x0 - a.middle) / a.scale; y = e.nativeEvent.locationY;
         const c = a.chosen, near = EDGE / a.scale, inner = c ? Math.min(near, (c.end - c.start) / 3.5) : 0; region = c;
         if (a.v.tool || a.v.mode === 'recording' || gliding || a.still) return;
         if (c) want = at > c.start - near && at < c.start + inner ? 'left' : at > c.end - inner && at < c.end + near ? 'right' : at >= c.start && at <= c.end ? 'move' : '';

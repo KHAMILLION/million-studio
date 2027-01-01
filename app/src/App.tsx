@@ -2,9 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, BackHandler, Linking, PermissionsAndroid, StatusBar, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+
+import { giveWidth, useScreen } from './ui/screen';
 
 import { cloud } from './drive';
 import { NavContext, type Screen } from './nav';
@@ -83,8 +85,8 @@ export default function App() {
   const st0 = useStudio().settings, keys = useKeyboard(), full = useRef(0), [high, setHigh] = useState(0), covered = keys ? Math.max(0, keys - (full.current - high)) : 0;
   return (
     <SafeAreaProvider>
-      <View style={{ flex: 1, backgroundColor: C.black }} onLayout={(e) => { const h = e.nativeEvent.layout.height; if (!keys || h > full.current) full.current = h; setHigh(h); }}>
-      <SafeAreaView style={[s.screen, covered > 0 && { marginBottom: covered }]}>
+      <View style={{ flex: 1, backgroundColor: C.black }} onLayout={(e) => { const h = e.nativeEvent.layout.height; if (!keys || h > full.current) full.current = h; setHigh(h); giveWidth(e.nativeEvent.layout.width); }}>
+      <Middle><SafeAreaView edges={EDGES} style={[s.screen, covered > 0 && { marginBottom: covered }]}>
         <StatusBar barStyle="light-content" />
         <NavContext.Provider value={nav}>
           <View style={{ flex: 1 }}>
@@ -97,7 +99,7 @@ export default function App() {
           {/* These reach under Android's own bars. */}
           {listening && <FullPlayer />}{top && <Received stack={stack} />}<LayerHost /><Asking />
         </NavContext.Provider>
-      </SafeAreaView>
+      </SafeAreaView></Middle>
       </View>
       {/* Over the whole screen, so the logo stands exactly where Android showed it. */}
       {!top && <View style={s.opening}><Logo />{opening ? <Txt style={s.openingText}>{opening}</Txt> : null}</View>}
@@ -120,6 +122,10 @@ async function automaticTest(): Promise<void> {
   const text = JSON.stringify(r), size = 900, all = Math.ceil(text.length / size);
   for (let i = 0; i < all; i++) console.log(`MILLION_RESULT ${i + 1}/${all} ${text.slice(i * size, (i + 1) * size)}|`);
 }
+
+/** Sideways, the same room stays free on the left and on the right. */
+const EDGES = ['top', 'bottom'] as const;
+function Middle({ children }: { children: ReactNode }) { const { pad } = useScreen(); return <View style={{ flex: 1, paddingHorizontal: pad }}>{children}</View>; }
 
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.black }, opening: { ...StyleSheet.absoluteFill, backgroundColor: C.black, alignItems: 'center', justifyContent: 'center' }, openingText: { position: 'absolute', left: 20, right: 20, top: '50%', marginTop: OPENING_SIZE / 2 + 30, textAlign: 'center', fontSize: 17, fontWeight: '600' },

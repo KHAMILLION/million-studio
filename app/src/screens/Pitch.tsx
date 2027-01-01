@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { PanResponder, ScrollView, StyleSheet, type LayoutChangeEvent, View, type ScrollViewInstance } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { engine } from '../engine';
@@ -27,6 +27,7 @@ import * as sc from '../ui/scene';
 import { SongCanvas } from '../ui/SongCanvas';
 import { placeName } from '../trail';
 import { KeptScroll } from '../ui/keep';
+import { fingerX, useScreen } from '../ui/screen';
 
 // Pitch correction. In front: the key, one knob and a style, which is all most
 // songs need. Behind "Advanced tuning": every other setting, and every sung
@@ -97,7 +98,7 @@ function usePlaced(p: Project, track: Track | undefined, sung: Map<string, SungL
 const NAMES = 34;
 /** The voice as notes over time. In the panel a small picture to look at, in the editor something to touch. */
 function NoteLane({ height, chosen, onChoose, onOpen }: { height: number; chosen?: string; onChoose?: (n: Placed | null) => void; onOpen?: () => void }) {
-  const v = useStudio(), p = v.project, { width } = useWindowDimensions(), scale = v.zoom / RATE, middle = width / 2, track = p.tracks.find((t) => t.id === v.trackId), edit = !!onChoose;
+  const v = useStudio(), p = v.project, { width } = useScreen(), scale = v.zoom / RATE, middle = width / 2, track = p.tracks.find((t) => t.id === v.trackId), edit = !!onChoose;
   const sung = useSung(p, track), notes = usePlaced(p, track, sung), key = keyOf(p, track), color = colorOfTrack(track), allowed = notesOf(key), [held, setHeld] = useState<{ id: string; note: number } | null>(null), off = (key?.cents ?? 0) / 100;
   // Everything that was sung fits in, with room to move a note up and down.
   const [low, high] = useMemo(() => {
@@ -117,7 +118,7 @@ function NoteLane({ height, chosen, onChoose, onOpen }: { height: number; chosen
       // The small picture stands in a page that scrolls, so it lets go of a finger that moves up or down.
       onStartShouldSetPanResponder: () => true, onPanResponderTerminationRequest: () => !act.current.onChoose && mode === '', onShouldBlockNativeResponder: () => !!act.current.onChoose,
       onPanResponderGrant: (e) => {
-        const now = act.current, { pageX: x, locationY: at } = e.nativeEvent;
+        const now = act.current, x = fingerX(e), at = e.nativeEvent.locationY;
         gliding = studio().grab(); finger.reset(); mode = ''; from = studio().clock.position; on = null;
         if (gliding || !now.onChoose) return;
         const frame = from + (x - now.middle) / now.scale, near = 8 / now.scale, midi = now.hi + 0.5 - at / now.row, reach = Math.max(1, 22 / now.row);
@@ -183,7 +184,7 @@ const up = (x: number) => 18 - 7 * Math.sin(x * 6.3), PICTURES: Record<string, s
 const signed = (x: number, digits = 0) => `${x > 0 ? '+' : x < 0 ? '-' : ''}${Math.abs(x).toFixed(digits)}`;
 
 export function PitchPanel() {
-  const v = useStudio(), st = studio(), track = v.project.tracks.find((t) => t.id === v.trackId), page = v.inner, beside = stands(v), setPage = (inner: Inner) => st.set({ inner }), [tall, setTall] = useState(0), level = useLined(track, 'tune/level', track?.tune?.level ?? NEW_TUNE.level);
+  const v = useStudio(), st = studio(), track = v.project.tracks.find((t) => t.id === v.trackId), page = v.inner, beside = stands(v), { wide: flat } = useScreen(), setPage = (inner: Inner) => st.set({ inner }), [tall, setTall] = useState(0), level = useLined(track, 'tune/level', track?.tune?.level ?? NEW_TUNE.level);
   if (!track || track.role === 'beat' || track.type !== 'audio') {
     const voices = v.project.tracks.filter((t) => t.role !== 'beat' && t.type === 'audio');
     return <View style={u.grow}><PanelTop title="Pitch" /><View style={{ padding: 20, gap: 10 }}><Txt style={{ fontSize: 19, fontWeight: '700', marginBottom: 6 }}>{voices.length ? 'Choose a voice' : 'Add a voice first'}</Txt>{voices.map((t) => <Button key={t.id} label={t.name} icon="mic" onPress={() => st.set({ trackId: t.id })} />)}</View></View>;
@@ -197,16 +198,17 @@ export function PitchPanel() {
       <PanelTop title={track.name} right={<>{on && <View style={{ marginRight: 4 }}><KnobDots name="Tuning" track={track.id} target="tune/level" note="In percent, from 0 to 100" text={String(Math.round(level * 100))} read={(n) => Math.max(0, Math.min(1, n / 100))} onSet={(n) => st.tune({ level: n })} noReset /></View>}<Toggle color={colorOfTrack(track)} label="Pitch correction" value={on} onChange={(x) => start({ on: x })} /></>} />
       {/* The knob takes the room the rest leaves, so nothing has to be scrolled to. */}
       <Beside>
-      <ScrollView onLayout={(e) => setTall(Math.round(e.nativeEvent.layout.height))} contentContainerStyle={{ flexGrow: 1, paddingBottom: 10 }}>
-        <View style={s.keys}><KeyRows track={track} /></View>
-        <View style={{ flexGrow: 1, justifyContent: 'space-evenly', gap: 14, paddingTop: 12 }}>
-          <View style={beside && { paddingTop: 38 }}>{tall > 0 && <BigKnob color={colorOfTrack(track)} label="Tuning" word={levelWord} rest={FIRST_LEVEL} size={Math.max(96, Math.min(188, tall - 306 - (beside ? 34 : 0)))} value={level} on={on} onChange={(level) => { if (track.tune) st.tune({ level }, true); }} onDone={(level) => start({ level })} />}<View style={s.find}><FindKey track={track.id} /></View></View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 10 }}>
+      {(() => {
+        const keys = <View style={s.keys}><KeyRows track={track} /></View>;
+        const knob = <View style={beside && !flat && { paddingTop: 38 }}>{tall > 0 && <BigKnob color={colorOfTrack(track)} label="Tuning" word={levelWord} rest={FIRST_LEVEL} size={flat ? Math.max(96, Math.min(188, tall - 76)) : Math.max(96, Math.min(188, tall - 306 - (beside ? 34 : 0)))} value={level} on={on} onChange={(level) => { if (track.tune) st.tune({ level }, true); }} onDone={(level) => start({ level })} />}{!flat && <View style={s.find}><FindKey track={track.id} /></View>}</View>;
+        const styles = <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 10 }}>
             {STYLES.map((x) => { const active = on && x.id === style.id; return <Tap key={x.id} label={x.name} on={active} onPress={() => { engine.feel(); if (active) st.tune({ on: false }); else void st.tuneStyle(x.id); }} style={{ width: 80, alignItems: 'center' }}><View style={[s.disc, active && { backgroundColor: colorOfTrack(track) }]}><Svg width={32} height={32} viewBox="0 0 36 36"><Path d={PICTURES[x.id]} stroke={active ? C.ink : C.white} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg></View><Txt lines={1} style={[s.discName, active && { color: C.white }]}>{x.name}</Txt></Tap>; })}
-          </ScrollView>
-          <Tap label="Advanced tuning" onPress={() => setPage('advanced')} style={s.more}><Icon name="mixer" size={17} /><Txt style={{ fontSize: 14, fontWeight: '600' }}>Advanced tuning</Txt>{isAdvanced(track.tune) && <View style={s.changed} />}</Tap>
-        </View>
-      </ScrollView>
+          </ScrollView>;
+        const more = <Tap label="Advanced tuning" onPress={() => setPage('advanced')} style={[s.more, flat && { flex: 1, height: 38, marginHorizontal: 0 }]}><Icon name="mixer" size={17} /><Txt style={{ fontSize: 14, fontWeight: '600' }}>Advanced tuning</Txt>{isAdvanced(track.tune) && <View style={s.changed} />}</Tap>;
+        const size = (e: LayoutChangeEvent) => setTall(Math.round(e.nativeEvent.layout.height));
+        return flat ? <View onLayout={size} style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}><View style={{ width: 226 }}>{knob}</View><ScrollView style={u.grow} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', gap: 10, paddingBottom: 6 }}>{keys}{styles}<View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12 }}>{more}<FindKey track={track.id} /></View></ScrollView></View>
+          : <ScrollView onLayout={size} contentContainerStyle={{ flexGrow: 1, paddingBottom: 10 }}>{keys}<View style={{ flexGrow: 1, justifyContent: 'space-evenly', gap: 14, paddingTop: 12 }}>{knob}{styles}{more}</View></ScrollView>;
+      })()}
       </Beside>
     </View>
   );
@@ -230,7 +232,7 @@ function KnobRow({ k, track }: { k: Knob; track: Track }) {
   );
 }
 function Advanced({ track, onClose, onNotes }: { track: Track; onClose: () => void; onNotes: () => void }) {
-  const st = studio(), { height } = useWindowDimensions(), tune = track.tune ?? NEW_TUNE, on = tuned(track), has = track.clips.length > 0, { amount, humanize, vibrato, tone, voicesDb } = NEW_TUNE;
+  const st = studio(), { height } = useScreen(), tune = track.tune ?? NEW_TUNE, on = tuned(track), has = track.clips.length > 0, { amount, humanize, vibrato, tone, voicesDb } = NEW_TUNE;
   return (
     <View style={u.grow}>
       <View style={s.editTop}><Bare icon="back" label="Back to pitch correction" onPress={onClose} /><Txt lines={1} style={[u.grow, { fontSize: 16, fontWeight: '700' }]}>Advanced tuning</Txt><HelpMark id="tuning" />

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { PanResponder, StyleSheet, View } from 'react-native';
 import Svg, { Line, Path, Rect } from 'react-native-svg';
 
 import { stretches } from '../arrange';
@@ -15,6 +15,7 @@ import { KeptScroll } from '../ui/keep';
 import { Bare, Button, Txt, u } from '../ui/parts';
 import { C, shade } from '../ui/theme';
 import { clockText, RATE } from '../ui/time';
+import { useScreen } from '../ui/screen';
 
 // Two looks at loudness: how loud every second of the song is, and how loud a
 // voice comes into the microphone.
@@ -29,7 +30,7 @@ type Levels = NonNullable<Awaited<ReturnType<ReturnType<typeof studio>['levels']
 /** The loudness of a stretch: the middle of what is heard there, without its silence. */
 const middle = (list: number[]): number => { const x = list.filter((v) => v > -50); return x.length ? 10 * Math.log10(x.reduce((n, v) => n + 10 ** (v / 10), 0) / x.length) : -100; };
 export function LevelHistory() {
-  const v = useStudio(), st = studio(), nav = useNav(), p = v.project, w = Math.min(useWindowDimensions().width, 560) - 28, [r, setR] = useState<Levels | null>(null), [failed, setFailed] = useState(false), [share, setShare] = useState(0), [at, setAt] = useState(-1);
+  const v = useStudio(), st = studio(), nav = useNav(), p = v.project, w = Math.min(useScreen().width, 560) - 28, [r, setR] = useState<Levels | null>(null), [failed, setFailed] = useState(false), [share, setShare] = useState(0), [at, setAt] = useState(-1);
   useEffect(() => { let here = true; const t = setInterval(() => setShare(engine.exportProgress()), 150); void st.levels().then((x) => { clearInterval(t); if (here) { if (x?.seconds.length) setR(x); else setFailed(true); } }); return () => { here = false; clearInterval(t); }; }, []);
   const list = r?.seconds ?? [], n = list.length, now = useRef({ n, w }); now.current = { n, w };
   const hands = useMemo(() => {
@@ -64,7 +65,7 @@ const LOOKS = 56, SUNG = -42; // bars on the picture; dB from which it is a voic
 const WORDS = { wait: ['Sing your loudest line', C.white], low: ['Come closer', C.warn], good: ['Good. Stay where you are', C.brand], high: ['Step back a little', C.bad] } as const;
 const MIC: Record<InputKind, string> = { phone: 'Microphone of the phone', earphones: 'Microphone of the earphones', usb: 'USB microphone' };
 export function InputLevel() {
-  const v = useStudio(), st = studio(), w = Math.min(useWindowDimensions().width, 560) - 28, [list, setList] = useState<number[]>([]), seen = useRef({ list: [] as number[], top: -120, sung: 0, room: [] as number[] }), [now, setNow] = useState({ top: -120, enough: false, room: -120, on: false });
+  const v = useStudio(), st = studio(), w = Math.min(useScreen().width, 560) - 28, [list, setList] = useState<number[]>([]), seen = useRef({ list: [] as number[], top: -120, sung: 0, room: [] as number[] }), [now, setNow] = useState({ top: -120, enough: false, room: -120, on: false });
   useEffect(() => {
     void st.inputLevel(true);
     const t = setInterval(() => {

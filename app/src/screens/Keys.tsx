@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
 import { findRegion } from '../edit';
 import { engine } from '../engine';
@@ -21,6 +21,7 @@ import { KeptScroll, useKept } from '../ui/keep';
 import { Num } from '../ui/Num';
 import { Bare, Button, Tap, Txt, u } from '../ui/parts';
 import { C, colorOfTrack, tint } from '../ui/theme';
+import { useScreen } from '../ui/screen';
 
 // Play on Keys: one sound becomes an instrument. Choose the sound, a chord for
 // every bar, and a pattern. Listen plays it alone, Put in the song lays one new
@@ -30,7 +31,7 @@ const LOW = 48, HIGH = 84, BLACK = [1, 3, 6, 8, 10], WHITE = 38;
 const isBlack = (n: number) => BLACK.includes(n % 12);
 
 function Keyboard({ notes, root, onKey, color, look }: { /** Changes when the chord is another one, not when one key of it is. */ look: number; notes: number[]; root: number; color: string; onKey: (n: number) => void }) {
-  const list = useRef<ScrollViewInstance>(null), all = Array.from({ length: HIGH - LOW + 1 }, (_, i) => LOW + i), whites = all.filter((n) => !isBlack(n)), place = (n: number) => whites.filter((w) => w < n).length * WHITE, { width } = useWindowDimensions();
+  const list = useRef<ScrollViewInstance>(null), all = Array.from({ length: HIGH - LOW + 1 }, (_, i) => LOW + i), whites = all.filter((n) => !isBlack(n)), place = (n: number) => whites.filter((w) => w < n).length * WHITE, { width } = useScreen();
   // The chord stands in the middle of what can be seen.
   const first = useRef(true);
   useEffect(() => { const from = notes.length ? place(notes[0]) : place(60), to = notes.length ? place(notes[notes.length - 1]) + WHITE : from + 8 * WHITE, x = Math.max(0, 14 + (from + to) / 2 - width / 2), t = setTimeout(() => list.current?.scrollTo({ x, animated: !first.current }), 0); first.current = false; return () => clearTimeout(t); }, [look]);

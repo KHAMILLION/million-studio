@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { PanResponder, ScrollView, StyleSheet, View } from 'react-native';
 
 import { CURVES, curveKey, setCurve, spread, TIMES } from '../curves';
 import { snapLine } from '../edit';
@@ -25,6 +25,7 @@ import { C, colorOfTrack, tint } from '../ui/theme';
 import { RATE } from '../ui/time';
 import { placeName } from '../trail';
 import { KeptScroll } from '../ui/keep';
+import { fingerX, useScreen } from '../ui/screen';
 
 // Automation: a line under a track that moves one of its knobs. A tap puts a
 // point, a finger moves it, a tap on a point opens its tools, and two taps take
@@ -41,7 +42,7 @@ function ValueNow({ points, g }: { points: AutomationPoint[]; g: Target }) {
 }
 
 export const LaneView = memo(function LaneView({ track, target, scale, top = 0, onBusy }: { track: Track; target: string; scale: number; top?: number; /** A finger holds a point, so the list has to stand still. */ onBusy: (on: boolean) => void }) {
-  const v = useStudio(), st = studio(), { width } = useWindowDimensions(), middle = width / 2, [live, setLive] = useState<{ points: AutomationPoint[]; at: number } | null>(null), g = targetOf(v.project, track, target);
+  const v = useStudio(), st = studio(), { width } = useScreen(), middle = width / 2, [live, setLive] = useState<{ points: AutomationPoint[]; at: number } | null>(null), g = targetOf(v.project, track, target);
   const points = live?.points ?? pointsOf(track, target), chosen = v.dot && v.dot.trackId === track.id && v.dot.target === target && !live ? v.dot.at : -1, act = useRef({ track, target, g, points, scale, middle, v }); act.current = { track, target, g, points: pointsOf(track, target), scale, middle, v };
   const hands = useMemo(() => {
     let mode: '' | 'point' | 'scrub' | 'done' = '', picked = -1, x0 = 0, y0 = 0, from = 0, begin = 0, gliding = false, tapped = 0, tappedAt = -1, last = 0, now: AutomationPoint[] = [], moved: AutomationPoint[] | null = null, sent = 0;
@@ -53,7 +54,7 @@ export const LaneView = memo(function LaneView({ track, target, scale, top = 0, 
     return PanResponder.create({
       onStartShouldSetPanResponder: () => !!act.current.g, onShouldBlockNativeResponder: () => false, onPanResponderTerminationRequest: () => mode === '' && picked < 0,
       onPanResponderGrant: (e) => {
-        gliding = st.grab(); finger.reset(); last = 0; mode = ''; x0 = e.nativeEvent.pageX; y0 = e.nativeEvent.locationY; from = st.clock.position; now = act.current.points; picked = -1;
+        gliding = st.grab(); finger.reset(); last = 0; mode = ''; x0 = fingerX(e); y0 = e.nativeEvent.locationY; from = st.clock.position; now = act.current.points; picked = -1;
         let near = REACH;
         if (act.current.v.mode !== 'recording' && !gliding) now.forEach((q, i) => { const d = Math.hypot(xOf(q.frame) - x0, (yOf(q) - y0) * 0.8); if (d < near) { near = d; picked = i; } });
         if (picked >= 0) onBusy(true);

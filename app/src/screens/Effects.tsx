@@ -4,7 +4,7 @@
 
 import * as Sharing from 'expo-sharing';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, Image, PanResponder, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { Animated, Image, PanResponder, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
 import { blendOf, changeEffect, clearEffects, fxOn, GROUPS, MOST_UNITS, moveEffect, noteName, paramsFor, placeOf, PRESETS, setBlend, settingOf, TABS, readyOf, unitOf, UNITS, USES, valueAt, type Knob, type Preset, type Unit, typed, typedIn } from '../effects';
 import { engine } from '../engine';
@@ -28,8 +28,9 @@ import { KnobDots } from '../ui/KnobDots';
 import { Num } from '../ui/Num';
 import { useLinedParams } from '../ui/lined';
 import { UnitPicture } from '../ui/Unit';
-import { Beside, useRoom } from './Mixer';
+import { Beside, STANDING, useRoom } from './Mixer';
 import { PanelTop } from './Panels';
+import { useScreen } from '../ui/screen';
 
 // Effects. In front: presets with a picture, and one blend. Behind the sliders
 // button: the chain itself, where every unit looks and turns like a real one.
@@ -79,11 +80,11 @@ const FRONT = ['star', 'My presets', ...TABS];
 export const findPresets = (all: Preset[], text: string): Preset[] => { const words = text.toLowerCase().split(/\s+/).filter(Boolean); return !words.length ? all : all.filter((x) => { const hay = `${x.name} ${x.about} ${x.words ?? ''} ${x.tabs.join(' ')} ${x.effects.map((e) => { const n = unitOf(e.type); return n ? `${n.name} ${n.kind}` : ''; }).join(' ')}`.toLowerCase(); return words.every((w) => hay.includes(w)); }); };
 
 export function EffectsPanel() {
-  const v = useStudio(), st = studio(), track = st.track(), width = useRoom(), { width: screen } = useWindowDimensions(), menu = usePresetMenu(), mine = st.chains(), loved = v.settings.loved ?? [], here = placeName(v), [find, setFind] = useKept<string | null>(`${here}find`, null);
+  const v = useStudio(), st = studio(), track = st.track(), whole = useRoom(), { width: screen, wide: flat } = useScreen(), width = flat ? whole - 304 : whole, menu = usePresetMenu(), mine = st.chains(), loved = v.settings.loved ?? [], here = placeName(v), [find, setFind] = useKept<string | null>(`${here}find`, null);
   const chosen = track ? st.presetById(track.preset?.id) : undefined, [tab, setTab] = useKept(`${here}tab`, chosen?.own ? 'My presets' : chosen?.tabs[0] ?? 'Vocal'), strip = useRef<ScrollViewInstance>(null), places = useRef(new Map<string, number>());
   useEffect(() => { const x = places.current.get(tab); if (x !== undefined) strip.current?.scrollTo({ x: Math.max(0, x - 60), animated: true }); }, [tab]);
   if (!track) return <View style={u.grow}><PanelTop title="Effects" /><Txt style={s.none}>Add a track first.</Txt></View>;
-  const on = fxOn(track), across = width < screen ? 2 : 3, size = Math.floor((width - 28 - 11 * (across - 1)) / across), all = [...mine, ...PRESETS];
+  const on = fxOn(track), across = flat ? Math.max(2, Math.floor((width - 17) / 117)) : width < screen ? 2 : 3, size = Math.floor((width - 28 - 11 * (across - 1)) / across), all = [...mine, ...PRESETS];
   const list = find !== null ? findPresets(all, find) : tab === 'star' ? all.filter((x) => loved.includes(x.id)) : tab === 'My presets' ? mine : PRESETS.filter((x) => x.tabs.includes(tab));
   const tile = (x: Preset) => { const active = track.preset?.id === x.id && on; return (
     <Tap key={x.id} label={x.name} on={active} onPress={() => { engine.feel(); st.choosePreset(x); }} onLongPress={(px, py) => { anchorAt(px, py); menu.show(x); }} style={{ width: size }}>
@@ -98,15 +99,15 @@ export function EffectsPanel() {
       <PanelTop title={track.name} right={<Bare icon="search" label="Search presets" onPress={() => setFind(find === null ? '' : null)} />} />
       {find !== null ? <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}><SearchField value={find} onChange={setFind} hint="Search presets" auto={!find} onClose={() => setFind(null)} /></View>
         : null}
-      <Beside>
+      <Beside><View style={[u.grow, flat && { flexDirection: 'row' }]}><View style={u.grow}>
       {find === null && <Sideways><ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={s.tabs}>
           {FRONT.map((x) => <View key={x} onLayout={(e) => { places.current.set(x, e.nativeEvent.layout.x); }}><Tap label={x === 'star' ? 'Favourites' : x} on={tab === x} onPress={() => { engine.feel(); setTab(x); }} style={[s.tab, tab === x && { borderColor: C.white }]}>{x === 'star' ? <Icon name={tab === x ? 'starred' : 'star'} size={20} /> : <Txt style={[s.tabText, tab === x && { color: C.white }]}>{x}</Txt>}</Tap></View>)}
         </ScrollView></Sideways>}
       <Pages at={find === null ? FRONT.indexOf(tab) : 0} count={find === null ? FRONT.length : 1} onGo={(i) => setTab(FRONT[i])}>
         <KeptScroll key={tab} id={`${here}${tab}`} contentContainerStyle={s.grid} keyboardShouldPersistTaps="handled">{own}{list.length ? list.map(tile) : <Txt style={s.empty}>{find ? 'Nothing found' : tab === 'star' ? 'No favourites yet' : 'Nothing saved yet'}</Txt>}</KeptScroll>
-      </Pages>
+      </Pages></View>
       {/* What is chosen, what is in it and how much of it. */}
-      <View style={s.now}>
+      <View style={[s.now, flat && { width: 282, alignSelf: 'flex-end' }]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           {has && <PresetCover name={chosen?.cover ?? 'lead'} size={48} radius={12} />}
           <View style={u.grow}><View style={{ flexDirection: 'row', alignItems: 'center', height: 24 }}><Txt lines={1} style={{ fontWeight: '700', fontSize: 16, flexShrink: 1 }}>{name}</Txt>{has && chosen && <Tap label={st.loves(chosen.id) ? `${chosen.name} is a favourite` : `Make ${chosen.name} a favourite`} on={st.loves(chosen.id)} onPress={() => st.love(chosen.id)} style={s.starred}><Icon name={st.loves(chosen.id) ? 'starred' : 'star'} size={19} color={st.loves(chosen.id) ? colorOfTrack(track) : C.white} /></Tap>}</View><Txt lines={1} style={u.note}>{!has ? 'As it was recorded' : !on ? 'Off' : track.preset?.edited || !chosen ? 'Your own settings' : chosen.about}</Txt></View>
@@ -118,7 +119,7 @@ export function EffectsPanel() {
           <Tap label="Add effect" onPress={() => st.set({ rack: 'add' })} style={[s.plus, !has && { flex: 1, marginLeft: 0, flexDirection: 'row', gap: 8 }]}><Icon name="plus" size={18} />{!has && <Txt style={{ fontWeight: '600' }}>Add effect</Txt>}</Tap>
         </View>
         {has && <View style={{ marginTop: 6 }}><Blend track={track} /></View>}
-      </View>
+      </View></View>
       </Beside>
       {menu.menu}
     </View>
@@ -169,7 +170,7 @@ function Value({ knob, value, text, onTurn, onDone, small, track, effect }: { tr
 }
 
 export function Rack() {
-  const v = useStudio(), st = studio(), track = st.track(), { width, height } = useWindowDimensions(), after = useRef(false), menu = usePresetMenu(() => { if (after.current) { after.current = false; st.back(); } }), [more, setMore] = useState(false);
+  const v = useStudio(), st = studio(), track = st.track(), { width: all, height, wide: flat } = useScreen(), after = useRef(false), menu = usePresetMenu(() => { if (after.current) { after.current = false; st.back(); } }), [more, setMore] = useState(false);
   // While a finger turns something, the picture and the sliders below follow each other. Twenty times a second is enough for the eye; the engine hears every step.
   const [live, setLive] = useState<Effect['params'] | null>(null), drawn = useRef(0);
   const at = track?.effects.findIndex((e) => e.id === v.unit) ?? -1, e = track?.effects[at], unit = e && unitOf(e.type), lined = useLinedParams(track, e);
@@ -180,7 +181,7 @@ export function Rack() {
   useEffect(() => { st.rackOut = () => void leave.current(); return () => { st.rackOut = null; }; }, [st]);
   if (v.rack === 'add') return <AddEffect />;
   if (!track || !e || !unit) return <View style={u.grow}><Top title="Effects" onBack={st.back} /><Txt style={s.none}>{e ? 'This effect was made by a newer version.' : 'No effects yet.'}</Txt></View>;
-  const bpm = v.project.tempoMap[0].bpm, chosen = st.presetById(track.preset?.id), W = Math.min(width - 12, Math.round((height * 0.375) / TALL)), knobs = unit.knobs.filter((n) => more || !n.more), small = knobs.length > 4;
+  const bpm = v.project.tempoMap[0].bpm, chosen = st.presetById(track.preset?.id), room = flat ? all - 54 - (v.strip ? STANDING : 0) : all, W = flat ? Math.min(Math.round(room * 0.5), Math.round((height - 120) / TALL)) : Math.min(room - 12, Math.round((height * 0.375) / TALL)), width = flat ? room - W - 14 : room, knobs = unit.knobs.filter((n) => more || !n.more), small = knobs.length > 4;
   const now = live ?? lined, turn = (all: Effect['params'], done: boolean) => {
     if (done) setLive(null); else if (Date.now() - drawn.current > 50) { drawn.current = Date.now(); setLive(all); }
     // What has a line, or is written right now, goes into the line. The rest is a setting.
@@ -190,16 +191,14 @@ export function Rack() {
   const step = (by: number) => { const n = (settingOf(e, bpm) + by + unit.settings.length + (settingOf(e, bpm) < 0 && by < 0 ? 1 : 0)) % unit.settings.length; engine.feel(); turn({ ...lined, ...paramsFor(unit.settings[n], bpm) }, true); };
   const which = settingOf(e, bpm);
   const text = (n: Knob) => (x: number) => { const beat = n.key.startsWith('time') ? noteName(bpm, x) : ''; return beat || n.show(x); };
-  return (
-    <View style={u.grow}>
-      <View style={s.top}><Bare icon="back" label="Back" onPress={out} /><PresetCover name={chosen?.cover ?? 'lead'} size={30} radius={9} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 16, fontWeight: '700' }}>{`${chosen?.name ?? 'My chain'}${track.preset?.edited ? ', edited' : ''}`}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{track.name}</Txt></View><Tap label="Save as my preset" onPress={() => { after.current = false; menu.save(); }} style={s.chip}><Txt style={s.chipText}>Save</Txt></Tap><View style={{ marginRight: -8 }}><Dots label="Options for these effects" onPress={() => menu.show('chain')} /></View></View>
-      <View style={{ paddingHorizontal: 16 }}><Blend track={track} /></View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 12, gap: 8 }}><Strip track={track} unit={v.unit} /><Tap label="Add effect" disabled={track.effects.length >= MOST_UNITS} onPress={() => st.set({ rack: 'add' })} style={s.add}><Icon name="plus" size={21} /></Tap></View>
-      <Pages at={at} count={track.effects.length} onGo={(i) => st.set({ unit: track.effects[i]?.id ?? v.unit })}>
-        <KeptScroll key={e.id} id={`${placeName(v)}${e.id}/`} contentContainerStyle={{ paddingBottom: 14 }} showsVerticalScrollIndicator={false}>
+  const save = <Tap label="Save as my preset" onPress={() => { after.current = false; menu.save(); }} style={s.chip}><Txt style={s.chipText}>Save</Txt></Tap>, dots = <View style={{ marginRight: -8 }}><Dots label="Options for these effects" onPress={() => menu.show('chain')} /></View>;
+  const chain = <><Strip track={track} unit={v.unit} /><Tap label="Add effect" disabled={track.effects.length >= MOST_UNITS} onPress={() => st.set({ rack: 'add' })} style={s.add}><Icon name="plus" size={21} /></Tap></>;
+  const named = (
           <View style={s.name}><Toggle color={colorOfTrack(track)} label={unit.name} value={e.enabled && !track.effectsOff} onChange={(enabled) => { engine.feel(); st.fx(changeEffect(v.project, track.id, e.id, { enabled }), 'Changed effects'); }} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 16, fontWeight: '700' }}>{unit.name}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{unit.kind}</Txt></View>
             <UnitHelp unit={unit} /><Star id={unit.id} name={unit.name} color={colorOfTrack(track)} /><Bare icon="trash" label={`Remove ${unit.name}`} onPress={() => st.removeUnit(e.id)} /></View>
+  ), picture = (
           <View style={[{ alignItems: 'center', marginTop: 2 }, (!e.enabled || !!track.effectsOff) && { opacity: 0.55 }]}><UnitPicture key={unit.id} unit={unit} effect={{ ...e, params: now, enabled: e.enabled && !track.effectsOff }} W={W} bpm={bpm} onTurn={turn} onSwitch={() => st.fx(changeEffect(v.project, track.id, e.id, { enabled: !e.enabled }), 'Changed effects')} /></View>
+  ), controls = <>
           <View style={s.bar}>
             <Ready key={e.id} kind={`fx/${unit.id}`} title={unit.name} color={colorOfTrack(track)} items={readyOf(unit, bpm)} groups={USES} now={which < 0 ? '' : unit.settings[which].name} what="Changed effects" disabled={v.mode === 'recording'}
               put={(q, x) => changeEffect(q, track.id, e.id, { params: { ...e.params, ...('setting' in x && x.setting ? paramsFor(x.setting, bpm) : {}) }, enabled: true })}
@@ -210,7 +209,16 @@ export function Rack() {
           {unit.ways && <Pills style={s.kinds} mark={{ top: 3, bottom: 3, borderRadius: 10 }} value={String(Math.round(e.params[unit.ways.key] ?? 0))} onPick={(k) => { engine.feel(); turn({ ...lined, [unit.ways!.key]: Number(k) }, true); }} items={unit.ways.names.map((label, i) => ({ id: String(i), label, style: { width: (width - 38) / unit.ways!.names.length, height: 36, alignItems: 'center', justifyContent: 'center' }, face: (on) => <Txt style={{ fontSize: 14, fontWeight: '600', color: on ? C.black : C.white }}>{label}</Txt> }))} />}
           <View style={s.tiles}>{knobs.map((n) => <View key={n.key} style={{ width: (width - 40) / 2 }}><Value track={track.id} effect={e.id} knob={n} small={small} value={now[n.key] ?? n.rest} text={text(n)} onTurn={(x) => turn({ ...lined, [n.key]: x }, false)} onDone={(x) => turn({ ...lined, [n.key]: x }, true)} /></View>)}
             {unit.knobs.some((n) => n.more) && !more && <Tap label="More controls" onPress={() => setMore(true)} style={[s.tile, s.moreTile, { width: (width - 40) / 2 }]}><Txt style={{ fontSize: 13, fontWeight: '600' }}>More</Txt><Icon name="chev" size={15} /></Tap>}</View>
-        </KeptScroll>
+  </>;
+  return (
+    <View style={u.grow}>
+      {flat ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 8, height: 62 }}><Bare icon="back" label="Back" onPress={out} />{chain}<View style={{ width: 190 }}><Blend track={track} /></View>{save}{dots}</View> : <>
+      <View style={s.top}><Bare icon="back" label="Back" onPress={out} /><PresetCover name={chosen?.cover ?? 'lead'} size={30} radius={9} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 16, fontWeight: '700' }}>{`${chosen?.name ?? 'My chain'}${track.preset?.edited ? ', edited' : ''}`}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{track.name}</Txt></View>{save}{dots}</View>
+      <View style={{ paddingHorizontal: 16 }}><Blend track={track} /></View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 12, paddingRight: 12, gap: 8 }}>{chain}</View></>}
+      <Pages at={at} count={track.effects.length} onGo={(i) => st.set({ unit: track.effects[i]?.id ?? v.unit })}>
+        {flat ? <View key={e.id} style={{ flex: 1, flexDirection: 'row' }}><View style={{ width: W + 14 }}>{named}{picture}</View><KeptScroll id={`${placeName(v)}${e.id}/`} style={u.grow} contentContainerStyle={{ paddingBottom: 14 }} showsVerticalScrollIndicator={false}>{controls}</KeptScroll></View>
+          : <KeptScroll key={e.id} id={`${placeName(v)}${e.id}/`} contentContainerStyle={{ paddingBottom: 14 }} showsVerticalScrollIndicator={false}>{named}{picture}{controls}</KeptScroll>}
       </Pages>
       {menu.menu}
     </View>

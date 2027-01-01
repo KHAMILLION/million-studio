@@ -3,11 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Animated, Easing, PanResponder, StyleSheet, View } from 'react-native';
 
 import { studio } from '../studio';
 import { useComing } from './come';
 import { C } from './theme';
+import { useScreen } from './screen';
 
 // Things that follow the finger: panels slide down and away, the mixer slides
 // in and out from the side.
@@ -20,7 +21,7 @@ export const useClosePanel = () => useContext(PanelContext);
 
 /** A panel over the tracks. Pull it down from any place that does not scroll. */
 export function SlidePanel({ children, under }: { children: ReactNode; under: ReactNode }) {
-  const { height } = useWindowDimensions(), y = useRef(new Animated.Value(0)).current, come = useComing(320), [behind, setBehind] = useState(true);
+  const { height } = useScreen(), y = useRef(new Animated.Value(0)).current, come = useComing(320), [behind, setBehind] = useState(true);
   // The tracks stay visible under it until it has arrived.
   useEffect(() => { const t = setTimeout(() => setBehind(false), 340); return () => clearTimeout(t); }, []);
   const close = useCallback(() => { setBehind(true); go(y, height, () => studio().set({ panel: '' })); }, [y, height]);
@@ -52,7 +53,7 @@ export const pullMixer = {
   end: (dx: number, vx: number, width: number) => { pulled = false; if (dx > width * 0.25 || vx > 0.5) go(mixerX, 0); else go(mixerX, -width, () => studio().set({ mixer: false })); },
 };
 export function SlideMixer({ children }: { children: ReactNode }) {
-  const { width } = useWindowDimensions();
+  const { width } = useScreen();
   useEffect(() => { if (!pulled) { mixerX.setValue(-width); go(mixerX, 0); } }, [width]);
   const hands = useMemo(() => PanResponder.create({
     // Sliders and lifted strips keep their own finger; everything else can swipe the mixer away.

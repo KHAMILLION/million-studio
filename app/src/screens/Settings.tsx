@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { PanResponder, StyleSheet, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { ask } from '../ask';
@@ -27,6 +27,7 @@ import { useBelow } from './Bottom';
 import { PartsMenu } from './SongParts';
 import { FindKey } from './Pitch';
 import { INPUT_NAMES, useInputs } from './Panels';
+import { useScreen } from '../ui/screen';
 
 // Settings, on short pages where every choice is in sight. The studio shows
 // Song, Recording and Audio Engine. Outside it the last two are the same pages.
@@ -34,7 +35,7 @@ import { INPUT_NAMES, useInputs } from './Panels';
 const Block = ({ title, right, children }: { title?: string; right?: ReactNode; children?: ReactNode }) => <View style={s.block}>{title ? <View style={s.head}><Txt style={{ fontSize: 15, fontWeight: '600' }}>{title}</Txt>{right}</View> : null}{children}</View>;
 /** A few choices side by side. They can be tapped or slid along. */
 export function Choice({ items, value, onPick }: { items: [string, string][]; value: string; onPick: (id: string) => void }) {
-  const { width } = useWindowDimensions(), wide = Math.floor((Math.min(width, 560) - 28 - 32 - 6) / items.length);
+  const { width } = useScreen(), wide = Math.floor((Math.min(width, 560) - 28 - 32 - 6) / items.length);
   return <Pills style={s.choice} mark={{ top: 3, bottom: 3, borderRadius: 10 }} value={value} onPick={(id) => { engine.feel(); onPick(id); }} items={items.map(([id, label]) => ({ id, label, style: { width: wide, height: 36, alignItems: 'center', justifyContent: 'center' }, face: (on) => <Txt style={{ fontSize: 14, fontWeight: '600', color: on ? C.black : C.white }}>{label}</Txt> }))} />;
 }
 
@@ -69,7 +70,7 @@ function Tempo() {
 const SHORT: Record<string, string> = { harmonicMinor: 'Harm. minor', melodicMinor: 'Mel. minor', majorPentatonic: 'Major penta', minorPentatonic: 'Minor penta' };
 /** Every key and every scale at once. */
 function Key() {
-  const v = useStudio(), st = studio(), key = v.project.key ?? { root: 0, scale: 'chromatic' }, all = key.scale === 'chromatic', { width } = useWindowDimensions(), room = Math.min(width, 560) - 28 - 32;
+  const v = useStudio(), st = studio(), key = v.project.key ?? { root: 0, scale: 'chromatic' }, all = key.scale === 'chromatic', { width } = useScreen(), room = Math.min(width, 560) - 28 - 32;
   const set = (change: Partial<typeof key>) => { const { notes: _n, ...rest } = key; engine.feel(); st.setKey({ ...rest, ...change }); };
   const cell = (id: string, text: string, label: string, on: boolean, wide: number, go: () => void, faint = false) => <Tap key={id} label={label} on={on} onPress={go} style={[s.cell, { width: wide }, on && { backgroundColor: C.brand }]}><Txt lines={1} style={{ fontSize: 13, fontWeight: '600', color: on ? C.ink : faint ? C.soft : C.white }}>{text}</Txt></Tap>;
   const scales = [...Object.entries(SCALES).map(([id, x]) => [id, x.name] as const), ...(key.scale === 'own' ? [['own', 'Own notes'] as const] : [])];

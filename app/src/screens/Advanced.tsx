@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { engine } from '../engine';
 import { comingOf, PRO, type Coming } from '../later';
@@ -23,6 +23,7 @@ import { AutomationPage } from './Lines';
 import { MixesPage } from './Mixes';
 import { RoutingPage } from './Routing';
 import { TimePage } from './TimeFx';
+import { useScreen } from '../ui/screen';
 
 // Advanced: only the tools of people who do this for a living. Everything that
 // ordinary work needs is somewhere else: in the track, the mixer, the panels.
@@ -46,14 +47,14 @@ function Tool({ x, wide }: { x: Coming; wide: number }) {
   );
 }
 export function Advanced() {
-  const v = useStudio(), st = studio(), { width } = useWindowDimensions(), open = comingOf(v.page);
+  const v = useStudio(), st = studio(), { width, wide: flat } = useScreen(), open = comingOf(v.page);
   const Page = PAGES[v.page];
   if (Page) return <Page />;
   if (open) return <LaterPage id={open.id} onBack={st.back} />;
   return (
     <KeptScroll id={'studio/advanced//////'} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 4, paddingBottom: 24, gap: 10 }}>
       <Desk />
-      {PRO.map((x) => <Tool key={x.id} x={x} wide={Math.min(width - 28, 560)} />)}
+      {flat ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{PRO.map((x) => <Tool key={x.id} x={x} wide={Math.floor((width - 28 - 20) / 3)} />)}</View> : PRO.map((x) => <Tool key={x.id} x={x} wide={Math.min(width - 28, 560)} />)}
     </KeptScroll>
   );
 }

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { ReactNode } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 
 import { comingOf, type LaterId } from '../later';
@@ -11,6 +11,7 @@ import { useNav } from '../nav';
 import { Icon } from '../ui/icons';
 import { Bare, Later, Txt, u } from '../ui/parts';
 import { C, TRACK_COLORS, tint } from '../ui/theme';
+import { useScreen } from '../ui/screen';
 
 // How the things that come later will look. These are pictures of screens, not
 // screens: nothing here can be moved, and each one says so at the top.
@@ -88,7 +89,7 @@ const PAGES: Partial<Record<LaterId, (w: number) => ReactNode>> = {
 
 /** One of the pages above, with a way back. */
 export function LaterPage({ id, onBack }: { id: LaterId; onBack: () => void }) {
-  const x = comingOf(id)!, w = Math.min(useWindowDimensions().width, 560) - 28;
+  const x = comingOf(id)!, w = Math.min(useScreen().width, 560) - 28;
   return <View style={u.grow}><View style={s.top}><Bare icon="back" label="Back" onPress={onBack} /><Txt lines={1} style={{ fontSize: 18, fontWeight: '700', flexShrink: 1 }}>{x.name}</Txt><Later /></View>
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 26, gap: 14 }}><Txt style={{ color: C.soft, marginLeft: 4 }}>{`${x.note}. This is a preview.`}</Txt><View pointerEvents="none" accessible accessibilityLabel={`How ${x.name} will look`} style={{ gap: 14 }}>{PAGES[id]?.(w)}</View></ScrollView></View>;
 }

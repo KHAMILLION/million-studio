@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type StyleProp, type TextStyle, type ViewInstance, type ViewStyle } from 'react-native';
+import { Animated, Easing, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextStyle, type ViewInstance, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg from 'react-native-svg';
 
@@ -14,6 +14,7 @@ import { Arc, Glass, THICK } from './glass';
 import { Icon, type IconName } from './icons';
 import { Layer } from './layer';
 import { C } from './theme';
+import { useScreen } from './screen';
 
 // The small building blocks every screen shares.
 
@@ -31,8 +32,8 @@ export function Tap({ label, onPress, onLongPress, disabled, children, style, on
 export const Round = ({ icon, label, onPress, disabled, on, size = 40, color }: { icon: IconName; label: string; onPress?: () => unknown; disabled?: boolean; on?: boolean; size?: number; color?: string }) => (
   <Tap label={label} onPress={onPress} disabled={disabled} on={on} style={[u.round, { width: size, height: size, borderRadius: size / 2 }, on && u.white]}><Icon name={icon} size={size / 2} color={on ? C.black : color ?? C.white} /></Tap>
 );
-export const Bare = ({ icon, label, onPress, disabled, on, size = 20, color }: { icon: IconName; label: string; onPress?: () => unknown; disabled?: boolean; on?: boolean; size?: number; color?: string }) => (
-  <Tap label={label} onPress={onPress} disabled={disabled} on={on} style={[u.bare, on && u.white]}><Icon name={icon} size={size} color={on ? C.black : color ?? C.white} /></Tap>
+export const Bare = ({ icon, label, onPress, disabled, on, size = 20, color, style }: { style?: StyleProp<ViewStyle>; icon: IconName; label: string; onPress?: () => unknown; disabled?: boolean; on?: boolean; size?: number; color?: string }) => (
+  <Tap label={label} onPress={onPress} disabled={disabled} on={on} style={[u.bare, on && u.white, style]}><Icon name={icon} size={size} color={on ? C.black : color ?? C.white} /></Tap>
 );
 
 /** Where the button is that was pressed last, so that its menu can open right beside it. */
@@ -189,7 +190,7 @@ export function Pop({ children, onClose, wide: want = WIDE }: { children: ReactN
 }
 /** Lies at the bottom. Goes away by pulling it down from anywhere on it, tapping beside it, or the phone's Back. `close`: with a cross as well. */
 export function Sheet({ title, children, onClose, close }: { title?: string; children: ReactNode; onClose: () => void; close?: boolean }) {
-  const { height } = useWindowDimensions(), { bottom } = useSafeAreaInsets(), y = useRef(new Animated.Value(0)).current, come = useComing(), [size, setSize] = useState({ box: 0, all: 0 }), up = useRef(true), gone = useRef(false), leave = useRef(onClose); leave.current = () => { if (!gone.current) { gone.current = true; onClose(); } };
+  const { height, width, wide } = useScreen(), side = wide ? Math.max(0, (width - 560) / 2) : 0, { bottom } = useSafeAreaInsets(), y = useRef(new Animated.Value(0)).current, come = useComing(), [size, setSize] = useState({ box: 0, all: 0 }), up = useRef(true), gone = useRef(false), leave = useRef(onClose); leave.current = () => { if (!gone.current) { gone.current = true; onClose(); } };
   const hands = useMemo(() => {
     const back = () => Animated.timing(y, { toValue: 0, duration: 140, useNativeDriver: true }).start();
     return PanResponder.create({
@@ -203,7 +204,7 @@ export function Sheet({ title, children, onClose, close }: { title?: string; chi
   return (
     <Layer onBack={leave.current}>
       <Shade dark={0.6} /><Pressable style={StyleSheet.absoluteFill} onPress={leave.current} accessibilityLabel="Close menu" />
-      <Animated.View {...hands} style={[u.sheet, { maxHeight: height * 0.8 + 60, paddingBottom: 82 + bottom, opacity: come, transform: [{ translateY: Animated.add(y, come.interpolate({ inputRange: [0, 1], outputRange: [-46, 0] })) }] }]}><View style={u.grab} />
+      <Animated.View {...hands} style={[u.sheet, { left: side, right: side, maxHeight: height * (wide ? 0.94 : 0.8) + 60, paddingBottom: 82 + bottom, opacity: come, transform: [{ translateY: Animated.add(y, come.interpolate({ inputRange: [0, 1], outputRange: [-46, 0] })) }] }]}><View style={u.grab} />
         {title ? close ? <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 12, marginBottom: 4 }}><Txt style={[u.sheetTitle, u.grow, { fontSize: 24, fontWeight: '800', marginBottom: 0 }]} lines={1}>{title}</Txt><Tap label="Close" onPress={leave.current} style={u.bare}><Icon name="x" size={21} /></Tap></View> : <Txt style={u.sheetTitle} lines={2}>{title}</Txt> : null}<ScrollView bounces={false} scrollEnabled={size.all > size.box + 2} onLayout={(e) => { const box = e.nativeEvent.layout.height; setSize((o) => (o.box === box ? o : { ...o, box })); }} onContentSizeChange={(_, all) => setSize((o) => (o.all === all ? o : { ...o, all }))} scrollEventThrottle={32} onScroll={(e) => { up.current = e.nativeEvent.contentOffset.y <= 0; }} style={{ flexGrow: 0 }} keyboardShouldPersistTaps="always">{children}</ScrollView>
       </Animated.View>
     </Layer>
@@ -211,7 +212,8 @@ export function Sheet({ title, children, onClose, close }: { title?: string; chi
 }
 /** A box near the top, so the keyboard never covers it. */
 export function Dialog({ title, children, onClose, low }: { title: string; children: ReactNode; onClose: () => void; low?: boolean }) {
-  return <Layer onBack={onClose}><Shade dark={0.65} /><Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" /><View pointerEvents="box-none" style={[u.grow, { justifyContent: low ? 'center' : 'flex-start' }]}><Come style={[u.dialog, !low && { marginTop: '24%' }]}><Txt style={u.sheetTitle2}>{title}</Txt>{children}</Come></View></Layer>;
+  const { width, wide } = useScreen();
+  return <Layer onBack={onClose}><Shade dark={0.65} /><Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" /><View pointerEvents="box-none" style={[u.grow, { justifyContent: low ? 'center' : 'flex-start' }]}><Come style={[u.dialog, !low && { marginTop: wide ? 10 : '24%' }, wide && { marginHorizontal: Math.max(22, (width - 480) / 2), paddingVertical: 14, gap: 10 }]}><Txt style={u.sheetTitle2}>{title}</Txt>{children}</Come></View></Layer>;
 }
 export function AskName({ title, value, action, numeric, note, onDone, onClose }: { title: string; value: string | null; action: string; numeric?: boolean; note?: string; onDone: (v: string) => void; onClose: () => void }) {
   return value === null ? null : <NameBox title={title} value={value} action={action} numeric={numeric} note={note} onDone={onDone} onClose={onClose} />;
