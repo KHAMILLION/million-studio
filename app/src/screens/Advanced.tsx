@@ -25,6 +25,7 @@ import { MixesPage } from './Mixes';
 import { ModsPage } from './Mods';
 import { RoutingPage } from './Routing';
 import { SlicerPage } from './Slicer';
+import { SuitePage } from './Suite';
 import { TimePage } from './TimeFx';
 import { WarpPage } from './Warp';
 import { useScreen } from '../ui/screen';
@@ -32,7 +33,7 @@ import { useScreen } from '../ui/screen';
 // Advanced: only the tools of people who do this for a living. Everything that
 // ordinary work needs is somewhere else: in the track, the mixer, the panels.
 
-const PAGES: Record<string, () => ReactNode> = { automation: AutomationPage, routing: RoutingPage, align: AlignPage, timefx: TimePage, snapshots: MixesPage, arranger: ArrangerPage, keys: KeysPage, slicer: SlicerPage, warp: WarpPage, modulators: ModsPage, chords: ChordsPage };
+const PAGES: Record<string, () => ReactNode> = { automation: AutomationPage, routing: RoutingPage, align: AlignPage, timefx: TimePage, snapshots: MixesPage, arranger: ArrangerPage, keys: KeysPage, slicer: SlicerPage, warp: WarpPage, modulators: ModsPage, chords: ChordsPage, suite: SuitePage };
 /** One line about the song and the engine, like the display of a big desk. */
 function Desk() {
   const v = useStudio(), p = v.project, [load, setLoad] = useState(0);

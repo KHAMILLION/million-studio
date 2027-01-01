@@ -139,10 +139,10 @@ class Engine : private AudioCallback {
 
   // How loud the mix is without what lies on the whole song. Listens to a few
   // places of a long song instead of all of it.
-  static Loudness measureMix(const SongSpec& song, const std::function<bool(float)>& progress = {});
+  static Loudness measureMix(const SongSpec& song, const std::function<bool(float)>& progress = {}, bool whole = false);  // `whole`: with the effects on the whole song
   /** How a mix is made up: how loud four ranges are against the whole of it in dB, how much lies at the sides, and how far its peaks stand out. */
   struct Tone { bool ok = false; std::string error; double lufs = -70, low = 0, body = 0, clear = 0, air = 0, sides = 0, punch = 0; };
-  static Tone measureTone(const SongSpec& song, const std::function<bool(float)>& progress = {});
+  static Tone measureTone(const SongSpec& song, const std::function<bool(float)>& progress = {}, bool whole = false);
 
   // How loud every second of the finished song is, and its highest sample.
   struct SongLevels { Loudness whole; std::vector<float> lufs, peakDb; };

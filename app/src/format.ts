@@ -100,7 +100,10 @@ export interface Tune {
   edits: TuneEdit[];
 }
 /** Mastering. `lufs` is how loud the mix was without it, and `mix` the sign of that mix, see mixSign. */
-export interface Finish { on: boolean; color: string; amount: number; lufs: number; mix: string }
+export interface Finish { on: boolean; color: string; amount: number; lufs: number; mix: string; /** Every step set by itself. Without it the colour says what happens. */ suite?: Suite }
+export interface SuiteStep { id: 'tone' | 'glue' | 'heat' | 'width' | 'loud'; on: boolean; params: Record<string, number> }
+/** `lift`: how much louder the steps before the last one make this mix, measured, in dB. */
+export interface Suite { steps: SuiteStep[]; lift: number }
 /** The key of the song, or of one track. `scale` "own" takes the notes from the list, 0 is C. */
 export interface SongKey { root: number; scale: string; notes?: number[]; cents?: number }
 /** A part of a track that goes to a shared effect, after its own volume. */
@@ -424,7 +427,7 @@ function validate(p: Json): void {
   };
   if (p.chords !== undefined) { const ids = new Set<string>(); let end = 0; for (const c of list(p.chords?.list, 'chords')) { unique(ids, c.id, 'chord'); num(c.at, 'chord', 0, 1e6); num(c.beats, 'chord', 0.01, 1e5); int(c.root, 'chord'); if (c.root > 11 || typeof c.kind !== 'string' || c.at < end - 1e-6) bad('chord'); end = c.at + c.beats; } for (const k of ['tune', 'voices', 'keys'] as const) if (typeof p.chords[k] !== 'boolean') bad('chords'); }
   lanes(p.master.automation, 'master'); mods(p.master.mods, 'master');
-  if (p.master.finish !== undefined) { const f = p.master.finish ?? bad('mastering'); if (typeof f.on !== 'boolean' || typeof f.color !== 'string' || typeof f.mix !== 'string') bad('mastering'); num(f.amount, 'mastering amount', 0, 1); num(f.lufs, 'mix loudness', -200, 30); }
+  if (p.master.finish !== undefined) { const f = p.master.finish ?? bad('mastering'); if (typeof f.on !== 'boolean' || typeof f.color !== 'string' || typeof f.mix !== 'string') bad('mastering'); num(f.amount, 'mastering amount', 0, 1); num(f.lufs, 'mix loudness', -200, 30); if (f.suite !== undefined) { num(f.suite?.lift, 'mastering', -60, 60); const ids = new Set<string>(); for (const x of list(f.suite.steps, 'mastering steps')) { unique(ids, x.id, 'mastering step'); if (!['tone', 'glue', 'heat', 'width', 'loud'].includes(x.id) || typeof x.on !== 'boolean' || !x.params || Object.values(x.params).some((n) => typeof n !== 'number' || !Number.isFinite(n))) bad('mastering step'); } if (f.suite.steps.length !== 5 || f.suite.steps[4].id !== 'loud') bad('mastering steps'); } }
   // A shared project must never reach outside its own folder.
   const inside = (v: unknown, what: string) => { if (typeof v !== 'string' || !v || /^[/\\]|^[a-z]+:|\\|(^|\/)\.\.?(\/|$)|\0/i.test(v)) bad(what); };
   if (p.cover !== undefined) inside(p.cover, 'cover');

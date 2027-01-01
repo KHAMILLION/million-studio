@@ -25,7 +25,7 @@ export function ToolTop({ title, help, foot, children }: { title: string; help: 
 }
 /** Listen on the left, the deed on the right. On its side the phone has them in the top. */
 export function Foot({ heard, listen, listenName = 'Listen', go, goIcon = 'check', onGo, disabled, still, more }: { heard: boolean; listen: () => void; listenName?: string; go: string; goIcon?: IconName; onGo: () => void; disabled?: boolean; /** Nothing to do yet. */ still?: boolean; more?: ReactNode }) {
-  const { wide, width } = useScreen(), slim = width < 345 || (!!more && !wide && go.length > 10), low = { minHeight: 36, height: 36, borderRadius: 18, paddingHorizontal: 14 };
+  const { wide, width } = useScreen(), slim = width < 345 || (!wide && go.length > (more ? 10 : 15)), low = { minHeight: 36, height: 36, borderRadius: 18, paddingHorizontal: 14 };
   return <View style={wide ? { flexDirection: 'row', gap: 8, marginRight: 8 } : t.foot}><Button icon={slim ? undefined : heard ? 'stop' : 'phones'} label={heard ? 'Stop' : listenName} disabled={disabled} style={wide ? low : u.grow} onPress={listen} /><Button kind="main" icon={slim ? undefined : goIcon} label={go} disabled={disabled || still} style={wide ? low : { flex: 1.4 }} onPress={onGo} />{more}</View>;
 }
 export const Head = ({ name, children }: { name: string; children?: ReactNode }) => <View style={t.headRow}><Txt lines={1} style={[t.head, u.grow]}>{name}</Txt>{children}</View>;

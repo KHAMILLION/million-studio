@@ -12,6 +12,7 @@ import { colorOf, COLORS, FIRST_AMOUNT, loudWord, setFinish } from '../master';
 import { MASTERS } from '../ready';
 import { studio, useStudio } from '../studio';
 import { NOTES } from '../tune';
+import { Icon } from '../ui/icons';
 import { BigKnob } from '../ui/Knob';
 import { Tap, Toggle, Txt, u } from '../ui/parts';
 import { HelpMark } from '../ui/HelpMark';
@@ -38,12 +39,12 @@ export function MasteringPanel() {
         {tall > 0 && <BigKnob label="Loudness" word={loudWord} rest={FIRST_AMOUNT} size={wide ? Math.max(110, Math.min(200, tall - 70)) : Math.max(140, Math.min(230, tall - 268))} value={f?.amount ?? FIRST_AMOUNT} on={on} onChange={(amount) => { if (on) st.mastering({ amount }, true); }} onDone={(amount) => { if (!empty) st.mastering({ on: true, amount }); }} />}
         <View style={wide ? { gap: 22, flex: 1, maxWidth: 420 } : { flexGrow: 1, justifyContent: 'space-evenly', gap: 18 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-evenly', paddingHorizontal: 8 }}>
-          {COLORS.map((x) => { const active = on && x.id === color.id; return <Tap key={x.id} label={x.name} on={active} disabled={empty} onPress={() => { engine.feel(); st.mastering(active ? { on: false } : { on: true, color: x.id }); }} style={{ width: 78, alignItems: 'center' }}><View style={[s.disc, active && { backgroundColor: C.brand }]}><Svg width={36} height={36}><Path d={PICTURES[x.id]} stroke={active ? C.ink : C.white} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg></View><Txt style={[s.name, active && { color: C.white }]}>{x.name}</Txt></Tap>; })}
+          {COLORS.map((x) => { const active = on && !f?.suite && x.id === color.id; return <Tap key={x.id} label={x.name} on={active} disabled={empty} onPress={() => { engine.feel(); st.mastering(active ? { on: false } : { on: true, color: x.id, suite: undefined }); }} style={{ width: 78, alignItems: 'center' }}><View style={[s.disc, active && { backgroundColor: C.brand }]}><Svg width={36} height={36}><Path d={PICTURES[x.id]} stroke={active ? C.ink : C.white} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg></View><Txt style={[s.name, active && { color: C.white }]}>{x.name}</Txt></Tap>; })}
         </View>
-        <View style={{ alignItems: 'center' }}><Ready kind="master" title="Mastering" items={MASTERS} groups={['Release', 'Kind of song', 'Just listening']} now={on ? MASTERS.find((x) => x.color === color.id && Math.abs(x.amount - (f?.amount ?? 0)) < 0.005)?.id : ''} what="Mastered the song" disabled={empty || v.mode === 'recording'}
-          put={(p, x) => setFinish(p, { on: true, color: x.color, amount: x.amount })} after={() => void st.matchMaster()}
+        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 8 }}><Tap label="Open every step" disabled={empty} onPress={() => { engine.feel(); st.set({ tab: 'advanced', page: 'suite', panel: '' }); }} style={[s.every, !!f?.suite && on && { backgroundColor: C.brand }]}><Icon name="fx" size={16} color={f?.suite && on ? C.ink : C.white} /><Txt style={{ fontSize: 13, fontWeight: '700', color: f?.suite && on ? C.ink : C.white }}>{f?.suite && on ? 'Your own steps' : 'Every step'}</Txt></Tap><Ready kind="master" title="Mastering" items={MASTERS} groups={['Release', 'Kind of song', 'Just listening']} now={on && !f?.suite ? MASTERS.find((x) => x.color === color.id && Math.abs(x.amount - (f?.amount ?? 0)) < 0.005)?.id : ''} what="Mastered the song" disabled={empty || v.mode === 'recording'}
+          put={(p, x) => setFinish(p, { on: true, color: x.color, amount: x.amount, suite: undefined })} after={() => void st.matchMaster()}
           own={(o) => ({ id: o.id, name: o.name, note: '', group: 'Mine', own: true, ...(o.data as { color: string; amount: number }) })} mine={() => (on ? { color: color.id, amount: f?.amount ?? FIRST_AMOUNT } : null)} /></View>
-        <Txt style={s.about}>{empty ? 'Record or import something first' : on ? color.about : 'Off. You hear your mix as it is'}</Txt>
+        <Txt style={s.about}>{empty ? 'Record or import something first' : on ? (f?.suite ? 'Every step is set by you' : color.about) : 'Off. You hear your mix as it is'}</Txt>
         </View>
       </ScrollView>
     </View>
@@ -88,6 +89,7 @@ export function TunerPanel() {
 }
 
 const s = StyleSheet.create({
+  every: { height: 34, borderRadius: 17, paddingHorizontal: 14, flexDirection: 'row', gap: 7, alignItems: 'center', backgroundColor: C.chip },
   disc: { width: 60, height: 60, borderRadius: 30, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' }, name: { fontSize: 13, fontWeight: '600', color: C.soft, marginTop: 7 }, about: { textAlign: 'center', color: C.soft, fontSize: 14 },
   scale: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, needle: { position: 'absolute', width: 8, height: 46, borderRadius: 4, marginLeft: -4 },
 });

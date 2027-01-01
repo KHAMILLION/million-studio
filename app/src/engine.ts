@@ -112,7 +112,7 @@ export const engine = {
   /** The note right now, 0 is none. */
   listen: (): { hz: number; level: number; peak: number } => JSON.parse(native.listen()),
   /** How loud the mix is without mastering. */
-  measureMix: (s: EngineSong) => read<Loudness>(native.measureMix(JSON.stringify(s))),
+  measureMix: (s: EngineSong, /** With the effects on the whole song. */ whole = false) => read<Loudness>(native.measureMix(JSON.stringify(s), whole)),
   setTrackGain: (track: number, gain: number): boolean => native.setTrackGain(track, gain),
   setTrackMute: (track: number, on: boolean): boolean => native.setTrackMute(track, on),
   setTrackPan: (track: number, pan: number): boolean => native.setTrackPan(track, pan),
@@ -201,7 +201,7 @@ export const engine = {
   warp: (source: string, target: string, from: number, length: number, kind: WarpKind, pins: string) => craft<Reply & { frames: number }>('warp', source, target, [from, length, WARP_KINDS.indexOf(kind)], pins),
   /** The chords of a beat. `from` is where beat one lies in the file. */
   chords: async (source: string, from: number, framesPerBeat: number, beats: number, beatsPerBar: number): Promise<ChordHeard[]> => (await craft<Reply & { list: string }>('chords', source, '', [from, beats, beatsPerBar], '', framesPerBeat)).list.split(';').filter(Boolean).map((x) => { const [beat, long, root, kind, sure] = x.split(',') as [string, string, string, string, string]; return { beat: Number(beat), beats: Number(long), root: Number(root), kind, sure: Number(sure) }; }),
-  measureTone: (s: EngineSong) => read<ToneFound>(native.measureTone(JSON.stringify(s))),
+  measureTone: (s: EngineSong, whole = false) => read<ToneFound>(native.measureTone(JSON.stringify(s), whole)),
   /** One of our own sounds, worked out for the tempo and the note of the song. */
   makeSound: (name: string, target: string, bpm: number, beatsPerBar: number, note: number) => read<Reply & { frames: number }>(native.makeSound(name, target, bpm, beatsPerBar, note)),
   treatProgress: (): number => native.treatProgress(),

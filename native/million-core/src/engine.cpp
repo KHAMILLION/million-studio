@@ -605,9 +605,10 @@ Heard Engine::listen() {
   return hearPitch(x.data(), int(x.size()));
 }
 
-Loudness Engine::measureMix(const SongSpec& song, const std::function<bool(float)>& progress) {
+Loudness Engine::measureMix(const SongSpec& song, const std::function<bool(float)>& progress, bool whole) {
   SongSpec bare = song;
-  bare.master.clear(); bare.masterLanes.clear(); bare.masterGain = 1; bare.click = 0;
+  bare.masterLanes.clear(); if (!whole) bare.master.clear();
+  bare.masterGain = 1; bare.click = 0;
   Loudness bad;
   const int64_t end = bare.endFrame(), piece = kRate * 5, settle = kRate / 2;
   if (end <= 0) { bad.error = "There is nothing to measure yet"; return bad; }
@@ -629,10 +630,11 @@ Loudness Engine::measureMix(const SongSpec& song, const std::function<bool(float
   return sound.result();
 }
 
-Engine::Tone Engine::measureTone(const SongSpec& song, const std::function<bool(float)>& progress) {
+Engine::Tone Engine::measureTone(const SongSpec& song, const std::function<bool(float)>& progress, bool all) {
   Tone t;
   SongSpec bare = song;
-  bare.master.clear(); bare.masterLanes.clear(); bare.masterGain = 1; bare.click = 0;
+  bare.masterLanes.clear(); if (!all) bare.master.clear();
+  bare.masterGain = 1; bare.click = 0;
   const int64_t end = bare.endFrame(), piece = kRate * 6, settle = kRate / 2;
   if (end <= 0) { t.error = "There is nothing to measure yet"; return t; }
   const int places = end > piece * 8 ? 7 : 1;

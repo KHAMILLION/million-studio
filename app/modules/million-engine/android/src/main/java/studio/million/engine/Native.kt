@@ -44,7 +44,7 @@ internal object Native {
   external fun rehearse(): String
   external fun listenStart(): String
   external fun listen(): String
-  external fun measureMix(song: Long): String
+  external fun measureMix(song: Long, whole: Boolean): String
   external fun setTrackGain(track: Int, gain: Float): Boolean
   external fun setTrackPan(track: Int, pan: Float): Boolean
   external fun setTrackSolo(track: Int, on: Boolean): Boolean
@@ -54,7 +54,7 @@ internal object Native {
   external fun hearClick(volume: Float, bpm: Double, beatsPerBar: Int): String
   external fun scrubReady(from: Long)
   external fun measureLevels(song: Long): String
-  external fun measureTone(song: Long): String
+  external fun measureTone(song: Long, whole: Boolean): String
   external fun craft(kind: String, source: String, target: String, numbers: LongArray, step: Double, list: String): String
   external fun alignVoice(guide: String, voice: String, place: LongArray, shares: FloatArray, pins: String, leave: String, target: String): String
   external fun songMore(song: Long, safe: Boolean, times: String)

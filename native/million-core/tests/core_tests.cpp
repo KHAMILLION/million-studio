@@ -1528,6 +1528,13 @@ TEST(tuneChords, "Tuning: other voices sing the chord that sounds, and the voice
   const auto hz = [&](int a) { int n = 0; for (int k = a; k < a + 24000; ++k) n += y[size_t(2 * k)] < 0 && y[size_t(2 * k + 2)] >= 0; return n * 2.0; }; std::cout << "    over C " << hz(30000) << " Hz, over A minor " << hz(130000) << " Hz\n"; NEAR(hz(30000), 392, 8); NEAR(hz(130000), 440, 8); CHECK(!parseChords("5,1;", c)); CHECK(!parseChords("50,1,1;20,1,1;", c));
 }
 
+TEST(toneOf, "Mastering: how a mix is made up is measured, with and without the effects on the whole song") {
+  // Deep and high notes, equally loud, one of them only on the left.
+  const auto lo = sine(60, 48000 * 6, 0.3f), hi = sine(9500, 48000 * 6, 0.3f); std::vector<float> x(48000 * 12); for (size_t i = 0; i < 48000 * 6; ++i) { x[2 * i] = lo[i] + hi[i]; x[2 * i + 1] = lo[i]; } saveWav(tmp("tone.wav"), x, 2); auto song = oneClip(tmp("tone.wav"), 48000 * 6);
+  const auto a = Engine::measureTone(song); CHECK(a.ok); std::cout << "    low " << a.low << ", body " << a.body << ", clear " << a.clear << ", air " << a.air << ", sides " << a.sides << ", punch " << a.punch << "\n"; CHECK(a.low > -3); CHECK(a.air > -14 && a.air < -4); CHECK(a.body < -8); CHECK(a.sides > -14 && a.sides < -3); CHECK(a.punch > 3 && a.punch < 12);
+  EffectSpec fx; fx.type = "million.eq"; fx.params = {{"lowGainDb", 12.0f}}; song.master = {fx}; const auto b = Engine::measureTone(song, {}, true), c = Engine::measureTone(song); CHECK(b.air < a.air - 5); NEAR(c.air, a.air, 0.01); CHECK(Engine::measureMix(song, {}, true).lufs > Engine::measureMix(song).lufs + 1); CHECK(!Engine::measureTone(SongSpec{}).ok);
+}
+
 int main(int argc, char** argv) {
   int bad = 0;
   for (auto& t : tests()) {

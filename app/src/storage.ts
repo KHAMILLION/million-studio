@@ -284,6 +284,9 @@ export async function findNotes(p: Project, begun?: () => void, all: Asset[] = t
 // on phones with little memory. This small note says where the user was. ----
 
 export interface Session { projectId: string; position: number; tab: string; panel: string; trackId: string; zoom: number; at: string; tries?: number; version?: string }
+/** Where the released song to compare with is kept. Only on this phone, and never in a song or a backup. */
+export function releasedFile(name = `${Date.now().toString(36)}.wav`): string { const d = ensure(new Directory(Paths.document, 'released')); return new File(d, name).uri; }
+export function forgetReleased(keep = ''): void { const d = new Directory(Paths.document, 'released'); if (d.exists) for (const f of d.list()) if (f instanceof File && f.name !== keep) f.delete(); }
 const sessionFile = () => new File(Paths.document, 'session.json');
 export const saveSession = (s: Omit<Session, 'at'> & { at?: string }): Promise<void> => engine.writeTextSafely(sessionFile().uri, JSON.stringify({ ...s, at: new Date().toISOString() }));
 export function clearSession(): void {
@@ -430,6 +433,7 @@ export interface PhoneSettings {
   recent?: string[]; // units, the last one first
   me?: Artist; // only on this phone
   seen?: string; // the greetings that were seen, see greeting.ts
+  released?: { name: string; file: string; frames: number; lufs: number; tone: { low: number; body: number; clear: number; air: number; sides: number; punch: number } }; // a song somebody else released, to compare with
   clock?: string; // how the studio's clock counts
   cloud?: { account: string; mobile?: boolean; at?: string; base: Record<string, string>; gone: string[]; face?: string }; // the user's own Google Drive, once signed in
 }

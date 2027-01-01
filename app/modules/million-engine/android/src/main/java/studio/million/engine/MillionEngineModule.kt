@@ -158,14 +158,14 @@ class MillionEngineModule : Module() {
     AsyncFunction("listenStart") Coroutine { ->
       withContext(Dispatchers.IO) { begin(); Native.listenStart() }
     }
-    AsyncFunction("measureMix") Coroutine { json: String ->
-      withContext(Dispatchers.IO) { Native.withSong(json) { Native.measureMix(it) } }
+    AsyncFunction("measureMix") Coroutine { json: String, whole: Boolean ->
+      withContext(Dispatchers.IO) { Native.withSong(json) { Native.measureMix(it, whole) } }
     }
     AsyncFunction("measureLevels") Coroutine { json: String ->
       withContext(Dispatchers.IO) { Native.withSong(json) { Native.measureLevels(it) } }
     }
-    AsyncFunction("measureTone") Coroutine { json: String ->
-      withContext(Dispatchers.IO) { Native.withSong(json) { Native.measureTone(it) } }
+    AsyncFunction("measureTone") Coroutine { json: String, whole: Boolean ->
+      withContext(Dispatchers.IO) { Native.withSong(json) { Native.measureTone(it, whole) } }
     }
     // Hits, slices, warp and chords. `numbers` and `list` as each of them needs them.
     AsyncFunction("craft") Coroutine { kind: String, source: String, target: String, settings: String ->

@@ -22,7 +22,7 @@ export const PRO: Coming[] = [
   { id: 'modulators', name: 'Modulators', note: 'Make any knob move by itself', icon: 'sine', ready: true },
   { id: 'chords', name: 'Chord Track', note: 'Chords the whole song follows', icon: 'note', ready: true },
   { id: 'snapshots', name: 'Mix Snapshots', note: 'Compare whole mixes', icon: 'layers', ready: true },
-  { id: 'suite', name: 'Mastering Suite', note: 'EQ, width, loudness, one by one', icon: 'wand' },
+  { id: 'suite', name: 'Mastering Suite', note: 'EQ, width, loudness, one by one', icon: 'wand', ready: true },
   { id: 'slicer', name: 'Slicer', note: 'Cut a sound into pads', icon: 'split', ready: true },
   { id: 'arranger', name: 'Arranger', note: 'Move whole parts of the song', icon: 'blocks', ready: true },
 ];

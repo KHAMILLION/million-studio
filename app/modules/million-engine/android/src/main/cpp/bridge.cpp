@@ -298,8 +298,8 @@ FN(jstring, exportWav)(JNIEnv* env, jobject, jlong p, jstring path, jint bits) {
       .add("clippedSamples", r.clippedSamples).add("peak", double(r.peak)).done(env);
 }
 
-FN(jstring, measureMix)(JNIEnv* env, jobject, jlong p) {
-  const Loudness r = Engine::measureMix(*song(p), exportStep);
+FN(jstring, measureMix)(JNIEnv* env, jobject, jlong p, jboolean whole) {
+  const Loudness r = Engine::measureMix(*song(p), exportStep, whole);
   return Json().add("ok", r.ok).add("error", r.error).add("lufs", r.lufs).add("peakDb", r.peakDb).add("trueDb", r.trueDb).done(env);
 }
 
@@ -396,8 +396,8 @@ FN(jstring, craft)(JNIEnv* env, jobject, jstring kind, jstring source, jstring t
   else return fail("Unknown work");
   return Json().add("ok", error.empty()).add("error", error).add("list", out).done(env);
 }
-FN(jstring, measureTone)(JNIEnv* env, jobject, jlong p) {
-  const auto t = Engine::measureTone(*song(p), exportStep);
+FN(jstring, measureTone)(JNIEnv* env, jobject, jlong p, jboolean whole) {
+  const auto t = Engine::measureTone(*song(p), exportStep, whole);
   return Json().add("ok", t.ok).add("error", t.error).add("lufs", t.lufs).add("low", t.low).add("body", t.body).add("clear", t.clear).add("air", t.air).add("sides", t.sides).add("punch", t.punch).done(env);
 }
 // A sound played on keys, worked out into one new file. Shares its progress and its end with treat().

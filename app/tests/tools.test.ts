@@ -8,6 +8,7 @@ import { addImport, copyTrack, findRegion, regions, setTempo, unusedSounds } fro
 import { createProject, parseProject, type Project } from '../src/format.ts';
 import { engineLanes, pointsOf, setPoints, targetOf, valueOn, WHOLE, wholeOf } from '../src/lanes.ts';
 import * as CH from '../src/chords.ts';
+import * as MA from '../src/master.ts';
 import * as MO from '../src/mods.ts';
 import * as SL from '../src/slicer.ts';
 import * as WA from '../src/warp.ts';
@@ -90,4 +91,19 @@ test('chords: the tuner gets the notes that fit at each moment, and a voice only
   assert.equal(CH.chordText(p, p.key, { startFrame: 48000, sourceStartFrame: 1000, lengthFrames: 192000 }), '1000,2741,145;49000,2741,529;145000,2741,2741;'); // the scale for the lead, C E G, then A C E, then nothing
   const t = CH.withChords(p, { tune: true }); assert.equal(CH.chordText(t, t.key, { startFrame: 0, sourceStartFrame: 0, lengthFrames: 48000 }), `0,${0b1010010101},145;`); // no F and no B over C
   assert.equal(CH.chordText(CH.withChords(p, { voices: false }), p.key, { startFrame: 0, sourceStartFrame: 0, lengthFrames: 48000 }), ''); assert.deepEqual(CH.barsFor(p, 0, 3).map((c) => c.length), [3, 3, 0]); assert.deepEqual(CH.barsFor(p, 1, 1)[0].map((n) => n % 12), [9, 0, 4]);
+});
+
+// ---- Mastering Suite ----
+test('suite: steps in their order, each off, alone or moved, and the limiter always last', () => {
+  let p = MA.setFinish(modSong(), { on: true, lufs: -20, amount: 0.35, suite: MA.suiteFrom(MA.SUITES[0]) }); parseProject(JSON.stringify(p)); const f = () => p.master.finish!, types = (alone = '') => MA.masterChain(f(), alone).map((e) => `${e.type.slice(8)}${e.enabled ? '' : '-'}`).join(' ');
+  assert.equal(types(), 'eq bands heat wide limiter'); assert.equal(types('glue'), 'eq- bands heat- wide- limiter-'); p = MA.setFinish(p, { suite: MA.moveStep(MA.setStep(f().suite!, 'heat', { on: false }), 'width', -3) }); assert.equal(types(), 'wide eq bands heat- limiter'); assert.equal(MA.moveStep(f().suite!, 'loud', -1), f().suite); assert.equal(MA.moveStep(f().suite!, 'heat', 1).steps[4].id, 'loud');
+  const gain = MA.masterChain(f())[4].params.gainDb; p = MA.setFinish(p, { suite: { ...f().suite!, lift: 2 } }); assert.ok(Math.abs(MA.masterChain(f())[4].params.gainDb - gain + 2) < 1e-9); // what the steps lift, the limiter does not lift again
+  p = setPoints(p, WHOLE, 'finish/amount', [{ frame: 0, value: 0.2, curve: 'linear' }, { frame: 96000, value: 0.6, curve: 'linear' }]); assert.equal(engineLanes(p, wholeOf(p))[0].target, 'fx:4:gainDb');
+  const plain = MA.setFinish(p, { suite: undefined }); assert.equal(plain.master.finish!.suite, undefined); assert.equal(MA.masterChain(plain.master.finish).length, 3); assert.equal(MA.masterChain(MA.unfinished(p).master.finish).every((e) => !e.enabled), true);
+  assert.throws(() => parseProject(JSON.stringify({ ...p, master: { ...p.master, finish: { ...f(), suite: { lift: 0, steps: f().suite!.steps.slice(0, 3) } } } })));
+});
+test('suite: it listens first and says why, and a mix that is right is left alone', () => {
+  for (const x of MA.SUITES) { const r = MA.suggest(x.wish, x.wish, MA.suiteFrom(x)), tone = r.suite.steps.find((s) => s.id === 'tone')!; assert.equal(tone.params.lowGainDb, 0); assert.equal(tone.params.highGainDb, 0); assert.equal(r.why.length, 5); }
+  const w = MA.SUITES[0].wish, heavy = MA.suggest({ ...w, low: w.low + 6, air: w.air - 6, punch: w.punch + 8, sides: -25 }, w, MA.suiteOf('clean')), of = (id: string) => heavy.suite.steps.find((s) => s.id === id)!; assert.equal(of('tone').params.lowGainDb, -3); assert.ok(of('tone').params.highGainDb >= 2.5); assert.ok(of('glue').params.lowAmt > 0.4); assert.ok(of('width').on && of('width').params.width > 1.1); assert.match(heavy.why[0], /Heavy below, so 3 dB less/);
+  assert.match(MA.suggest({ ...w, sides: -80 }, w, MA.suiteOf('clean')).why[4], /nothing to work with/); assert.deepEqual(MA.placeChain('mono').map((e) => e.enabled), [false, true]); assert.deepEqual(MA.placeChain('').map((e) => e.enabled), [false, false]);
 });

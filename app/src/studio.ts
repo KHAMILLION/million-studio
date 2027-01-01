@@ -24,7 +24,7 @@ import * as T from './tune';
 import { createProject, newId, dbToGain, engineEffects, engineRoute, toEngineSong, type AutomationPoint, type Finish, type Project, type Asset, type SongKey, type FadeShape, type TimeFx, type Track, type Tune, beatsPerBar, tempoOf } from './format';
 import { hitsOf, hitText, middleNote, shapeOf, type KeysMade, type KeysPlan } from './keys';
 import { phraseNote, putSound as placeSound, recipe, songNote, type Sound } from './sounds';
-import { masterChain, mixSign, setFinish } from './master';
+import { masterChain, mixSign, placeChain, setFinish } from './master';
 import { player } from './player';
 import { glideCurve, HARD, landing, magnet, restingLine, type Glide } from './scroll';
 import { voiceOf, type Own, type Voice } from './ready';
@@ -89,6 +89,8 @@ export interface View {
   span: (L.Span & { trackId: string; target: string }) | null; // the chosen piece of a line
   compare: { a: string; b: string; on: 'a' | 'b'; even: boolean; loud: [number, number] | null } | null; // two mixes against each other
   asSung: boolean; // the voices are heard as they were sung, to compare
+  place: string; // how the song sounds elsewhere, see PLACES
+  stepAlone: string; // one step of the mastering by itself
   way: R.Way | null; // one way on the map is heard alone. `to` '' is the one into the whole song or a group
   shape: { trackId: string; target: string } | null; // the sliders for the height and the strength of a line are open
   writing: boolean; // knobs that move while the song plays write their line
@@ -120,7 +122,7 @@ export interface KeysFrom { sound?: Sound; region?: string; piece?: KeysMade['pi
 export class Studio {
   readonly phone: DeviceInfo = engine.deviceInfo();
   view: View = {
-    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', heard: '', message: '', good: false, copied: null, many: [], spot: false, alone: null, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', inner: '', rack: '', unit: '', mixer: false, strip: false, lines: {}, time: '', dot: null, span: null, shape: null, way: null, asSung: false, compare: null, pen: '', writing: false, fix: null, round: 0, trackId: '', regionId: '', snap: true, zoom: 48,
+    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', heard: '', message: '', good: false, copied: null, many: [], spot: false, alone: null, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', inner: '', rack: '', unit: '', mixer: false, strip: false, lines: {}, time: '', dot: null, span: null, shape: null, way: null, asSung: false, place: '', stepAlone: '', compare: null, pen: '', writing: false, fix: null, round: 0, trackId: '', regionId: '', snap: true, zoom: 48,
     click: false, canUndo: false, canRedo: false, lastTake: '', settings: {},
   };
   clock: Clock = { position: 0, output: 0, input: 0, mode: 'stopped', at: 0, glide: null, hand: false, mark: 0, touched: 0 };
@@ -240,7 +242,7 @@ export class Studio {
     this.past = []; this.future = []; this.forgetPeaks(); this.changes = []; this.newest = null; this.toolBase = null; this.settle(); this.scrubbing = false; this.saved = project;
     const track = project.tracks.find((t) => t.id === at.trackId) ?? project.tracks.find((t) => t.role === 'voice') ?? project.tracks[0];
     this.trail = []; this.left = false;
-    this.set({ tab: 'tracks', panel: '', mixer: false, regionId: '', lastTake: '', strip: false, lines: linesIn(project), time: '', dot: null, span: null, shape: null, way: null, asSung: false, compare: null, pen: '', writing: false, fix: null, round: 0, canUndo: false, canRedo: false, tool: null, version: '', message: '', action: null, copied: null, many: [], spot: false, alone: null, metered: '', ...at, project, trackId: track?.id ?? '' });
+    this.set({ tab: 'tracks', panel: '', mixer: false, regionId: '', lastTake: '', strip: false, lines: linesIn(project), time: '', dot: null, span: null, shape: null, way: null, asSung: false, place: '', stepAlone: '', compare: null, pen: '', writing: false, fix: null, round: 0, canUndo: false, canRedo: false, tool: null, version: '', message: '', action: null, copied: null, many: [], spot: false, alone: null, metered: '', ...at, project, trackId: track?.id ?? '' });
     this.trail = [];
     this.applyMeter();
     this.tick({ position, mark: position, output: 0, input: 0, mode: 'stopped' });
@@ -558,7 +560,7 @@ export class Studio {
   }
   private engineKnob(t: Track, target: string): string {
     const [what, id, key] = target.split('/');
-    return what === 'gainDb' ? 'gain' : what === 'finish' ? (id === 'amount' ? 'fx:2:gainDb' : '') : what === 'pan' ? 'pan' : what === 'sends' ? `send:${(t.sends ?? []).findIndex((s) => s.to === id)}` : what === 'effects' ? `fx:${t.effects.findIndex((e) => e.id === id)}:${key}` : '';
+    return what === 'gainDb' ? 'gain' : what === 'finish' ? (id === 'amount' ? `fx:${masterChain(this.view.project.master.finish).findIndex((e) => e.type === 'million.limiter')}:gainDb` : '') : what === 'pan' ? 'pan' : what === 'sends' ? `send:${(t.sends ?? []).findIndex((s) => s.to === id)}` : what === 'effects' ? `fx:${t.effects.findIndex((e) => e.id === id)}:${key}` : '';
   }
   /** Gives the playing song the lines of a track. */
   private hearLines(p: Project, id: string, target = ''): void {
@@ -826,16 +828,16 @@ export class Studio {
   };
   private rough = 0;
   /** Plays one file by itself, while the song rests. The song stops for it. */
-  hearFile = async (uri: string, frames: number): Promise<void> => {
+  hearFile = async (uri: string, frames: number, gain = 1, from = 0): Promise<void> => {
     if (this.view.mode === 'recording') return;
     if (this.view.mode === 'playing') await this.stop();
     if (this.trying) { clearTimeout(this.trying); this.trying = null; await engine.stop().catch(() => {}); if (this.view.heard) this.set({ heard: '' }); }
     if (this.ears) await this.tuner(false);
     await player().close();
     engine.setLoop(0, 0);
-    await engine.setSong({ masterGain: 1, bpm: 120, beatsPerBar: 4, click: 0, master: [], masterLanes: [], tracks: [{ gain: 1, pan: 0, mute: false, solo: false, tune: '', effects: [], kind: 'audio', out: -1, sends: [], lanes: [], safe: false, times: '', clips: [{ uri, start: 0, sourceStart: 0, length: frames, gain: 1, fadeIn: 0, fadeOut: 0, inShape: 0, outShape: 0, sung: '', edits: '' }] }] });
-    await engine.play(0);
-    this.trying = setTimeout(() => { this.trying = null; this.set({ heard: '' }); if (this.view.mode === 'stopped' && !this.working) void engine.stop().catch(() => {}); }, frames / 48 + 350);
+    await engine.setSong({ masterGain: 1, bpm: 120, beatsPerBar: 4, click: 0, master: [], masterLanes: [], tracks: [{ gain, pan: 0, mute: false, solo: false, tune: '', effects: [], kind: 'audio', out: -1, sends: [], lanes: [], safe: false, times: '', clips: [{ uri, start: 0, sourceStart: 0, length: frames, gain: 1, fadeIn: 0, fadeOut: 0, inShape: 0, outShape: 0, sung: '', edits: '' }] }] });
+    await engine.play(from);
+    this.trying = setTimeout(() => { this.trying = null; this.set({ heard: '' }); if (this.view.mode === 'stopped' && !this.working) void engine.stop().catch(() => {}); }, (frames - from) / 48 + 350);
   };
   /** Stops the sound that is being tried. */
   hushSound = (): void => { if (this.trying) { clearTimeout(this.trying); this.trying = null; void engine.stop().catch(() => {}); } if (this.view.heard) this.set({ heard: '' }); };
@@ -1118,9 +1120,15 @@ export class Studio {
   };
 
   // ---- Mastering ----
+  /** What lies on the whole song while it plays: the mastering, one step of it alone, and the place it is heard in. */
+  private heardChain = (p: Project) => [...masterChain(p.master.finish, this.view.stepAlone), ...placeChain(this.view.place)];
+  private heardTypes = '';
+  /** How it sounds elsewhere, and one step alone. Only for listening: neither is ever exported. */
+  listenAs = (x: { place?: string; stepAlone?: string }): void => { this.set(x); this.turnMaster(this.view.project); };
   private turnMaster(p: Project): void {
     if (this.view.mode === 'stopped') return;
-    masterChain(p.master.finish).forEach((e, i) => { engine.setEffectParams(-1, i, e.params); engine.setEffectEnabled(-1, i, e.enabled); });
+    const chain = this.heardChain(p); if (chain.map((e) => e.type).join() !== this.heardTypes) { this.heardTypes = chain.map((e) => e.type).join(); void this.reload(); return; }
+    chain.forEach((e, i) => { engine.setEffectParams(-1, i, e.params); engine.setEffectEnabled(-1, i, e.enabled); });
     if (p.master.automation.length) engine.setLanes(-1, L.engineLanes(p, L.wholeOf(p)));
   }
   /** Turns the knob or takes another colour. The first time, the mix is listened to. */
@@ -1139,20 +1147,22 @@ export class Studio {
     const p = this.view.project, f = p.master.finish;
     if (!f?.on || !E.songLength(p)) return p;
     // A track that is heard alone for a moment does not make it another mix.
-    const song = this.plain({ ...p, tracks: p.tracks.map((t) => ({ ...t, solo: false })) }), mix = mixSign(song);
+    const song = this.plain({ ...p, tracks: p.tracks.map((t) => ({ ...t, solo: false })) }), steps = f.suite ? JSON.stringify(f.suite.steps.slice(0, -1).filter((x) => x.on)) : '', mix = mixSign(song) + steps;
     if (mix === f.mix) return p;
     this.set({ busy: 'Listening to your mix' });
     try {
       await S.findNotes(p);
-      const { lufs } = await engine.measureMix(song), now = this.view.project;
+      const same = f.mix.startsWith(mixSign(song)), lufs = same ? f.lufs : (await engine.measureMix(song)).lufs;
+      // What the steps before the last one do to the loudness is measured, so the end comes out as loud as it says.
+      const lift = f.suite ? (await engine.measureMix({ ...song, master: masterChain({ ...f, on: true, lufs }).slice(0, -1) }, true)).lufs - lufs : 0, now = this.view.project;
       if (now.id !== p.id || !now.master.finish) return now;
-      const next = setFinish(now, { on: now.master.finish.on, lufs, mix });
+      const next = setFinish(now, { on: now.master.finish.on, lufs, mix, ...(now.master.finish.suite ? { suite: { ...now.master.finish.suite, lift: Number.isFinite(lift) ? Math.round(lift * 100) / 100 : 0 } } : {}) });
       this.turnMaster(next);
       this.edit(next, '', { sound: false, undo: false });
       return next;
     } finally { this.set({ busy: '' }); }
   }
-  private plain = (p: Project) => toEngineSong(p, S.assetUri(p)).song;
+  plain = (p: Project) => toEngineSong(p, S.assetUri(p)).song;
 
   // ---- The tuner ----
   private ears = false;
@@ -1489,6 +1499,7 @@ export class Studio {
     // A line that is sung again is silent only where it is sung.
     const f = recordOn ? this.part : null, p = f ? E.silentPart(all, f.trackId, f.start, f.end) : all, { song, skipped } = toEngineSong(p, S.assetUri(p));
     song.click = this.clickVolume();
+    song.master = this.heardChain(p); this.heardTypes = song.master.map((e) => e.type).join();
     // While a new take of a part is sung, the earlier ones on that track are quiet.
     if (!f) p.tracks.forEach((t, i) => { if (t.id === recordOn) song.tracks[i].mute = true; });
     if (skipped.length) this.say(`Not heard yet in this version: ${skipped.join(', ')}. It stays in your song.`);

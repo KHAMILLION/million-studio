@@ -6,8 +6,11 @@
 // be heard by itself first. In the song it is a clip like any other, and it
 // remembers its plan, so it can be opened and changed again.
 
+import * as DocumentPicker from 'expo-document-picker';
+
 import { barsFor, chordsIn, notesIn, putChords, withChords } from './chords';
 import * as E from './edit';
+import { suggest, suiteOf, targetOf, type ToneWish } from './master';
 import { engine, type HitAt, type WarpKind } from './engine';
 import { beatsPerBar, tempoOf, type Asset, type Project, type SongChord } from './format';
 import { closeChords, hitText, middleNote, type Hit } from './keys';
@@ -24,10 +27,10 @@ export const roughUri = (): string => S.roughFile(song(), ++count);
 export interface Piece { asset: Asset; from: number; length: number; semitones: number; voice: boolean; name: string; /** Where it begins in the song. */ start: number }
 
 /** Plays something that is made first. The same button stops it again. */
-export async function hear(id: string, make: (uri: string) => Promise<{ uri?: string; frames: number } | null>, quiet = false): Promise<void> {
+export async function hear(id: string, make: (uri: string) => Promise<{ uri?: string; frames: number } | 'played' | null>, quiet = false): Promise<void> {
   const st = studio();
   if (st.view.heard === id && !quiet) { st.hushSound(); return; }
-  await st.run('', async () => { const uri = roughUri(), r = await make(uri); if (!r) return; await st.hearFile(r.uri ?? uri, r.frames); st.set({ heard: id }); });
+  await st.run('', async () => { const uri = roughUri(), r = await make(uri); if (!r) return; if (r !== 'played') await st.hearFile(r.uri ?? uri, r.frames); st.set({ heard: id }); });
 }
 const showSong = { label: 'Show', run: () => studio().set({ tab: 'tracks', page: '', panel: '' }) };
 /** Lays a made sound at the line, or into the place of the clip it was made for. */
@@ -200,3 +203,35 @@ export function followChords(): void {
   }, 900);
 }
 export const hasChords = (): boolean => chordsIn(song()).length > 0;
+
+// ---- Mastering Suite ----
+const toneIn = (r: { low: number; body: number; clear: number; air: number; sides: number; punch: number }): ToneWish => ({ low: r.low, body: r.body, clear: r.clear, air: r.air, sides: r.sides, punch: r.punch });
+/** Listens to the mix and sets the steps towards what songs of this kind are made of. It gives back what it heard and why. */
+export async function advise(wish: ToneWish): Promise<{ tone: ToneWish; why: string[] } | null> {
+  const st = studio(); let out: { tone: ToneWish; why: string[] } | null = null;
+  await st.run('Listening to your mix', async () => {
+    const p = song(); await S.findNotes(p);
+    const tone = toneIn(await engine.measureTone(st.plain({ ...p, tracks: p.tracks.map((t) => ({ ...t, solo: false })) }))), f = song().master.finish, r = suggest(tone, wish, f?.suite ?? suiteOf(f?.color ?? 'clean'));
+    st.mastering({ on: true, suite: r.suite }); out = { tone, why: r.why };
+  });
+  return out;
+}
+/** A song that is out already, to hear beside one's own. */
+export const pickReleased = (): Promise<boolean> => studio().run('', async () => {
+  const st = studio(), picked = await DocumentPicker.getDocumentAsync({ type: ['audio/*', 'video/*'], copyToCacheDirectory: false });
+  if (picked.canceled) return;
+  st.set({ busy: 'Listening to that song' });
+  const uri = S.releasedFile(), got = await engine.importAudio(picked.assets[0].uri, uri), loud = await engine.loudness(uri), one = { masterGain: 1, bpm: 120, beatsPerBar: 4, click: 0, master: [], masterLanes: [], tracks: [{ gain: 1, pan: 0, mute: false, solo: false, tune: '', effects: [], kind: 'audio' as const, out: -1, sends: [], lanes: [], safe: false, times: '', clips: [{ uri, start: 0, sourceStart: 0, length: got.frames, gain: 1, fadeIn: 0, fadeOut: 0, inShape: 0, outShape: 0, sung: '', edits: '' }] }] };
+  const tone = toneIn(await engine.measureTone(one)), file = uri.split('/').pop()!;
+  S.forgetReleased(file);
+  await st.changeSettings({ released: { name: picked.assets[0].name.replace(/\.[^.]+$/, '').slice(0, 60), file, frames: got.frames, lufs: loud.lufs, tone } });
+});
+export const dropReleased = async (): Promise<void> => { studio().hushSound(); await studio().changeSettings({ released: undefined }); S.forgetReleased(); };
+/** Both are heard at the same loudness, the louder one turned down, so that only the sound decides. */
+export const hearReleased = (): Promise<void> => hear('released', async () => {
+  const x = studio().view.settings.released, f = song().master.finish;
+  if (!x) return null;
+  const mine = f?.on && f.lufs > -60 ? targetOf(f.amount) : f?.lufs ?? -18, from = Math.round(x.frames * 0.3);
+  await studio().hearFile(S.releasedFile(x.file), x.frames, Math.min(1.4, 10 ** ((mine - x.lufs) / 20)), from);
+  return 'played';
+});
