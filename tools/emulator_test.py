@@ -19,6 +19,7 @@ MUST_PASS = {"Import an MP3 beat", "Import an M4A beat", "Take the sound out of 
              "Lines, groups, a shared echo, and making room for another track", "Sing one line again",
              "Put a double onto the lead", "Time effects, the metronome and the loudness of every second",
              "Our own sounds, and one of them played on keys",
+             "Slices, Time Warp, chords and what a mix is made of", "Instruments: a kit, a piano and a synth, in files and under the fingers",
              "The new delays, ready moves and the shapes of a fade",
              "Tune a voice: find the notes, follow the key, sing in harmony"}
 

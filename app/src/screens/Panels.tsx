@@ -11,6 +11,7 @@ import { beatsPerBar, type LyricSection } from '../format';
 import { secondsOf } from '../guide';
 import { studio, useStudio } from '../studio';
 import { HelpMark } from '../ui/HelpMark';
+import { STANDING } from './Mixer';
 import { Icon, type IconName } from '../ui/icons';
 import { TrackIcon } from '../ui/TrackIcon';
 import { Bare, Button, Menu, MenuButton, Tap, Txt, u } from '../ui/parts';
@@ -128,12 +129,13 @@ export function VoicePanel() {
     return () => { clearInterval(t); sub.remove(); };
   }, [hear, st]);
   useEffect(() => () => { void studio().rehearse(false); }, []);
-  const lane = useLane(), { width, wide: flat } = useScreen();
+  const lane = useLane(), { width, wide: flat } = useScreen(), beside = useStudio().strip ? { marginLeft: STANDING } : null;
   const v = useStudio(), track = v.project.tracks.find((t) => t.id === v.trackId), recording = v.mode === 'recording';
   const last = track && v.lastTake ? regions(v.project, track).find((r) => r.id === v.lastTake) : undefined;
   const own = track ? colorOfTrack(track) : C.brand, words = v.project.lyrics.filter((l) => l.text.trim()), [auto, setAuto] = useKept('studio/voice/auto', false);
   const flow = words.length > 0 && <Tap label="Auto scroll" on={auto} onPress={() => { engine.feel(); setAuto(!auto); }} style={s.flow}><Icon name="flow" size={18} color={auto ? own : C.white} /><Txt lines={1} style={{ fontSize: 9, fontWeight: '700', color: auto ? own : C.soft }}>Auto scroll</Txt></Tap>;
-  const top = <View style={s.words}>
+  // The strip of the track stands on the left: the words and the level go beside it, and the song runs behind it.
+  const top = <View style={[s.words, beside]}>
         {last && !recording ? <Txt style={s.saved}>{last.takes > 1 ? `Take ${last.takes} saved` : 'Take saved'}</Txt>
           : words.length ? <Words list={words} auto={auto} bpm={v.project.tempoMap[0].bpm} perBar={beatsPerBar(v.project)} waiting={v.counting > 0} singing={recording} />
           : <Txt style={s.saved}>{recording ? 'Recording' : 'Ready to record'}</Txt>}
@@ -144,14 +146,14 @@ export function VoicePanel() {
       <PanelTop title={track?.name ?? 'Voice'} right={recording ? flow : <><Bare icon="fork" label="Tuner" onPress={() => studio().set({ panel: 'tuner' })} />{flow}<MicChoice /></>} />
       {flat ? <View style={u.grow}>
         <View style={{ flex: 1, justifyContent: 'center' }}><View><BigLane height={lane} />{v.counting > 0 && <View pointerEvents="none" style={s.count}><Txt style={[s.countText, { color: colorOfTrack(track) }]}>{v.counting}</Txt></View>}</View>
-        <View style={s.under}>{recording ? <MicLevel /> : v.regionId || (v.spot && v.copied) ? <LaneTools /> : last ? <View style={[u.pair, s.pad]}>{last.takes > 1 && <Button label={`See ${last.takes} takes`} style={u.grow} onPress={() => studio().set({ regionId: last.id, panel: 'takes' })} />}<Button label="Record again" style={u.grow} onPress={() => studio().record()} /></View> : null}</View></View>
+        <View style={[s.under, beside]}>{recording ? <MicLevel /> : v.regionId || (v.spot && v.copied) ? <LaneTools /> : last ? <View style={[u.pair, s.pad]}>{last.takes > 1 && <Button label={`See ${last.takes} takes`} style={u.grow} onPress={() => studio().set({ regionId: last.id, panel: 'takes' })} />}<Button label="Record again" style={u.grow} onPress={() => studio().record()} /></View> : null}</View></View>
         {/* Sideways the words have the left half, beside what is being recorded. A chosen clip gets the whole width. */}
         {words.length > 0 && !v.regionId && !(last && !recording) ? <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: width / 2 - 8, backgroundColor: C.black }}>{top}</View> : null}
         {!words.length && <View style={{ position: 'absolute', left: 0, top: 0, width: width / 2 - 8 }}>{top}</View>}
       </View> : <>
       {top}
       <View><BigLane height={lane} />{v.counting > 0 && <View pointerEvents="none" style={s.count}><Txt style={[s.countText, { color: colorOfTrack(track) }]}>{v.counting}</Txt></View>}</View>
-      <View style={s.under}>{recording ? <MicLevel /> : v.regionId || (v.spot && v.copied) ? <LaneTools /> : last ? <View style={[u.pair, s.pad]}>{last.takes > 1 && <Button label={`See ${last.takes} takes`} style={u.grow} onPress={() => studio().set({ regionId: last.id, panel: 'takes' })} />}<Button label="Record again" style={u.grow} onPress={() => studio().record()} /></View> : null}</View>
+      <View style={[s.under, beside]}>{recording ? <MicLevel /> : v.regionId || (v.spot && v.copied) ? <LaneTools /> : last ? <View style={[u.pair, s.pad]}>{last.takes > 1 && <Button label={`See ${last.takes} takes`} style={u.grow} onPress={() => studio().set({ regionId: last.id, panel: 'takes' })} />}<Button label="Record again" style={u.grow} onPress={() => studio().record()} /></View> : null}</View>
       </>}
     </View>
   );
