@@ -161,9 +161,21 @@ export class Studio {
   private pulse(): void { if (!this.pulses.size) return; const t = this.view.mode === 'stopped' ? '' : engine.trackPeaks(), levels: number[] = []; for (let i = 0; i + 1 < t.length; i += 2) levels.push(parseInt(t.slice(i, i + 2), 16) / 255); this.pulses.forEach((f) => f(levels)); }
   subscribe = (f: () => void) => { this.watchers.add(f); return () => { this.watchers.delete(f); }; };
   onTick = (f: (c: Clock) => void) => { this.ticks.add(f); f(this.clock); return () => { this.ticks.delete(f); }; };
+  private hadClip = ''; // the clip that was chosen when the song was left for another tab
+  private lastClip = ''; // and the last one that was chosen at all
+  /** The clip a tool opens with: the one that was chosen, or else the one at the line. */
+  private clipFor(page: string): string {
+    const p = this.view.project, there = (id: string) => (id && E.findRegion(p, id) ? id : '');
+    if (page === 'align' || page === 'keys') return there(this.hadClip);
+    const own = this.track(), at = this.clock.position, all = [...(own ? [own] : []), ...p.tracks].map((t) => E.regions(p, t));
+    return there(this.hadClip) || there(this.lastClip) || (all.flatMap((r) => r.filter((x) => at >= x.start && at < x.end))[0] ?? all.flat()[0])?.id || '';
+  }
   set(change: Partial<View>): void {
+    if (change.regionId) this.lastClip = change.regionId;
+    if (this.view.tab === 'tracks' && 'tab' in change && change.tab !== 'tracks') this.hadClip = this.view.regionId;
     // A tapped empty place is forgotten as soon as anything else is chosen.
     if ('tab' in change && !('page' in change)) change = { ...change, page: '' };
+    if (change.page && change.page !== this.view.page && ['slicer', 'warp', 'align', 'keys'].includes(change.page) && !('regionId' in change ? change.regionId : this.view.regionId)) change = { ...change, regionId: this.clipFor(change.page) };
     if (('tab' in change || 'panel' in change || ('trackId' in change && change.trackId !== this.view.trackId)) && !('rack' in change)) change = { ...change, rack: '', unit: '' };
     if (('tab' in change || 'page' in change || 'panel' in change || ('trackId' in change && change.trackId !== this.view.trackId)) && !('inner' in change)) change = { ...change, inner: '' };
     if (change.rack && !this.view.rack) { const t = this.view.project.tracks.find((x) => x.id === (change.trackId ?? this.view.trackId)); this.entry = t ? { id: t.id, track: t } : null; }
