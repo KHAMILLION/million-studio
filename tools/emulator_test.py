@@ -5,7 +5,7 @@
 """Installs the app on a running emulator, starts its self test and checks the
 result. An emulator has no real microphone, speaker or audio timing, so only
 "does it work" is judged here. "Is it fast enough" needs a real phone."""
-import json, os, re, subprocess, sys, time
+import glob, json, os, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
 
 PACKAGE = "studio.million.poc"
@@ -66,11 +66,12 @@ def main():
         print(f"{'PASS' if c['pass'] else 'FAIL'}  {c['name']}{'' if needed else '  (information only here)'}\n      {c['detail']}")
     failed += not MUST_PASS <= {c["name"] for c in result["checks"]}
     failed += not killed_while_recording()
-    failed += not song_view()
     screenshots()
     pitch()
     tools(); sounds()
     sharing()
+    # Near the end, because it leaves a song with eight tracks behind.
+    failed += not song_view()
     welcome()
     return 1 if failed else 0
 
@@ -345,21 +346,29 @@ def sounds():
         adb("shell", "am", "force-stop", PACKAGE); adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-t", "application/octet-stream", "-d", f"content://media/external/file/{ids[-1]}", "--grant-read-uri-permission", "-p", PACKAGE); time.sleep(9); shot("15-from-drive")
 
 
+def fingers():
+    """Two fingers that move like a hand, see tools/fingers. Made into something Android can run with the tools of its SDK."""
+    sdk = os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"]
+    newest = lambda what: sorted(glob.glob(f"{sdk}/{what}"), key=lambda x: [int(n) for n in re.findall(r"\d+", x)])[-1]
+    jar = newest("platforms/android-*/android.jar"); os.makedirs("build/fingers", exist_ok=True)
+    subprocess.run(["javac", "--release", "11", "-cp", jar, "-d", "build/fingers", "tools/fingers/Fingers.java"], check=True)
+    subprocess.run([newest("build-tools/*/d8"), "--min-api", "27", "--lib", jar, "--output", "build/fingers.jar", "build/fingers/Fingers.class"], check=True)
+    adb("push", "build/fingers.jar", "/data/local/tmp/fingers.jar")
+
+
 def song_view():
     """Two fingers zoom in and out, hard and many times, while the song plays with eight tracks. Every picture must still be there, and nobody waits."""
+    fingers()
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "millionstudio-poc://voice", PACKAGE); time.sleep(8)
     tap("Close panel"); tap("Mixer")
     for _ in range(7): tap(named("Options for "), 1.5); tap("Duplicate", 2)
-    tap("Mixer", 2); shot("16-tracks"); tap("Play", 1)
-    lines = ["type= raw events", "count= 1", "speed= 1.0", "start data >>"]
-    for _ in range(6): lines += ["PinchZoom(340,700,80,700,380,700,640,700,40)", "UserWait(250)", "PinchZoom(80,700,340,700,640,700,380,700,40)", "UserWait(250)"]
-    open("build/pinch.txt", "w").write("\n".join(lines) + "\n")
-    adb("push", "build/pinch.txt", "/sdcard/pinch.txt"); adb("logcat", "-c", check=False)
-    fingers = subprocess.Popen(["adb", "shell", "monkey", "-p", PACKAGE, "-f", "/sdcard/pinch.txt", "1"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    # It goes round, so the song does not end before the fingers do.
+    tap("Mixer", 2); tap("Loop is off"); shot("16-tracks"); tap("Play", 1); adb("logcat", "-c", check=False)
+    hand = subprocess.Popen(["adb", "shell", "CLASSPATH=/data/local/tmp/fingers.jar app_process / Fingers 700 24 500"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     pictures = 0
-    while fingers.poll() is None and pictures < 40: shot(f"16-zoom-{pictures:02}"); pictures += 1
-    print("      " + fingers.communicate()[0][-300:].replace("\n", " "))
+    while hand.poll() is None and pictures < 40: shot(f"16-zoom-{pictures:02}"); pictures += 1
+    print("      " + hand.communicate()[0][-600:].replace("\n", " "))
     time.sleep(3); log = adb("logcat", "-d", "-v", "raw", "-s", "MillionSong", check=False)
     seen = [json.loads(l) for l in log.splitlines() if l.startswith("{")]
     for x in seen: print("      " + json.dumps(x))
@@ -367,7 +376,8 @@ def song_view():
     zooms, wait, slowest = sum(x["zooms"] for x in seen), max([x["wait"] for x in seen], default=9999), max([x["slowest"] for x in seen], default=9999)
     good = alive and zooms > 60 and wait < 400 and slowest < 120
     print(f"{'PASS' if good else 'FAIL'}  Zoom in and out while eight tracks play: {zooms} steps, the longest wait {wait} ms, the slowest picture {slowest} ms")
-    # A tap chooses a part of the song, holding it opens its menu.
+    # A tap chooses a part of the song, holding it opens its menu. Parts are laid at the line, so it goes to the start first.
+    tap(named("Back to where you were")); tap(named("Back to where you were"))
     tap("Advanced"); find("Arranger"); tap("Arranger"); tap("New part"); tap("Verse", last=True); tap("Back"); tap("Tracks", 3)
     x0, y0, x1, y1 = bounds(named("Song parts")); x, y = "400", str((y0 + y1) // 2)
     adb("shell", "input", "tap", x, y); time.sleep(2); note("A tap on a part opens no menu", bounds("Repeat with the music") == (0, 300, 1080, 1500))
