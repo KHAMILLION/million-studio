@@ -8,6 +8,7 @@
 
 import { blended } from './effects.ts';
 import { engineLanes, tuneMoves, wholeOf, type EngineLane } from './lanes.ts';
+import type { KeysMade } from './keys.ts';
 import { masterChain } from './master.ts';
 import { editsText, sungUri, tuneText } from './tune.ts';
 import { engineTimes } from './timefx.ts';
@@ -159,6 +160,7 @@ export interface Asset {
   sampleRate: number;
   bpm?: number; // its own tempo, when one was found
   origin?: Origin;
+  keys?: KeysMade; // it was played on keys, and can be opened there again
   aligned?: Aligning; // it counts as a recording of its own, and can lead back to the first one
 }
 export interface Project {
@@ -414,6 +416,12 @@ function validate(p: Json): void {
     const o = a.origin ?? bad('asset origin');
     if (!assets.has(o.asset) || assets.get(o.asset)!.origin || typeof o.reverse !== 'boolean') bad('asset origin');
     int(o.from, 'origin start'); int(o.length, 'origin length', 1); num(o.semitones, 'transpose', -24, 24); num(o.speed, 'speed', 0.25, 4); num(o.denoise, 'denoise', 0, 1);
+  }
+  for (const a of assets.values()) if (a.keys !== undefined) {
+    const k = a.keys ?? bad('played sound');
+    num(k.root, 'played sound', 0, 127); num(k.bpm, 'played sound', 1, 1000);
+    if (k.piece && (typeof k.piece.asset !== 'string' || typeof k.piece.name !== 'string')) bad('played sound');
+    if (!k.plan || typeof k.plan.pattern !== 'string' || list(k.plan.chords, 'played sound').some((c) => !Array.isArray(c) || c.some((n) => typeof n !== 'number')) || ![k.plan.step, k.plan.length, k.plan.times, k.plan.dice].every((n) => Number.isFinite(n))) bad('played sound');
   }
   for (const a of assets.values()) if (a.aligned !== undefined) {
     const o = a.aligned ?? bad('aligned voice');

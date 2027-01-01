@@ -22,7 +22,7 @@ import * as R from './routes';
 import * as P from './sections';
 import * as T from './tune';
 import { createProject, newId, dbToGain, engineEffects, engineRoute, toEngineSong, type AutomationPoint, type Finish, type Project, type Asset, type SongKey, type FadeShape, type TimeFx, type Track, type Tune, beatsPerBar, tempoOf } from './format';
-import { hitsOf, hitText, middleNote, type KeysPlan } from './keys';
+import { hitsOf, hitText, middleNote, shapeOf, type KeysMade, type KeysPlan } from './keys';
 import { phraseNote, putSound as placeSound, recipe, songNote, type Sound } from './sounds';
 import { masterChain, mixSign, setFinish } from './master';
 import { player } from './player';
@@ -115,6 +115,8 @@ const LONG_ENOUGH = 200; // MB that must be free before recording
 /** One step for Undo: the song as it was, and what was done to it then. */
 interface Step { p: Project; what: string }
 
+/** What is played on the keys: one of our sounds, a clip of the song, or the piece a phrase was made of. */
+export interface KeysFrom { sound?: Sound; region?: string; piece?: KeysMade['piece']; root: number }
 export class Studio {
   readonly phone: DeviceInfo = engine.deviceInfo();
   view: View = {
@@ -851,23 +853,36 @@ export class Studio {
     return note;
   };
   /** Makes one clip of a sound played on keys. `put`: into the song at the line, else it is only heard. */
-  playKeys = (plan: KeysPlan, from: { sound?: Sound; region?: string; root: number }, put: boolean): Promise<unknown> => this.run(put ? 'Playing it into the song' : 'Playing', async () => {
-    const p = this.view.project, name = `${from.sound?.name.replace(' note', '') ?? E.findRegion(p, from.region ?? '')?.track.name ?? 'Sound'} keys`;
-    if (put && (this.view.mode === 'recording' || (!p.tracks.some((t) => t.name === name) && this.full()))) return;
+  /** `put`: into the song at the line. `into`: in the place of a phrase that is there. */
+  playKeys = (plan: KeysPlan, from: KeysFrom, put: boolean, into = ''): Promise<unknown> => this.run(put ? 'Playing it into the song' : 'Playing', async () => {
+    const p = this.view.project, region = E.findRegion(p, from.region ?? ''), name = `${from.sound?.name.replace(' note', '') ?? from.piece?.name ?? region?.track.name ?? 'Sound'} keys`;
+    if (put && (this.view.mode === 'recording' || (!into && !p.tracks.some((t) => t.name === name) && this.full()))) return;
     this.hushSound();
-    const own = S.roughFile(p, ++this.rough), note = from.sound ? phraseNote(from.sound, plan.chords.flat()) : 0, made = from.sound ? await engine.makeSound(from.sound.id, own, tempoOf(p), beatsPerBar(p), note) : null, clip = made ? null : E.pieceOf(p, from.region ?? '', 480000);
-    const piece = made ? { uri: own, from: 0, length: made.frames, semitones: 0 } : clip && { ...clip, uri: S.assetUri(p)(clip.asset) };
-    if (!piece) { this.say('Choose a sound first'); return; }
+    const own = S.roughFile(p, ++this.rough), note = from.sound ? phraseNote(from.sound, plan.chords.flat()) : 0, made = from.sound ? await engine.makeSound(from.sound.id, own, tempoOf(p), beatsPerBar(p), note) : null;
+    const kept = !made && from.piece ? p.assets.find((a) => a.id === from.piece!.asset) : undefined, clip = made ? null : kept ? { ...from.piece!, asset: kept } : E.pieceOf(p, from.region ?? '', 480000), voice = !from.sound && (from.piece?.voice ?? region?.track.role === 'voice');
+    const whole = made ? { uri: own, from: 0, length: made.frames, semitones: 0 } : clip && { ...clip, uri: S.assetUri(p)(clip.asset) };
+    if (!whole) { this.say('Choose a sound first'); return; }
+    // Only a part of the sound is played, when its start or its end was moved.
+    const x = shapeOf(plan), cut = Math.round(Math.min(x.start, x.end - 0.02) * whole.length), piece = { ...whole, from: whole.from + cut, length: Math.max(480, Math.round(x.end * whole.length) - cut) };
     const { hits, frames } = hitsOf(plan, from.sound ? note + (from.sound.low ?? 0) : from.root - piece.semitones, piece.length, E.framesPerBeat(p), beatsPerBar(p)), target = put ? S.newAudioFile(p) : { id: '', file: '', uri: S.roughFile(p, ++this.rough) };
     if (!hits.length) { this.say('Choose some notes first'); return; }
-    const voice = !from.sound && E.findRegion(p, from.region ?? '')?.track.role === 'voice', r = await engine.playPhrase(piece.uri, target.uri, { from: piece.from, length: piece.length, voice, frames, hits: hitText(hits) });
+    const r = await engine.playPhrase(piece.uri, target.uri, { from: piece.from, length: piece.length, voice, frames, hits: hitText(hits, x) });
     if (!put) { await this.hearFile(target.uri, r.frames); this.set({ heard: 'keys' }); return; }
-    const a: Asset = { id: target.id, file: target.file, kind: 'import', name, channels: 2, frames: r.frames, sampleRate: 48000 }, laid = placeSound(this.view.project, a, name, Math.round(this.clock.position));
+    const keys: KeysMade = { plan, root: from.root, bpm: tempoOf(p), ...(from.sound ? { sound: from.sound.id } : clip ? { piece: { asset: clip.asset.id, from: clip.from, length: clip.length, semitones: clip.semitones, voice, name: from.piece?.name ?? region?.track.name ?? 'Sound' } } : {}) };
+    const a: Asset = { id: target.id, file: target.file, kind: 'import', name, channels: 2, frames: r.frames, sampleRate: 48000, keys };
     engine.feel('press');
+    const old = into ? E.findRegion(this.view.project, into) : null;
+    if (old) { this.edit(E.swapSound(this.view.project, into, a), 'Changed what the keys play'); this.set({ trackId: old.track.id, regionId: into }); this.say('Changed in the song', { label: 'Show', run: () => this.set({ tab: 'tracks', page: '', panel: '' }) }, true); return; }
+    const laid = placeSound(this.view.project, a, name, Math.round(this.clock.position));
     this.edit(laid.project, 'Played a sound on keys');
     this.set({ trackId: laid.track, regionId: '' });
     this.say(`${name} is at the line`, { label: 'Show', run: () => this.set({ tab: 'tracks', page: '', panel: '' }) });
   });
+  /** A phrase in the song that is open on the keys. */
+  keysOpen: string = '';
+  /** Was this clip made on the keys? */
+  playedOn = (region: string): boolean => { const c = E.findRegion(this.view.project, region)?.region.clips.find((x) => x.type === 'audio'); return !!c && !!this.view.project.assets.find((a) => a.id === c.asset)?.keys; };
+  openKeys = (region: string): void => { this.keysOpen = region; this.set({ tab: 'advanced', page: 'keys' }); };
 
   /** The lines of a voice and the words in them, for ready moves. The sounds are looked at once. */
   private wordsOf = new Map<string, number[]>();
@@ -1669,7 +1684,11 @@ export class Studio {
   private lineAt = 0;
   private lines = () => { const p = this.view.project, beat = E.framesPerBeat(p); return { bar: E.framesPerBar(p), beat, grid: E.gridLine(p, this.view.zoom / 48000) }; };
   /** A finger lies on the song. True when it was still gliding, so this touch only stops it. */
-  grab = (): boolean => { if (this.latched.size) this.unlatch(this.now()); const was = !!this.clock.glide; this.settle(); const position = this.now(); this.grabbed = this.view.mode !== 'recording'; this.tick({ touched: Date.now(), ...(this.view.mode === 'playing' ? { position } : {}) }); if (this.view.mode === 'playing' && !this.scrubbing) void engine.scrubReady(this.now()).catch(() => {}); return was; };
+  grab = (): boolean => { if (this.latched.size) this.unlatch(this.now()); const was = !!this.clock.glide; this.settle(); const position = this.now(); this.grabbed = this.view.mode !== 'recording'; this.tick({ touched: Date.now(), ...(this.view.mode === 'playing' ? { position } : {}) }); if (this.view.mode === 'playing' && !this.scrubbing) void engine.scrubReady(this.now()).catch(() => {}); if (this.view.mode === 'playing') this.resting = setTimeout(() => { if (this.grabbed) this.follow(this.clock.position); }, 90); return was; };
+  /** A finger that rests on the song stops everything that plays, until it lets go. */
+  private resting: ReturnType<typeof setTimeout> | null = null;
+  /** What this finger does is meant to be heard, so the song goes on under it. */
+  keepPlaying = (): void => { if (this.resting) clearTimeout(this.resting); this.resting = null; };
   /** `speed`: of the finger, in points per ms. A slow one feels the lines of the ruler while snap is on. */
   drag = (frame: number, speed = 9): void => {
     if (this.view.mode === 'recording') return;
@@ -1690,6 +1709,7 @@ export class Studio {
   }
   /** The finger lifts with a speed in points per ms, and the song flows on. */
   fling = (speed: number): void => {
+    this.keepPlaying();
     this.grabbed = false;
     const v = this.view, at = this.clock.position, scale = v.zoom / 48000;
     if (v.mode === 'recording') return;
@@ -1708,7 +1728,7 @@ export class Studio {
     this.glideFrame = requestAnimationFrame(step);
   };
   /** Stops a glide where it is. */
-  settle = (): void => { this.grabbed = false; if (this.clock.hand) this.tick({ hand: false }); if (!this.clock.glide) return; cancelAnimationFrame(this.glideFrame); this.tick({ glide: null, position: Math.round(this.clock.position) }); };
+  settle = (): void => { this.keepPlaying(); this.grabbed = false; if (this.clock.hand) this.tick({ hand: false }); if (!this.clock.glide) return; cancelAnimationFrame(this.glideFrame); this.tick({ glide: null, position: Math.round(this.clock.position) }); };
   /** The finger lifts without a movement of its own. A playing song goes on from here. */
   letGo = (): void => { this.settle(); if (this.scrubbing) this.seek(this.clock.position); };
 

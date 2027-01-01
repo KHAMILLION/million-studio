@@ -80,7 +80,7 @@ export function AlignPage() {
         </View>
         {!busy && !hand && <LaneTools />}
         {!busy && (mine || others.some((t) => alignedTo(p, t)) || v.asSung) && <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingTop: 4 }}>
-          {mine && <Pair a="Only this clip" b="All of it" on={only} set={setOnly} />}{(v.asSung || others.some((t) => alignedTo(p, t))) && <Pair a="As sung" b="Aligned" on={v.asSung} set={(x) => st.hearSung(x)} />}</View>}
+          {mine && <Pair a="This clip" b="All of it" on={only} set={setOnly} />}{(v.asSung || others.some((t) => alignedTo(p, t))) && <Pair a="As sung" b="Aligned" on={v.asSung} set={(x) => st.hearSung(x)} />}</View>}
         <View style={s.card}>{slider('Timing', 'timing')}{slider('Pitch', 'pitch')}{slider('Loudness', 'loudness')}</View>
       </KeptScroll>
       <View style={{ paddingHorizontal: 14, paddingVertical: 8 }}>

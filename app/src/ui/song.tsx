@@ -20,13 +20,13 @@ export const ZOOM = { least: 6, most: 1600 }; // points for a second
 export class Pinch {
   private spread = 0; private zoom0 = 0;
   static gap = (e: GestureResponderEvent): number => { const t = e.nativeEvent.touches; return t.length > 1 ? Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY) : 0; };
-  start(gap: number): void { studio().letGo(); this.spread = gap; this.zoom0 = studio().view.zoom; }
+  start(gap: number): void { studio().keepPlaying(); studio().letGo(); this.spread = gap; this.zoom0 = studio().view.zoom; }
   move(gap: number): void { if (gap) studio().zoomTo(Math.max(ZOOM.least, Math.min(ZOOM.most, (this.zoom0 * gap) / Math.max(20, this.spread)))); }
   end(): void { studio().zoomed(); }
 }
 
 /** The line in the middle, over a whole page. It steps back when nothing moves and nobody aims with it. */
-export const Playhead = ({ needed, top = true }: { needed: boolean; /** With a round head. */ top?: boolean }) => <SongCanvas style={StyleSheet.absoluteFill} scene={scene(now(C.brand, top, needed))} />;
+export const Playhead = ({ needed, top = true, under = 0 }: { needed: boolean; /** With a round head. */ top?: boolean; /** It begins this much lower, so it touches nothing above it. */ under?: number }) => <SongCanvas style={[StyleSheet.absoluteFill, under > 0 && { top: under }]} scene={scene(now(C.brand, top, needed))} />;
 
 /** One finger moves through the song, two zoom. A tap goes to `onTap` with the place in the song. */
 export function useScrub(scale: number, onTap?: (frame: number, y: number) => void) {

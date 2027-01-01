@@ -303,7 +303,7 @@ export function Tracks() {
         </View>
       </KeptScroll>
       {linesIn && <SongCanvas style={StyleSheet.absoluteFill} scene={sc.glow(C.brand)} />}
-      <Playhead needed={!!chosen || !!v.tool || toolRow >= 0} />
+      <Playhead needed={!!chosen || !!v.tool || toolRow >= 0} under={p.parts?.length ? 4 : 0} />
       {empty && <View pointerEvents="box-none" style={[s.empty, { top: Math.min(tall - 170, bottom + 90) }]}><View style={u.pair}><Button label="Import a beat" icon="note" onPress={() => st.importFile()} /><Button label="Record" icon="mic" onPress={() => { if (!p.tracks.some((t) => t.role === 'voice')) st.addVoice(); st.set({ panel: 'voice' }); }} /></View></View>}
       {(chosen || many.size > 0) && !held && !box && !v.tool && (
         <View style={[s.tools, { top: Math.max(4, toolsTop) }, clear]}>
@@ -352,7 +352,7 @@ function clipMenu(p: Project, r: Region): MenuItem[] {
     { label: 'Fade', icon: 'fade', more: true, value: fades || undefined, onPress: () => st.openTool('fade') },
     { label: 'Denoise', icon: 'wand', more: true, line: true, value: t.denoise ? `${Math.round(t.denoise * 100)}%` : undefined, onPress: () => st.openTool('denoise') },
     { label: 'Reverse', icon: 'reverse', on: t.reverse, onPress: st.reverse },
-    { label: 'Play on Keys', icon: 'keys', more: true, line: true, onPress: () => st.set({ tab: 'advanced', page: 'keys' }) },
+    { label: st.playedOn(r.id) ? 'Open it on the keys' : 'Play on Keys', icon: 'keys', more: true, line: true, onPress: () => (st.playedOn(r.id) ? st.openKeys(r.id) : st.set({ tab: 'advanced', page: 'keys' })) },
     { label: 'Slice', icon: 'pads', later: true, onPress: () => st.set({ tab: 'advanced', page: 'slicer', regionId: '' }) },
     { label: 'Warp', icon: 'curve', later: true, onPress: () => st.set({ tab: 'advanced', page: 'warp', regionId: '' }) },
   ];

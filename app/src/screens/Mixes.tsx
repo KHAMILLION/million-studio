@@ -67,7 +67,7 @@ function Against() {
         <MenuButton label={`${k.toUpperCase()} is ${name(c[k])}. Choose another`} onPress={() => setPick(k)} style={s.which}><Txt lines={1} style={{ flexShrink: 1, fontWeight: '600' }}>{name(c[k])}</Txt><Icon name="chev" size={12} color={C.soft} /></MenuButton></View>; })}</View>
       <View style={[s.card, { width: W * 2 + 10, flexDirection: 'row', alignItems: 'center' }]}><View style={u.grow}><Txt style={{ fontWeight: '600' }}>Equally loud</Txt><Txt style={{ fontSize: 13, color: C.soft, marginTop: 2 }}>{v.busy ? 'Listening to both' : !c.even ? 'Louder often seems better' : off >= 0.1 ? `${name(c.loud![0] > c.loud![1] ? c.a : c.b)} is turned down by ${off.toFixed(1)} dB` : 'Both have the same loudness'}</Txt></View>{v.busy ? <ActivityIndicator color={C.brand} /> : <Toggle label="Equally loud" value={c.even} onChange={(x) => void st.compareMixes(c.a, c.b, x)} />}</View>
     </View>
-    <View style={{ paddingHorizontal: 14, paddingVertical: 8 }}><Button kind="main" icon="check" label={`Keep ${name(c[c.on])}`} onPress={() => { engine.feel('press'); st.endCompare(true); }} /></View>
+    <View style={{ paddingHorizontal: 14, paddingVertical: 8 }}><Button kind="main" icon="check" label={c[c.on] ? `Keep ${name(c[c.on])}` : 'Keep it as it is now'} onPress={() => { engine.feel('press'); st.endCompare(true); }} /></View>
     <Menu pop title={pick.toUpperCase()} onClose={() => setPick('')} items={pick ? [{ id: '', name: 'The mix now' }, ...list].map((x) => ({ label: x.name, on: c[pick] === x.id, onPress: () => void st.compareMixes(pick === 'a' ? x.id : c.a, pick === 'b' ? x.id : c.b, c.even) })) : null} />
   </View>;
 }

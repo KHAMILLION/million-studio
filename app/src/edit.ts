@@ -223,6 +223,13 @@ export function layPieces(p: Project, blocks: { from: number; to: number; at: nu
     return groups.reduce((x, g) => write(p, x, g), { ...t, clips: t.clips.filter((c) => c.type !== 'audio'), takeGroups: [] } as Track);
   }) };
 }
+/** Another version of the same sound in the place of a clip. One that was not cut becomes as long as the new one. */
+export function swapSound(p: Project, id: string, asset: Asset): Project {
+  const f = findRegion(p, id);
+  if (!f) return p;
+  const old = p.assets.find((a) => a.id === f.region.clips.find((c) => c.type === 'audio')?.asset), q = { ...p, assets: [...p.assets, asset] };
+  return edit(q, id, (g) => { const whole = !!old && g.lengthFrames >= old.frames - 480 && g.takes.length === 1, length = whole ? asset.frames : Math.min(g.lengthFrames, Math.max(480, g.takes[0].atFrame + asset.frames - g.startFrame)); return [{ ...g, lengthFrames: length, takes: g.takes.map((k) => (k.asset === old?.id ? { ...k, asset: asset.id } : k)) }]; });
+}
 /** Puts other sounds in the place of the takes of a clip. Where it lies and what is heard of it stays. */
 export const setTakes = (p: Project, id: string, f: (k: Take) => Take): Project => edit(p, id, (g) => [{ ...g, takes: g.takes.map(f) }]);
 export function cutUnder(p: Project, ids: string[]): Project {
@@ -448,7 +455,9 @@ export function unusedSounds(p: Project, others: Project[] = []): Asset[] {
   // What an aligned voice was made from is kept with it, so it can always go back.
   for (const x of [p, ...others]) for (const a of x.assets) if (a.aligned && used.has(a.id)) used.add(a.aligned.asset);
   for (const x of [p, ...others]) for (const a of x.assets) if (a.origin && used.has(a.id)) { used.add(a.origin.asset); const b = x.assets.find((y) => y.id === a.origin!.asset); if (b?.aligned) used.add(b.aligned.asset); }
-  return p.assets.filter((a) => (a.origin || a.aligned) && !used.has(a.id));
+  // A phrase played on keys can only be opened again with the sound it was made of.
+  for (const x of [p, ...others]) for (const a of x.assets) if (a.keys?.piece && used.has(a.id)) used.add(a.keys.piece.asset);
+  return p.assets.filter((a) => (a.origin || a.aligned || a.keys) && !used.has(a.id));
 }
 /** Moves a clip by a few samples. At the start of the song there is nothing before it, so its sound slides under its edge. */
 export const nudgeRegion = (p: Project, id: string, frames: number): Project => edit(p, id, (g) => {

@@ -13,7 +13,7 @@ import { Finger } from '../scroll';
 import { kindOfPart, mergeParts, movePart, nextPart, PART_NAMES, partEnd, partName, partsOf, pastePart, removePart, renamePart, setPart, splitPart } from '../sections';
 import { studio, useStudio } from '../studio';
 import { anchorAt, AskName, Menu, type MenuItem } from '../ui/parts';
-import { glow, piece, scene } from '../ui/scene';
+import { piece, scene } from '../ui/scene';
 import { SongCanvas } from '../ui/SongCanvas';
 import { C, shade } from '../ui/theme';
 import { clockText, RATE } from '../ui/time';
@@ -80,7 +80,7 @@ export function PartStrip() {
     }).panHandlers;
   }, []);
   const look = scene([...partsOf(shown)].sort((a, b) => Number(a.id === held?.id) - Number(b.id === held?.id)).map((x) => { const { bg, ink } = shade(kindOfPart(x.name)), on = x.id === chosen;
-    return piece({ from: x.startFrame, to: partEnd(x), y: 0, h: PARTS - 2, color: bg, name: x.name, ink, pad: on ? 11 : 6, room: 18, line: on ? C.white : undefined, ends: on ? ink : undefined }); }), glow(C.brand));
+    return piece({ from: x.startFrame, to: partEnd(x), y: 0, h: PARTS - 2, color: bg, name: x.name, ink, pad: on ? 11 : 6, room: 18, line: on ? C.white : undefined, ends: on ? ink : undefined }); }));
   return (
     <View style={s.strip} {...hands} accessible accessibilityLabel={`Song parts: ${partsOf(p).map((x) => x.name).join(', ')}`}>
       <SongCanvas style={StyleSheet.absoluteFill} scene={look} />

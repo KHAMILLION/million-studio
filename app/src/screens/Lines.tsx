@@ -71,6 +71,8 @@ export const LaneView = memo(function LaneView({ track, target, scale, top = 0, 
         const pen = act.current.v.mode === 'recording' ? '' : act.current.v.pen, s0 = act.current.v.span;
         drawn = []; span = s0 && s0.trackId === act.current.track.id && s0.target === act.current.target ? { from: s0.from, to: s0.to } : null;
         if (act.current.v.mode !== 'recording' && !gliding && !pen) now.forEach((q, i) => { const d = Math.hypot(xOf(q.frame) - x0, (yOf(q) - y0) * 0.8); if (d < near) { near = d; picked = i; } });
+        // A point, the pen and a piece are worked on by ear, so the song goes on under them.
+        if (picked >= 0 || pen) st.keepPlaying();
         if (picked >= 0) onBusy(true);
         if (st.view.trackId !== act.current.track.id && act.current.track.id !== WHOLE) st.set({ trackId: act.current.track.id, regionId: '', dot: null });
       },
@@ -238,7 +240,7 @@ function Shaper({ y, track, g, span, onClose }: { y: number; track: Track; g: Ta
 /** What a finger does on the lines. */
 function Pens() {
   const v = useStudio(), st = studio();
-  return <View style={s.pens}>{([['', 'spot', 'Points', 'Set and move points'], ['draw', 'pen', 'Draw', 'Draw the line with a finger'], ['choose', 'choose', 'Choose', 'Choose a piece of a line']] as const).map(([id, icon, name, long]) => { const on = v.pen === id; return <Tap key={id} label={long} on={on} disabled={v.mode === 'recording'} onPress={() => { if (on) return; engine.feel(); st.set({ pen: id, dot: null, span: null, shape: null }); }} style={[s.penIn, on && { backgroundColor: C.white }]}><Icon name={icon} size={16} color={on ? C.black : C.white} /><Txt style={{ fontSize: 13, fontWeight: '600', color: on ? C.black : C.white }}>{name}</Txt></Tap>; })}</View>;
+  return <View style={s.pens}>{([['', 'curve', 'Points', 'Set and move points'], ['draw', 'pen', 'Draw', 'Draw the line with a finger'], ['choose', 'choose', 'Choose', 'Choose a piece of a line']] as const).map(([id, icon, name, long]) => { const on = v.pen === id; return <Tap key={id} label={long} on={on} disabled={v.mode === 'recording'} onPress={() => { if (on) return; engine.feel(); st.set({ pen: id, dot: null, span: null, shape: null }); }} style={[s.penIn, on && { backgroundColor: C.white }]}><Icon name={icon} size={16} color={on ? C.black : C.white} /><Txt style={{ fontSize: 13, fontWeight: '600', color: on ? C.black : C.white }}>{name}</Txt></Tap>; })}</View>;
 }
 
 // ---- All lines of the song, in Advanced ----
