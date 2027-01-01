@@ -113,9 +113,10 @@ export default function App() {
 
 /** A short message, and a sign that something is being worked on. */
 function Notice({ low }: { low: number }) {
-  const { message, busy, action, tool, good } = useStudio(), mini = !!usePlayer().id && low === 84;
+  // A message never lies over keys somebody is playing.
+  const { message, busy, action, tool, good, page } = useStudio(), { wide } = useScreen(), keys = page === 'instrument' ? (wide ? 130 : 220) : 0, mini = !!usePlayer().id && low === 84;
   if (!message && !busy) return null;
-  return <View pointerEvents="box-none" style={[s.notice, { bottom: low + (tool ? 60 : 0) + (mini ? 70 : 0) }]}><Come from={18} style={s.noticeBox}><Frost corner={18} whole="#2A2E2A" />{busy ? <ActivityIndicator size="small" color={C.brand} /> : null}{good && !busy ? <Icon name="check" size={17} color={C.brand} /> : null}<Txt style={[{ flexShrink: 1, lineHeight: 20 }, good && !busy && { color: C.brand, fontWeight: '700' }]}>{busy ? `${busy}...` : message}</Txt>{action && !busy ? <Tap label={action.label} onPress={() => { studio().hush(); action.run(); }} style={s.noticeAction}><Txt style={{ color: C.brand, fontWeight: '700' }}>{action.label}</Txt></Tap> : null}</Come></View>;
+  return <View pointerEvents="box-none" style={[s.notice, { bottom: low + keys + (tool ? 60 : 0) + (mini ? 70 : 0) }]}><Come from={18} style={s.noticeBox}><Frost corner={18} whole="#2A2E2A" />{busy ? <ActivityIndicator size="small" color={C.brand} /> : null}{good && !busy ? <Icon name="check" size={17} color={C.brand} /> : null}<Txt style={[{ flexShrink: 1, lineHeight: 20 }, good && !busy && { color: C.brand, fontWeight: '700' }]}>{busy ? `${busy}...` : message}</Txt>{action && !busy ? <Tap label={action.label} onPress={() => { studio().hush(); action.run(); }} style={s.noticeAction}><Txt style={{ color: C.brand, fontWeight: '700' }}>{action.label}</Txt></Tap> : null}</Come></View>;
 }
 
 // Lets the automatic build test start without a finger on the screen.

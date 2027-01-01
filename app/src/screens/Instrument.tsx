@@ -71,7 +71,7 @@ export function InstrumentPage() {
         <View style={[side, { gap: 8 }]}><Head name="When I record, notes land" /><Chips name="Notes land" items={SNAPS} value={snap as 0 | 0.5 | 1} onPick={setSnap} /></View>
       </KeptScroll>
       <View style={{ gap: 6, paddingTop: 6 }}>
-        <View style={[side, { flexDirection: 'row', alignItems: 'center', height: 30 }]}><Txt lines={1} style={[u.grow, { fontSize: 12.5, color: taking >= 0 ? C.brand : C.soft, fontWeight: '600' }]}>{taking >= 0 ? 'Writing down what you play' : keys.length ? keys[0] : ins.name}</Txt><Bare icon="minus" size={16} label="An octave lower" disabled={octave <= -3} onPress={() => { setOctave(octave - 1); engine.midiShift(0); }} /><Txt style={{ fontSize: 12.5, fontWeight: '700', width: 30, textAlign: 'center' }}>{`C${3 + octave}`}</Txt><Bare icon="plus" size={16} label="An octave higher" disabled={octave >= 3} onPress={() => setOctave(octave + 1)} /></View>
+        <View style={[side, { flexDirection: 'row', alignItems: 'center', height: 30 }]}><Txt lines={1} style={[u.grow, { fontSize: 12.5, color: taking >= 0 ? C.brand : C.soft, fontWeight: '600' }]}>{taking >= 0 ? 'Writing down what you play' : keys.length ? keys[0] : ins.name}</Txt><Bare icon="minus" size={16} label="An octave lower" disabled={octave <= -3} onPress={() => setOctave(octave - 1)} /><Txt style={{ fontSize: 12.5, fontWeight: '700', width: 30, textAlign: 'center' }}>{`C${3 + octave}`}</Txt><Bare icon="plus" size={16} label="An octave higher" disabled={octave >= 3} onPress={() => setOctave(octave + 1)} /></View>
         <Piano low={Math.max(0, Math.min(96, low))} whites={whites} color={color} height={wide ? 104 : 136} songKey={p.key} />
       </View>
       {!wide && <View style={q.foot}>{foot}</View>}
