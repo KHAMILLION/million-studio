@@ -3,13 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef } from 'react';
-import { Animated, BackHandler, Easing, Modal, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Animated, BackHandler, Easing, Modal, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { Come } from './come';
 import { Logo } from './Logo';
 import { Button, Txt } from './parts';
 import { C } from './theme';
+import { useScreen } from './screen';
 
 // The screen while a song is exported: the logo, and a sound wave that keeps
 // flowing and fills with green as the work goes on. All movement runs on the
@@ -52,7 +53,7 @@ export function FlowingWave({ share, width }: { share: number; width: number }) 
 }
 
 export function Working({ title, note, share, onCancel }: { title: string; note: string; share: number; onCancel?: () => void }) {
-  const { width } = useWindowDimensions();
+  const { width } = useScreen();
   useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', () => { onCancel?.(); return true; }); return () => sub.remove(); }, [onCancel]);
   return (
     <Modal visible transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onCancel}>

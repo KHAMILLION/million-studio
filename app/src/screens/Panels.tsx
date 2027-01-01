@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { AppState, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
 import { deleteTake, keepChosen, pickTake, regions, setTrack, takeAt } from '../edit';
 import { engine, type Input, type InputKind } from '../engine';
@@ -11,6 +11,7 @@ import { beatsPerBar, type LyricSection } from '../format';
 import { secondsOf } from '../guide';
 import { studio, useStudio } from '../studio';
 import { HelpMark } from '../ui/HelpMark';
+import { STANDING } from './Mixer';
 import { Icon, type IconName } from '../ui/icons';
 import { TrackIcon } from '../ui/TrackIcon';
 import { Bare, Button, Menu, MenuButton, Tap, Txt, u } from '../ui/parts';
@@ -20,6 +21,7 @@ import { useClosePanel } from '../ui/slide';
 import { C, colorOfTrack, shade, tint } from '../ui/theme';
 import { ClipWave } from '../ui/wave';
 import { BigLane, LaneTools } from './Timeline';
+import { useScreen } from '../ui/screen';
 
 // The panels that open over the tracks: Voice and Takes. Effects and Pitch have files of their own.
 
@@ -31,7 +33,7 @@ export function PanelTop({ title, right, icon, color = C.brand }: { color?: stri
 // ---- Voice ----
 
 /** The big waveform gives way on short screens, so the words above it stay readable. */
-const useLane = () => Math.round(Math.max(110, Math.min(210, (useWindowDimensions().height - 560) * 0.9)));
+const useLane = () => { const { height, wide } = useScreen(); return wide ? Math.max(92, Math.min(120, height - 268)) : Math.round(Math.max(110, Math.min(210, (height - 560) * 0.9))); };
 function MicLevel() {
   const [n, setN] = useState(0), color = colorOfTrack(studio().track());
   useEffect(() => studio().onTick((c) => setN((old) => Math.max(c.input > 0 ? Math.max(0, Math.min(22, Math.round(((20 * Math.log10(c.input) + 54) / 54) * 22))) : 0, old - 2))), []);
@@ -64,6 +66,23 @@ export function useMicMenu() {
 function MicChoice() {
   const mic = useMicMenu(), short = { [INPUT_NAMES.phone]: 'Phone', [INPUT_NAMES.earphones]: 'Earphones', [INPUT_NAMES.usb]: 'USB' }[mic.name];
   return <><MenuButton label={`Microphone: ${mic.name}`} onPress={mic.show} style={s.mic}><Icon name={mic.name === INPUT_NAMES.earphones ? 'phones' : 'mic'} size={16} /><Txt style={{ fontSize: 14, fontWeight: '600', color: mic.missing ? '#FFC24A' : C.white }}>{short}</Txt></MenuButton>{mic.menu}</>;
+}
+/** Who sings hears himself. Green while it is on, with how late it is, as the phone itself tells it. */
+export function HearButton() {
+  const v = useStudio(), st = studio(), [ms, setMs] = useState(-1), on = !!v.settings.hear;
+  useEffect(() => { if (!on) { setMs(-1); return; } const look = () => setMs(Math.round(st.hearMs())), t = setInterval(look, 1000); look(); return () => clearInterval(t); }, [on, st]);
+  return <Tap label={on ? `You hear yourself${ms > 0 ? `, ${ms} ms late` : ''}` : 'Hear yourself'} on={on} onPress={() => void st.toggleHear()} style={s.hear}><Icon name="phones" size={21} color={on ? C.brand : C.white} /><Txt lines={1} style={{ fontSize: 10, fontWeight: '700', color: on ? C.brand : C.soft }}>{!on ? 'Hear me' : ms > 0 ? `${ms} ms` : 'On'}</Txt></Tap>;
+}
+const LEADS = [0, 1, 2, 4], bars = (n: number) => (!n ? 'Off' : n === 1 ? '1 bar' : `${n} bars`);
+/** Behind the record button: the ways to record. */
+export function RecordMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const v = useStudio(), st = studio(), { hear, leadBars = 0, countInBars = 1 } = v.settings;
+  return <Menu pop title="Ways to record" onClose={onClose} items={open ? [
+    { label: 'Punch in and out', note: 'Starts and stops by itself at two places', icon: 'mic', on: !!v.fix?.punch, onPress: () => (v.fix?.punch ? st.closeFix() : void st.punch()) },
+    { label: 'Hear yourself', note: 'With earphones on a wire', icon: 'phones', on: !!hear, stay: true, onPress: () => void st.toggleHear() },
+    { label: 'Song starts earlier', note: 'You hear it before you come in', icon: 'back', value: bars(leadBars), line: true, stay: true, onPress: () => void st.changeSettings({ leadBars: LEADS[(LEADS.indexOf(leadBars) + 1) % LEADS.length] }) },
+    { label: 'Count in', note: 'Clicks before the song', icon: 'metro', value: bars(countInBars), stay: true, onPress: () => void st.changeSettings({ countInBars: (countInBars + 1) % 3 }) },
+  ] : null} />;
 }
 /**
  * The words beside the microphone. With `auto` they flow by themselves, each
@@ -100,22 +119,42 @@ function Words({ list, auto, bpm, perBar, waiting, singing }: { list: LyricSecti
   );
 }
 export function VoicePanel() {
-  const lane = useLane();
+  const st = studio(), hear = useStudio().settings.hear;
+  // While nothing plays the microphone is open for the ears alone. Away from the app it is closed.
+  useEffect(() => {
+    if (!hear) return;
+    const look = () => void st.rehearse(AppState.currentState !== 'background');
+    look();
+    const t = setInterval(look, 1500), sub = AppState.addEventListener('change', look);
+    return () => { clearInterval(t); sub.remove(); };
+  }, [hear, st]);
+  useEffect(() => () => { void studio().rehearse(false); }, []);
+  const lane = useLane(), { width, wide: flat } = useScreen(), beside = useStudio().strip ? { marginLeft: STANDING } : null;
   const v = useStudio(), track = v.project.tracks.find((t) => t.id === v.trackId), recording = v.mode === 'recording';
   const last = track && v.lastTake ? regions(v.project, track).find((r) => r.id === v.lastTake) : undefined;
   const own = track ? colorOfTrack(track) : C.brand, words = v.project.lyrics.filter((l) => l.text.trim()), [auto, setAuto] = useKept('studio/voice/auto', false);
   const flow = words.length > 0 && <Tap label="Auto scroll" on={auto} onPress={() => { engine.feel(); setAuto(!auto); }} style={s.flow}><Icon name="flow" size={18} color={auto ? own : C.white} /><Txt lines={1} style={{ fontSize: 9, fontWeight: '700', color: auto ? own : C.soft }}>Auto scroll</Txt></Tap>;
-  return (
-    <View style={u.grow}>
-      <PanelTop title={track?.name ?? 'Voice'} right={recording ? flow : <><Bare icon="fork" label="Tuner" onPress={() => studio().set({ panel: 'tuner' })} />{flow}<MicChoice /></>} />
-      <View style={s.words}>
+  // The strip of the track stands on the left: the words and the level go beside it, and the song runs behind it.
+  const top = <View style={[s.words, beside]}>
         {last && !recording ? <Txt style={s.saved}>{last.takes > 1 ? `Take ${last.takes} saved` : 'Take saved'}</Txt>
           : words.length ? <Words list={words} auto={auto} bpm={v.project.tempoMap[0].bpm} perBar={beatsPerBar(v.project)} waiting={v.counting > 0} singing={recording} />
           : <Txt style={s.saved}>{recording ? 'Recording' : 'Ready to record'}</Txt>}
         {v.round > 0 && <View style={[s.round, { backgroundColor: colorOfTrack(track) }]}><Icon name="loop" size={15} color={C.ink} /><Txt style={{ fontWeight: '700', color: C.ink }}>{`Take ${v.round}`}</Txt></View>}
-      </View>
+      </View>;
+  return (
+    <View style={u.grow}>
+      <PanelTop title={track?.name ?? 'Voice'} right={recording ? flow : <><Bare icon="fork" label="Tuner" onPress={() => studio().set({ panel: 'tuner' })} />{flow}<MicChoice /></>} />
+      {flat ? <View style={u.grow}>
+        <View style={{ flex: 1, justifyContent: 'center' }}><View><BigLane height={lane} />{v.counting > 0 && <View pointerEvents="none" style={s.count}><Txt style={[s.countText, { color: colorOfTrack(track) }]}>{v.counting}</Txt></View>}</View>
+        <View style={[s.under, beside]}>{recording ? <MicLevel /> : v.regionId || (v.spot && v.copied) ? <LaneTools /> : last ? <View style={[u.pair, s.pad]}>{last.takes > 1 && <Button label={`See ${last.takes} takes`} style={u.grow} onPress={() => studio().set({ regionId: last.id, panel: 'takes' })} />}<Button label="Record again" style={u.grow} onPress={() => studio().record()} /></View> : null}</View></View>
+        {/* Sideways the words have the left half, beside what is being recorded. A chosen clip gets the whole width. */}
+        {words.length > 0 && !v.regionId && !(last && !recording) ? <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: width / 2 - 8, backgroundColor: C.black }}>{top}</View> : null}
+        {!words.length && <View style={{ position: 'absolute', left: 0, top: 0, width: width / 2 - 8 }}>{top}</View>}
+      </View> : <>
+      {top}
       <View><BigLane height={lane} />{v.counting > 0 && <View pointerEvents="none" style={s.count}><Txt style={[s.countText, { color: colorOfTrack(track) }]}>{v.counting}</Txt></View>}</View>
-      <View style={s.under}>{recording ? <MicLevel /> : v.regionId || (v.spot && v.copied) ? <LaneTools /> : last ? <View style={[u.pair, s.pad]}>{last.takes > 1 && <Button label={`See ${last.takes} takes`} style={u.grow} onPress={() => studio().set({ regionId: last.id, panel: 'takes' })} />}<Button label="Record again" style={u.grow} onPress={() => studio().record()} /></View> : null}</View>
+      <View style={[s.under, beside]}>{recording ? <MicLevel /> : v.regionId || (v.spot && v.copied) ? <LaneTools /> : last ? <View style={[u.pair, s.pad]}>{last.takes > 1 && <Button label={`See ${last.takes} takes`} style={u.grow} onPress={() => studio().set({ regionId: last.id, panel: 'takes' })} />}<Button label="Record again" style={u.grow} onPress={() => studio().record()} /></View> : null}</View>
+      </>}
     </View>
   );
 }
@@ -123,7 +162,7 @@ export function VoicePanel() {
 // ---- Takes ----
 
 export function TakesPanel() {
-  const v = useStudio(), { width } = useWindowDimensions(), [cut, setCut] = useState(4);
+  const v = useStudio(), { width } = useScreen(), [cut, setCut] = useState(4);
   const track = v.project.tracks.find((t) => t.id === v.trackId), list = useMemo(() => (track ? regions(v.project, track) : []), [v.project, track]);
   const r = list.find((x) => x.id === v.regionId && x.takes > 1) ?? list.find((x) => x.takes > 1);
   if (!track || !r) return <View style={u.grow}><PanelTop title={track?.name ?? 'Takes'} /><Txt style={s.none}>Record the same part twice and your takes appear here, one under the other. One is heard and the others stay muted.</Txt></View>;
@@ -158,7 +197,7 @@ export function TakesPanel() {
 
 const s = StyleSheet.create({
   grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: 6, backgroundColor: 'rgba(255,255,255,0.3)' }, top: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 14, paddingRight: 6, height: 48 }, pad: { paddingHorizontal: 20 }, between: { flexDirection: 'row', justifyContent: 'space-between' },
-  words: { flex: 1, overflow: 'hidden', paddingHorizontal: 20, paddingTop: 6 }, saved: { fontSize: 22, fontWeight: '700' }, savedNote: { color: C.soft, marginTop: 6, lineHeight: 21 }, wordKind: { alignSelf: 'flex-start', borderRadius: 10, paddingHorizontal: 9, paddingVertical: 2, marginBottom: 6 }, word: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
+  hear: { height: 42, minWidth: 48, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', gap: 1 }, words: { flex: 1, overflow: 'hidden', paddingHorizontal: 20, paddingTop: 6 }, saved: { fontSize: 22, fontWeight: '700' }, savedNote: { color: C.soft, marginTop: 6, lineHeight: 21 }, wordKind: { alignSelf: 'flex-start', borderRadius: 10, paddingHorizontal: 9, paddingVertical: 2, marginBottom: 6 }, word: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
   flow: { width: 52, height: 44, alignItems: 'center', justifyContent: 'center', gap: 2 }, mic: { height: 36, borderRadius: 18, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: C.glass },
   round: { position: 'absolute', right: 20, top: 8, height: 32, borderRadius: 16, paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.brand },
   under: { minHeight: 74, justifyContent: 'center' }, level: { flexDirection: 'row', gap: 3, marginTop: 9 }, levelBit: { flex: 1, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.18)' },

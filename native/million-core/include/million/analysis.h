@@ -22,6 +22,7 @@ struct Loudness {
   std::string error;
   double lufs = -70;    // -70 means silence
   double peakDb = -120; // highest sample
+  double trueDb = -120; // highest point of the wave, also between the samples
 };
 Loudness measureLoudness(const std::string& path);
 
@@ -37,11 +38,13 @@ class LoudnessOf {
   std::vector<double> tenths_, blocks_;
   double sum_ = 0;
   int count_ = 0;
-  float top_ = 0;
+  float top_ = 0, real_ = 0;
+  TopBetween between_[2];
 };
 
 // The highest sample in a part of a file, 0 to 1 (or above). -1 when it cannot be read.
-float peakBetween(const std::string& path, int64_t from, int64_t length);
+// With `real` also between the samples.
+float peakBetween(const std::string& path, int64_t from, int64_t length, bool real = false);
 
 // The last step of an export: a finished mix in the wanted form. `from` and
 // `to` choose a part of it, and 0 for `to` means the end. `normalise` brings

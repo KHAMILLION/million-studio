@@ -20,13 +20,21 @@ export interface Exported extends Reply { frames: number; clippedSamples: number
 export interface DelayResult extends Reply { ms: number; spreadMs: number; found: number }
 export interface TempoFound extends Reply { bpm: number; clarity: number; firstSound: number }
 /** `reduction`: how far it turned down, in dB. Two hex digits for each value: 48 tones from -90 to 0 dB, and 96 pairs of left and right. */
-export interface Seen { fresh: boolean; reduction: number; peak: number; bands: string; sides: string }
+export interface Seen { fresh: boolean; reduction: number; peak: number; /** The highest before and after it. */ in: number; out: number; bands: string; sides: string }
+/** How a mix is made up: four ranges against the whole in dB, the sides against the middle, and how far its peaks stand out. */
+export interface ToneFound extends Reply { lufs: number; low: number; body: number; clear: number; air: number; sides: number; punch: number }
+export interface HitAt { at: number; strength: number }
+/** `root` -1: no chord is heard there. */
+export interface ChordHeard { beat: number; beats: number; root: number; kind: string; sure: number }
+export const WARP_KINDS = ['voice', 'beats', 'song', 'tape'] as const;
+export type WarpKind = typeof WARP_KINDS[number];
 /** What a finished mix is written as. `to` 0 is the end of the song. */
 export interface Form { rate: 44100 | 48000; channels: 1 | 2; bits: 16 | 24 | 32; from: number; to: number; normalise: boolean }
 export interface Finished extends Reply { frames: number; gainDb: number }
 export type InputKind = 'phone' | 'earphones' | 'usb';
 export interface Input { id: number; kind: InputKind; name: string }
-export interface Loudness extends Reply { lufs: number; peakDb: number }
+/** `trueDb`: the highest point of the wave, also between the samples. */
+export interface Loudness extends Reply { lufs: number; peakDb: number; trueDb: number }
 export interface WavInfo extends Reply { frames: number; channels: number; sampleRate: number; bits: number }
 export interface Status {
   state: 'stopped' | 'playing' | 'recording' | 'measuring' | 'ended' | 'deviceLost';
@@ -61,6 +69,10 @@ const read = async <T extends Reply>(reply: Promise<string>): Promise<T> => {
 
 const laneText = (lanes: EngineLane[]): string => lanes.map((l) => `${l.target} ${l.points}\n`).join('');
 
+/** A key that went down or up, in frames of the song. */
+export interface PlayedKey { on: boolean; note: number; vel: number; frame: number }
+const craft = <T extends Reply>(kind: string, source: string, target: string, numbers: number[], list = '', step = 0) => read<T>(native.craft(kind, source, target, JSON.stringify({ numbers: numbers.map(Math.round), step, list })));
+
 let writes: Promise<unknown> = Promise.resolve();
 /** Runs something when everything that was being written is written. */
 export function afterWrites<T>(work: () => T | Promise<T>): Promise<T> { const mine = writes.then(work); writes = mine.catch(() => {}); return mine; }
@@ -85,7 +97,7 @@ export const engine = {
   /** While a finger is on a knob, its line rests. '' lets go. */
   holdKnob: (track: number, target: string): boolean => native.holdKnob(track, target),
   /** The group a track plays into (-1 is the whole song) and its shares of shared effects. */
-  setRoute: (track: number, out: number, sends: { to: number; gain: number }[]): boolean => native.setRoute(track, out, sends.map((s) => `${s.to},${s.gain.toFixed(5)};`).join('')),
+  setRoute: (track: number, out: number, sends: { to: number; gain: number; before?: boolean }[]): boolean => native.setRoute(track, out, sends.map((s) => `${s.to},${s.gain.toFixed(5)}${s.before ? ',1' : ''};`).join('')),
   /** The track a compressor or a gate listens to, -1 is its own. */
   setKey: (track: number, effect: number, other: number): boolean => native.setKey(track, effect, other),
   /** Looks at one effect while it plays. Track -2 is nothing. */
@@ -94,11 +106,15 @@ export const engine = {
   /** How much of one processor core an effect needs on this phone, 0 to 1. */
   effectCost: (type: string): Promise<number> => native.effectCost(type),
   /** The tuner: opens the microphone until stop() or play(). */
+  /** Who sings hears the microphone through the effects of a track. 0 is off. */
+  setMouth: (gain: number, track: number): void => native.setMouth(gain, track),
+  /** Only the microphone is heard, until stop(). */
+  rehearse: () => read<Reply>(native.rehearse()),
   listenStart: () => read<Reply>(native.listenStart()),
   /** The note right now, 0 is none. */
   listen: (): { hz: number; level: number; peak: number } => JSON.parse(native.listen()),
   /** How loud the mix is without mastering. */
-  measureMix: (s: EngineSong) => read<Loudness>(native.measureMix(JSON.stringify(s))),
+  measureMix: (s: EngineSong, /** With the effects on the whole song. */ whole = false) => read<Loudness>(native.measureMix(JSON.stringify(s), whole)),
   setTrackGain: (track: number, gain: number): boolean => native.setTrackGain(track, gain),
   setTrackMute: (track: number, on: boolean): boolean => native.setTrackMute(track, on),
   setTrackPan: (track: number, pan: number): boolean => native.setTrackPan(track, pan),
@@ -117,7 +133,7 @@ export const engine = {
     return { ...r, seconds: list(r.loud).map((lufs, i) => ({ lufs, peakDb: peaks[i] ?? -100 })) };
   },
   /** Puts one voice onto another, word for word, into a new file. Shares its progress and its end with treat(). */
-  alignVoice: (job: { guide: { uri: string; start: number; source: number; length: number; gain: number }[]; voice: string; start: number; source: number; length: number; timing: number; pitch: number; loudness: number }, target: string) => read<Reply & { frames: number; before: number; found: boolean; moved: number; most: number }>(native.alignVoice(JSON.stringify(job), target)),
+  alignVoice: (job: { guide: { uri: string; start: number; source: number; length: number; gain: number }[]; voice: string; start: number; source: number; length: number; timing: number; pitch: number; loudness: number; pins?: string; leave?: string }, target: string) => read<Reply & { frames: number; before: number; found: boolean; moved: number; most: number }>(native.alignVoice(JSON.stringify(job), target)),
   setMasterGain: (gain: number): boolean => native.setMasterGain(gain),
   /** Metronome volume, 0 is off. It is made inside the engine, on the beat. */
   setClick: (volume: number): boolean => native.setClick(volume),
@@ -179,6 +195,39 @@ export const engine = {
   treat: (source: string, target: string, t: { from: number; length: number; semitones: number; speed: number; reverse: boolean; denoise: number; voice: boolean }) => read<Reply & { frames: number }>(native.treat(source, target, JSON.stringify(t))),
   /** A part of a recording played on other notes, laid into one new file. */
   playPhrase: (source: string, target: string, q: { from: number; length: number; voice: boolean; frames: number; hits: string }) => read<Reply & { frames: number }>(native.playPhrase(source, target, JSON.stringify(q))),
+  /** Every moment where something new begins in a part of a file: a drum, a word, a chord. */
+  hits: async (source: string, from: number, length: number): Promise<HitAt[]> => (await craft<Reply & { list: string }>('hits', source, '', [from, length])).list.split(';').filter(Boolean).map((x) => { const [at, strength] = x.split(',').map(Number) as [number, number]; return { at, strength }; }),
+  /** Pieces of a sound in a new order, laid into one new file. A row for each: see parseSlices. */
+  playSlices: (source: string, target: string, frames: number, voice: boolean, rows: string) => craft<Reply & { frames: number }>('slices', source, target, [frames, voice ? 1 : 0], rows),
+  /** Places of a sound pulled to other moments. `pins`: `place,heard at;` in order, with both ends. */
+  warp: (source: string, target: string, from: number, length: number, kind: WarpKind, pins: string) => craft<Reply & { frames: number }>('warp', source, target, [from, length, WARP_KINDS.indexOf(kind)], pins),
+  /** The chords of a beat. `from` is where beat one lies in the file. */
+  chords: async (source: string, from: number, framesPerBeat: number, beats: number, beatsPerBar: number): Promise<ChordHeard[]> => (await craft<Reply & { list: string }>('chords', source, '', [from, beats, beatsPerBar], '', framesPerBeat)).list.split(';').filter(Boolean).map((x) => { const [beat, long, root, kind, sure] = x.split(',') as [string, string, string, string, string]; return { beat: Number(beat), beats: Number(long), root: Number(root), kind, sure: Number(sure) }; }),
+  // ---- Instruments ----
+  /** An instrument under the fingers, see patchText, through the effects of a track, -1 without any. */
+  holdInstrument: (patch: string, help: string, track: number) => read<Reply>(native.holdInstrument(patch, help, track)),
+  dropInstrument: (): Promise<void> => native.dropInstrument(),
+  /** Down with a velocity from 0 to 1, up with 0. It goes straight into the audio callback. */
+  press: (note: number, velocity: number): void => native.press(Math.round(note), velocity),
+  liftAll: (): void => native.liftAll(),
+  handGain: (gain: number): void => native.handGain(gain),
+  /** Notes that go round inside the engine, `origin` is where the round begins in the song. New ones come in at once. */
+  loopNotes: (rows: string, frames: number, origin: number): boolean => native.loopNotes(rows, Math.round(frames), Math.round(origin)),
+  loopStop: (): void => native.loopStop(),
+  loopAt: (): number => native.loopAt(),
+  /** Counts in, and goes on behind the end of the song. */
+  playOn: (from: number, bars: number) => read<Reply>(native.playOn(Math.round(from), bars)),
+  /** Writes down what is played from now on, with the place in the song. */
+  writeDown: (on: boolean): void => native.writeDown(on),
+  playedNotes: (): PlayedKey[] => String(native.playedNotes()).split(';').filter(Boolean).map((x) => { const [on, note, vel, frame] = x.split(',').map(Number) as [number, number, number, number]; return { on: on > 0, note, vel, frame }; }),
+  /** Notes on an instrument, worked out into one new file. */
+  renderNotes: (target: string, patch: string, help: string, notes: string, frames: number) => craft<Reply & { frames: number }>('notes', '', target, [frames], `${patch}\n\u0001${help}\u0001${notes}`),
+  midiStart: (): void => native.midiStart(),
+  midiStop: (): void => native.midiStop(),
+  midiShift: (by: number): void => native.midiShift(by),
+  onMidi: (f: (note: number, velocity: number) => void): (() => void) => { const x = native.addListener('onMidi', (e: { note: number; velocity: number }) => f(e.note, e.velocity)); return () => x.remove(); },
+  onMidiKeys: (f: (names: string[]) => void): (() => void) => { const x = native.addListener('onMidiKeys', (e: { names: string }) => f(e.names.split('\n').filter(Boolean))); return () => x.remove(); },
+  measureTone: (s: EngineSong, whole = false) => read<ToneFound>(native.measureTone(JSON.stringify(s), whole)),
   /** One of our own sounds, worked out for the tempo and the note of the song. */
   makeSound: (name: string, target: string, bpm: number, beatsPerBar: number, note: number) => read<Reply & { frames: number }>(native.makeSound(name, target, bpm, beatsPerBar, note)),
   treatProgress: (): number => native.treatProgress(),

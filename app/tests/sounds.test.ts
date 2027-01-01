@@ -8,7 +8,9 @@ import { test } from 'node:test';
 
 import * as E from '../src/edit.ts';
 import { createProject, newId, parseProject, serialiseProject, type Asset, type Project } from '../src/format.ts';
-import { chordName, chordsOf, hitsOf, hitText, middleNote, NEW_KEYS, STEPS, toggleKey, type KeysPlan } from '../src/keys.ts';
+import { asKind, chordName, chordsOf, closeChords, hitsOf, hitText, KINDS, kindOfChord, middleNote, mostTimes, NEW_KEYS, PATTERNS, PLAIN, rootOf, STEPS, toggleKey, turnOver, type KeysPlan } from '../src/keys.ts';
+import { MOODS, phrase } from '../src/ready.ts';
+import { regions, swapSound, unusedSounds } from '../src/edit.ts';
 import { midiOf, phraseNote, putSound, recipe, SOUNDS } from '../src/sounds.ts';
 
 const S = 48000, sound = (name: string, seconds: number, kind: Asset['kind'] = 'recording'): Asset => ({ id: newId('a'), file: `audio/${name}.wav`, kind, name, channels: 1, frames: Math.round(seconds * S), sampleRate: S });
@@ -73,4 +75,26 @@ test('Play on Keys: every pattern stays inside its bars, in the tempo and within
   for (let step = 0; step < STEPS.length; step++) for (const beats of [3, 4, 5, 7]) { const r = hitsOf(plan({ pattern: 'random', step }), 95, 9e9, beat, beats); assert.ok(r.hits.length); for (const h of r.hits) { assert.ok(h.at >= 0 && h.at < r.frames && Math.abs(h.semitones) <= 24); } }
   assert.equal(rows({ chords: [[], [60]] }).hits.every((h) => h.at >= 4 * beat), true); assert.equal(hitText([{ at: 1, length: 2, semitones: -3, gain: 0.5 }]), '1,2,-3,0.5;');
   assert.equal(middleNote([{ from: 0, to: 10, sung: 50 }, { from: 10, to: 100, sung: 57.2 }, { from: 100, to: 110, sung: 70 }]), 57.2); assert.equal(middleNote([]), 0);
+});
+
+test('a chord becomes another kind, is turned over, and stays the same chord', () => {
+  const C = [60, 64, 67], A = [57, 60, 64]; assert.deepEqual(KINDS.map((k) => chordName(asKind(C, k.id))), ['C', 'C7', 'Cmaj7', 'Cmaj9', 'C6', 'Csus2', 'Csus4']); assert.deepEqual(KINDS.map((k) => chordName(asKind(A, k.id))), ['Am', 'Am7', 'Am(maj7)', 'Am9', 'Am6', 'Asus2', 'Asus4']);
+  for (const c of [C, A, [59, 62, 65]]) for (const k of KINDS) { const x = asKind(c, k.id); assert.equal(kindOfChord(x), k.id, `${c} ${k.id}`); assert.deepEqual(asKind(x, '', k.id.startsWith('sus') ? undefined : undefined).length, 3); }
+  // A minor chord that was made into a sus chord finds its own third in the key again.
+  assert.equal(chordName(asKind(asKind(A, 'sus4'), '', { root: 9, scale: 'minor' } as never)), 'Am');
+  let x = C; for (let i = 0; i < 3; i++) { x = turnOver(x, true); assert.equal(chordName(x), 'C'); } assert.deepEqual(x, [72, 76, 79]); assert.deepEqual(turnOver(turnOver(C, true), false), C); assert.equal(rootOf([64, 67, 72]), 0);
+  const close = closeChords([[60, 64, 67], [67, 71, 74], [57, 60, 64], [65, 69, 72]]), middle = (c: number[]) => c.reduce((t, n) => t + n, 0) / 3; for (let i = 1; i < 4; i++) assert.ok(Math.abs(middle(close[i]) - middle(close[i - 1])) <= 3, String(close)); assert.deepEqual(close.map(chordName), ['C', 'G', 'Am', 'F']);
+});
+test('every pattern plays inside its bars, swing comes later, and a glide starts on the note before', () => {
+  const beat = 24000, plan = (x: Partial<KeysPlan>): KeysPlan => ({ ...NEW_KEYS, chords: [[60, 64, 67], [57, 60, 64]], ...x });
+  for (const pt of PATTERNS) for (let step = 0; step < STEPS.length; step++) for (const beats of [3, 4, 5, 7]) { const r = hitsOf(plan({ pattern: pt.id, step, swing: 1, shape: { glide: 80 } }), 60, 9e9, beat, beats); assert.ok(r.hits.length, `${pt.id} ${step} ${beats}`); assert.ok(r.hits.every((h) => h.at >= 0 && h.at < r.frames && Math.abs(h.slide ?? 0) <= 12)); }
+  const at = (x: Partial<KeysPlan>) => [...new Set(hitsOf(plan(x), 60, 9e9, beat, 4).hits.map((h) => h.at))]; assert.deepEqual(at({ pattern: 'threes', step: 3 }).slice(0, 4), [0, 36000, 72000, 96000]); assert.deepEqual(at({ pattern: 'chord', step: 3, swing: 0.5 }).slice(0, 3), [0, 15000, 24000]); assert.deepEqual(at({ pattern: 'offbeat', step: 2 }).slice(0, 2), [12000, 36000]);
+  const g = hitsOf(plan({ pattern: 'up', step: 2, shape: { glide: 100 } }), 60, 9e9, beat, 4).hits; assert.equal(g[0].slide, undefined); assert.equal(g[1].slide, -4); assert.equal(hitText([g[1]], { ...PLAIN, glide: 100 }).split(',').length, 8); assert.equal(hitText([g[0]], PLAIN).split(',').length, 6);
+  assert.equal(mostTimes(plan({ chords: Array(32).fill([60]) }), 96000), 4); assert.equal(mostTimes(plan({}), 96000), 8);
+});
+test('chords by mood fit major and minor songs, and a phrase can be changed where it lies', () => {
+  for (const key of [undefined, { root: 9, scale: 'minor' }, { root: 2, scale: 'major' }, { root: 7, scale: 'minor' }] as never[]) for (const x of MOODS) { const q = phrase(x, key, 1); assert.ok(q.chords.length >= 2 && q.chords.every((c) => c.length >= 3 && c.every((n) => n >= 36 && n <= 96)), x.name); assert.ok(q.chords.every((c) => !/ /.test(chordName(c))), `${x.name}: ${q.chords.map(chordName)}`); }
+  const rain = phrase(MOODS.find((x) => x.name === 'Rain on glass')!, { root: 9, scale: 'minor' } as never, 1); assert.deepEqual(rain.chords.map(chordName), ['Am', 'F', 'C', 'G']);
+  let p = putSound(createProject('k'), { id: 'one', file: 'audio/one.wav', kind: 'import', name: 'Flute keys', channels: 2, frames: 96000, sampleRate: 48000, keys: { plan: rain, root: 0, sound: 'flute', bpm: 120 } }, 'Flute keys', 48000).project; const t = p.tracks.find((x) => x.clips.length)!, id = regions(p, t)[0].id;
+  p = swapSound(p, id, { ...p.assets[0], id: 'two', file: 'audio/two.wav', frames: 192000 }); const r = regions(p, p.tracks.find((x) => x.id === t.id)!)[0]; assert.deepEqual([r.id, r.start, r.end - r.start, r.clips[0].type === 'audio' && r.clips[0].asset], [id, 48000, 192000, 'two']); assert.deepEqual(parseProject(serialiseProject(p)).project.assets.map((a) => a.keys), p.assets.map((a) => a.keys)); assert.deepEqual(unusedSounds(p).map((a) => a.id), ['one']);
 });

@@ -130,23 +130,27 @@ Result Engine::setSong(const SongSpec& song) {
   return {};
 }
 
-Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int countInBars, bool rounds) {
+Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int countInBars, bool rounds, bool alone, bool past) {
   if (ear_) stopLocked();
   trying_ = false;
   prepared_.reset();
   asked_.store(false);
-  auto session = std::make_unique<Session>(song_, controls_, std::max<int64_t>(0, from),
+  SongSpec bare;
+  if (alone) { bare = song_; for (TrackSpec& t : bare.tracks) { t.clips.clear(); t.times.clear(); t.lanes.clear(); } }
+  auto session = std::make_unique<Session>(alone ? bare : song_, controls_, std::max<int64_t>(0, from),
                                            perf_.prefetchMs * kRate / 1000);
   Result r;
-  if ((!recorder || rounds) && loopTo_ > loopFrom_) session->setLoop(loopFrom_, loopTo_);
+  if (!alone && (!recorder || rounds) && loopTo_ > loopFrom_) session->setLoop(loopFrom_, loopTo_);
   if (!session->open(r.error)) { r.ok = false; return r; }
   while (session->fill()) {}  // ready before the first callback, so the start is clean
   const bool recording = recorder != nullptr;
+  if (mouth_ > 0) { controls_->mouth = mouth_; session->hear(mouthTrack_); }
+  session->play(player_, handTrack_);
   if (!open_) {
     resetMeters();
     lost_.store(false);
     DeviceConfig cfg;
-    cfg.input = recording;
+    cfg.input = recording || mouth_ > 0;
     cfg.inputDevice = inputDevice_;
     cfg.bufferBursts = perf_.bufferBursts;
     if (!device_->open(cfg, this, r.error)) { r.ok = false; return r; }
@@ -164,6 +168,8 @@ Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int count
     std::lock_guard<std::mutex> lock(sessionMutex_);
     recorder_ = std::move(recorder);
   }
+  if (alone) session->runPastEnd = session->silent = true;
+  if (past) { session->runPastEnd = true; session->setCountIn(int64_t(countInBars * std::max(1, song_.beatsPerBar) * kRate * 60.0 / std::clamp(song_.bpm, 20.0, 400.0))); }
   publish(std::move(session));
   return r;
 }
@@ -178,10 +184,55 @@ void Engine::setInputDevice(int id) {
   inputDevice_ = std::max(0, id);
 }
 
+void Engine::setMouth(float gain, int track) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  mouth_ = std::isfinite(gain) ? std::clamp(gain, 0.0f, 2.0f) : 0.0f; mouthTrack_ = track;
+  controls_->mouth = mouth_;
+}
+// ---- Instruments under the fingers ----
+Result Engine::holdInstrument(const std::string& patch, const std::string& help, int track) {
+  Patch p; Help h; Result r;
+  if (!loadPatch(patch, p, r.error)) { r.ok = false; return r; }
+  if (!parseHelp(help, h)) return Result::fail("This arpeggio cannot be read");
+  player_->set(std::make_unique<Instrument>(std::move(p), std::move(h)));
+  std::lock_guard<std::mutex> lock(mutex_);
+  const bool same = hands_ && handTrack_ == track;
+  hands_ = true; handTrack_ = track;
+  // A song that plays goes on, and takes the effects of another track with its next start.
+  // Else the way to the speaker is opened now, so the first key sounds at once.
+  if (open_ && (!trying_ || same)) return r;
+  r = start(0, nullptr, 0, false, true);
+  trying_ = r.ok;
+  return r;
+}
+void Engine::dropInstrument() {
+  player_->quiet(); player_->listen(false);
+  std::lock_guard<std::mutex> lock(mutex_);
+  hands_ = false; handTrack_ = -1;
+  if (open_ && trying_ && !recorder_) stopLocked();
+  player_->set(nullptr); player_->tidy();
+}
+Result Engine::rehearse() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (recorder_) return Result::fail("Stop recording first");
+  if (mouth_ <= 0) return Result::fail("Hearing yourself is off");
+  if (open_) stopLocked();
+  Result r = start(0, nullptr, 0, false, true);
+  trying_ = r.ok;
+  return r;
+}
+
 Result Engine::play(int64_t from) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (recorder_) return Result::fail("Stop recording first");
   return start(from, nullptr);
+}
+
+Result Engine::playOn(int64_t from, int countInBars) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (recorder_) return Result::fail("Stop recording first");
+  if (open_) stopLocked();
+  return start(from, nullptr, std::clamp(countInBars, 0, 4), false, false, true);
 }
 
 void Engine::scrubReady(int64_t from) {
@@ -298,6 +349,7 @@ TakeResult Engine::stopLocked() {
   if (recorder_ && !lost_.load()) takeDelay_ = device_->roundTripLatencyMs().value_or(takeDelay_);
   device_->close();  // no callback runs after this
   open_ = false;
+  player_->rest();
   hearing_.store(nullptr);
   ear_.reset();
   publish(nullptr);
@@ -431,20 +483,20 @@ bool Engine::setEffects(int t, const std::vector<EffectSpec>& effects, const std
 }
 bool Engine::setLanes(int t, const std::vector<LaneSpec>& lanes) {
   std::lock_guard<std::mutex> l(mutex_);
-  if (!track(t)) return false;
-  song_.tracks[size_t(t)].lanes = lanes;
+  if (t != -1 && !track(t)) return false;
+  (t == -1 ? song_.masterLanes : song_.tracks[size_t(t)].lanes) = lanes;
   ++edits_;
   if (!open_) return true;
   waiting_.fetch_add(1);
   std::lock_guard<std::mutex> inner(sessionMutex_);
   waiting_.fetch_sub(1);
-  if (Session* s = current_.load()) s->relane(size_t(t), lanes);
+  if (Session* s = current_.load()) { if (t == -1) s->relaneWhole(lanes); else s->relane(size_t(t), lanes); }
   return true;
 }
 bool Engine::hold(int t, const std::string& target) {
   std::lock_guard<std::mutex> l(mutex_);
-  auto* c = track(t);
-  if (c) c->held = target.empty() ? -1 : Session::knobOf(target, song_.tracks[size_t(t)].effects);
+  auto* c = t == -1 ? &controls_->master : track(t);
+  if (c) c->held = target.empty() ? -1 : Session::knobOf(target, *effectsOf(t));
   return c;
 }
 bool Engine::setRoute(int t, int out, const std::vector<SendSpec>& sends) {
@@ -492,7 +544,7 @@ Engine::Seen Engine::seen() {
   {
     std::lock_guard<std::mutex> l(mutex_);
     Watch& w = controls_->watch;
-    out.reduction = w.reduction.exchange(0);
+    out.reduction = w.reduction.exchange(0); out.in = w.in.exchange(0); out.out = w.out.exchange(0);
     const uint32_t end = w.at.load(std::memory_order_acquire);
     if (end == seenAt_ || end < kSize) return out;
     seenAt_ = end; out.fresh = true;
@@ -586,9 +638,10 @@ Heard Engine::listen() {
   return hearPitch(x.data(), int(x.size()));
 }
 
-Loudness Engine::measureMix(const SongSpec& song, const std::function<bool(float)>& progress) {
+Loudness Engine::measureMix(const SongSpec& song, const std::function<bool(float)>& progress, bool whole) {
   SongSpec bare = song;
-  bare.master.clear(); bare.masterGain = 1; bare.click = 0;
+  bare.masterLanes.clear(); if (!whole) bare.master.clear();
+  bare.masterGain = 1; bare.click = 0;
   Loudness bad;
   const int64_t end = bare.endFrame(), piece = kRate * 5, settle = kRate / 2;
   if (end <= 0) { bad.error = "There is nothing to measure yet"; return bad; }
@@ -610,6 +663,46 @@ Loudness Engine::measureMix(const SongSpec& song, const std::function<bool(float
   return sound.result();
 }
 
+Engine::Tone Engine::measureTone(const SongSpec& song, const std::function<bool(float)>& progress, bool all) {
+  Tone t;
+  SongSpec bare = song;
+  bare.masterLanes.clear(); if (!all) bare.master.clear();
+  bare.masterGain = 1; bare.click = 0;
+  const int64_t end = bare.endFrame(), piece = kRate * 6, settle = kRate / 2;
+  if (end <= 0) { t.error = "There is nothing to measure yet"; return t; }
+  const int places = end > piece * 8 ? 7 : 1;
+  LoudnessOf sound;
+  std::vector<float> x(kMaxBlock * 2);
+  double low = 0, mid = 0, high = 0, e[4] = {}, side = 0, middle = 0, whole = 0; float top = 0;
+  const auto share = [](double hz) { return 1 - std::exp(-2 * 3.14159265358979 * hz / kRate); };
+  const double a = share(130), b = share(1800), c = share(7000);
+  for (int k = 0; k < places; ++k) {
+    const int64_t at = places == 1 ? 0 : int64_t((k + 0.5) / places * double(end)) - piece / 2, first = std::max<int64_t>(0, at - settle), last = places == 1 ? end : at + piece;
+    Session session(bare, std::make_shared<MixControls>(bare), first, kMaxBlock * 8);
+    if (!session.open(t.error)) return t;
+    for (int64_t f = first; f < last; f += kMaxBlock) {
+      while (session.fill()) {}
+      session.process(nullptr, x.data(), kMaxBlock);
+      if (f < at) continue;
+      sound.add(x.data(), kMaxBlock);
+      for (int i = 0; i < kMaxBlock; ++i) {
+        const double l = x[size_t(2 * i)], r = x[size_t(2 * i + 1)], m = (l + r) / 2, s = (l - r) / 2;
+        low += a * (m - low); mid += b * (m - mid); high += c * (m - high);
+        e[0] += low * low; e[1] += (mid - low) * (mid - low); e[2] += (high - mid) * (high - mid); e[3] += (m - high) * (m - high);
+        middle += m * m; side += s * s; whole += (l * l + r * r) / 2; top = std::max({top, std::fabs(float(l)), std::fabs(float(r))});
+      }
+    }
+    sound.gap();
+    if (progress && !progress(float(k + 1) / float(places))) { t.error = "Cancelled"; return t; }
+  }
+  const Loudness loud = sound.result();
+  double sum = 1e-12; for (double v : e) sum += v;
+  const auto db = [&](double v) { return 10 * std::log10(v / sum + 1e-9); };
+  t.ok = loud.ok; t.error = loud.error; t.lufs = loud.lufs; t.low = db(e[0]); t.body = db(e[1]); t.clear = db(e[2]); t.air = db(e[3]);
+  t.sides = 10 * std::log10((side + 1e-12) / (middle + 1e-12)); t.punch = 20 * std::log10(std::max(1e-6f, top)) - 10 * std::log10(whole / std::max<double>(1, double(places == 1 ? end : piece * places)) + 1e-12);
+  return t;
+}
+
 Engine::SongLevels Engine::measureLevels(const SongSpec& song, const std::function<bool(float)>& progress) {
   SongLevels out;
   SongSpec all = song;
@@ -623,12 +716,13 @@ Engine::SongLevels Engine::measureLevels(const SongSpec& song, const std::functi
   std::vector<float> x(480 * 2);
   double sum = 0;
   float top = 0;
+  TopBetween between[2];
   int count = 0;
   for (int64_t f = 0; f < end; f += 480) {
     while (session.fill()) {}
     session.process(nullptr, x.data(), 480);
     sound.add(x.data(), 480);
-    for (size_t i = 0; i < 480; ++i) for (size_t c = 0; c < 2; ++c) { const float v = x[2 * i + c]; top = std::max(top, std::fabs(v)); const double y = heard[c].run(double(v)); sum += y * y; }
+    for (size_t i = 0; i < 480; ++i) for (size_t c = 0; c < 2; ++c) { const float v = x[2 * i + c]; top = std::max({top, std::fabs(v), between[c].run(v)}); const double y = heard[c].run(double(v)); sum += y * y; }
     if ((count += 480) >= kRate || f + 480 >= end) {
       out.lufs.push_back(float(std::max(-70.0, toLufs(sum / count)))); out.peakDb.push_back(20 * std::log10(std::max(1e-5f, top)));
       sum = 0; top = 0; count = 0;

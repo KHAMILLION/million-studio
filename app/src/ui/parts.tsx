@@ -3,17 +3,19 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type StyleProp, type TextStyle, type ViewInstance, type ViewStyle } from 'react-native';
+import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextStyle, type ViewInstance, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg from 'react-native-svg';
 
 import { engine } from '../engine';
 import { gentle } from '../scroll';
-import { Come, coming, Shade, useComing } from './come';
+import { Come, Shade, spring, useComing } from './come';
+import { Frost } from './frost';
 import { Arc, Glass, THICK } from './glass';
 import { Icon, type IconName } from './icons';
 import { Layer } from './layer';
 import { C } from './theme';
+import { useScreen } from './screen';
 
 // The small building blocks every screen shares.
 
@@ -28,11 +30,11 @@ export function Tap({ label, onPress, onLongPress, disabled, children, style, on
       hitSlop={4} style={({ pressed }) => [style, disabled ? u.off : pressed && u.pressed]}>{children}</Pressable>
   );
 }
-export const Round = ({ icon, label, onPress, disabled, on, size = 40, color }: { icon: IconName; label: string; onPress?: () => unknown; disabled?: boolean; on?: boolean; size?: number; color?: string }) => (
-  <Tap label={label} onPress={onPress} disabled={disabled} on={on} style={[u.round, { width: size, height: size, borderRadius: size / 2 }, on && u.white]}><Icon name={icon} size={size / 2} color={on ? C.black : color ?? C.white} /></Tap>
+export const Round = ({ icon, label, onPress, disabled, on, size = 40, color, clear }: { /** It lies on a pane of its own. */ clear?: boolean; icon: IconName; label: string; onPress?: () => unknown; disabled?: boolean; on?: boolean; size?: number; color?: string }) => (
+  <Tap label={label} onPress={onPress} disabled={disabled} on={on} style={[u.round, { width: size, height: size, borderRadius: size / 2 }, clear && { backgroundColor: 'transparent' }, on && u.white]}><Icon name={icon} size={size / 2} color={on ? C.black : color ?? C.white} /></Tap>
 );
-export const Bare = ({ icon, label, onPress, disabled, on, size = 20, color }: { icon: IconName; label: string; onPress?: () => unknown; disabled?: boolean; on?: boolean; size?: number; color?: string }) => (
-  <Tap label={label} onPress={onPress} disabled={disabled} on={on} style={[u.bare, on && u.white]}><Icon name={icon} size={size} color={on ? C.black : color ?? C.white} /></Tap>
+export const Bare = ({ icon, label, onPress, disabled, on, size = 20, color, style }: { style?: StyleProp<ViewStyle>; icon: IconName; label: string; onPress?: () => unknown; disabled?: boolean; on?: boolean; size?: number; color?: string }) => (
+  <Tap label={label} onPress={onPress} disabled={disabled} on={on} style={[u.bare, on && u.white, style]}><Icon name={icon} size={size} color={on ? C.black : color ?? C.white} /></Tap>
 );
 
 /** Where the button is that was pressed last, so that its menu can open right beside it. */
@@ -158,8 +160,8 @@ export function Menu({ title, items, onClose, pop, color = C.brand }: { /** Of t
   if (!items) return null;
   return pop ? <Popover title={title} items={items} onClose={onClose} color={color} /> : <Sheet title={title} onClose={onClose}><Items items={items} onClose={onClose} color={color} /></Sheet>;
 }
-const Items = ({ items, onClose, tight, color }: { color: string; items: MenuItem[]; onClose: () => void; tight?: boolean }) => <>{items.map((m) => (
-  <View key={m.label}>{m.line && <View style={u.split} />}
+export const Items = ({ items, onClose, tight, color }: { color: string; items: MenuItem[]; onClose: () => void; tight?: boolean }) => <>{items.map((m, i) => (
+  <View key={`${i}${m.label}`}>{m.line && <View style={u.split} />}
     <Tap label={m.label} on={m.on} disabled={m.disabled} onPress={() => { if (!m.stay) onClose(); m.onPress(); }} style={[u.menuItem, tight && u.popItem]}>
       {m.dot && <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: m.dot }} />}{m.icon && <Icon name={m.icon} size={tight ? 21 : 20} color={m.danger ? C.bad : m.later ? C.soft : C.white} />}<View style={u.grow}><Txt style={[u.rowTitle, m.danger && { color: C.bad }, m.later && { color: C.soft }]}>{m.label}</Txt>{m.note ? <Txt style={u.note}>{m.note}</Txt> : null}</View>{m.value ? <Txt style={{ color, fontSize: 13, fontWeight: '600' }}>{m.value}</Txt> : null}{m.dotAfter && <View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: m.dotAfter }} />}{m.on && <Icon name="check" color={color} />}{m.later ? <Later /> : m.more && <Icon name="right" size={16} color={C.soft} />}
     </Tap></View>
@@ -171,16 +173,16 @@ const Popover = ({ title, items, onClose, color }: { color: string; title?: stri
 export function Pop({ children, onClose, wide: want = WIDE }: { children: ReactNode; onClose: () => void; wide?: number }) {
   const [at] = useState(anchor), [tall, setTall] = useState(0), [host, setHost] = useState<Rect | null>(null), box = useRef<ViewInstance>(null), show = useRef(new Animated.Value(0)).current;
   const ready = !!host && tall > 0;
-  useEffect(() => { if (ready) Animated.timing(show, { toValue: 1, duration: 230, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }, [ready, show]);
+  useEffect(() => { if (ready) spring(show, 1, 300).start(); }, [ready, show]);
   const H = host?.height ?? 700, W = host?.width ?? 360, wide = Math.min(want, W - 20), top = at.y - (host?.y ?? 0), under = top + at.height + 8, below = H - under - 12, above = top - 8 - 12;
   // Beside the button: under it when there is room, otherwise over it.
-  const down = tall <= below || below >= above, high = Math.min(tall || 1000, Math.max(160, down ? below : above)), y = down ? under : top - 8 - high;
+  const down = tall <= below || below >= above, lying = H < 560 && tall > Math.max(below, above), high = lying ? Math.min(tall, H - 16) : Math.min(tall || 1000, Math.max(160, down ? below : above)), y = lying ? Math.max(8, Math.min(H - high - 8, top + at.height / 2 - high / 2)) : down ? under : top - 8 - high; // sideways a long menu takes the whole height
   const x = Math.max(10, Math.min(W - wide - 10, at.x - (host?.x ?? 0) + at.width - wide));
   return (
     <Layer onBack={onClose}>
       <View ref={box} collapsable={false} style={u.grow} onLayout={() => box.current?.measureInWindow((hx, hy, width, height) => setHost({ x: hx, y: hy, width, height }))}>
         <Shade dark={0.45} /><Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close menu" />
-        <Animated.View style={[u.pop, { width: wide, left: x, top: y, height: tall ? high : undefined }, coming(show, 18)]}>
+        <Animated.View style={[u.pop, { width: wide, left: x, top: y, height: tall ? high : undefined, transformOrigin: [Math.max(18, Math.min(wide - 18, at.x - (host?.x ?? 0) + at.width / 2 - x)), lying ? high / 2 : down ? 0 : high, 0] }, { opacity: show.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 1], extrapolate: 'clamp' }), transform: [{ scale: show.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] }) }] }]}><Frost corner={24} />
           <ScrollView bounces={false} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="always"><View onLayout={(e) => setTall(Math.ceil(e.nativeEvent.layout.height))}>{children}</View></ScrollView>
         </Animated.View>
       </View>
@@ -189,7 +191,7 @@ export function Pop({ children, onClose, wide: want = WIDE }: { children: ReactN
 }
 /** Lies at the bottom. Goes away by pulling it down from anywhere on it, tapping beside it, or the phone's Back. `close`: with a cross as well. */
 export function Sheet({ title, children, onClose, close }: { title?: string; children: ReactNode; onClose: () => void; close?: boolean }) {
-  const { height } = useWindowDimensions(), { bottom } = useSafeAreaInsets(), y = useRef(new Animated.Value(0)).current, come = useComing(), [size, setSize] = useState({ box: 0, all: 0 }), up = useRef(true), gone = useRef(false), leave = useRef(onClose); leave.current = () => { if (!gone.current) { gone.current = true; onClose(); } };
+  const { height, width, wide } = useScreen(), side = wide ? Math.max(0, (width - 560) / 2) : 0, { bottom } = useSafeAreaInsets(), y = useRef(new Animated.Value(0)).current, come = useComing(), [size, setSize] = useState({ box: 0, all: 0 }), up = useRef(true), gone = useRef(false), leave = useRef(onClose); leave.current = () => { if (!gone.current) { gone.current = true; onClose(); } };
   const hands = useMemo(() => {
     const back = () => Animated.timing(y, { toValue: 0, duration: 140, useNativeDriver: true }).start();
     return PanResponder.create({
@@ -203,7 +205,7 @@ export function Sheet({ title, children, onClose, close }: { title?: string; chi
   return (
     <Layer onBack={leave.current}>
       <Shade dark={0.6} /><Pressable style={StyleSheet.absoluteFill} onPress={leave.current} accessibilityLabel="Close menu" />
-      <Animated.View {...hands} style={[u.sheet, { maxHeight: height * 0.8 + 60, paddingBottom: 82 + bottom, opacity: come, transform: [{ translateY: Animated.add(y, come.interpolate({ inputRange: [0, 1], outputRange: [-46, 0] })) }] }]}><View style={u.grab} />
+      <Animated.View {...hands} style={[u.sheet, { left: side, right: side, maxHeight: height * (wide ? 0.94 : 0.8) + 60, paddingBottom: 82 + bottom, opacity: come, transform: [{ translateY: Animated.add(y, come.interpolate({ inputRange: [0, 1], outputRange: [-46, 0] })) }] }]}><Frost corner={26} /><View style={u.grab} />
         {title ? close ? <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 12, marginBottom: 4 }}><Txt style={[u.sheetTitle, u.grow, { fontSize: 24, fontWeight: '800', marginBottom: 0 }]} lines={1}>{title}</Txt><Tap label="Close" onPress={leave.current} style={u.bare}><Icon name="x" size={21} /></Tap></View> : <Txt style={u.sheetTitle} lines={2}>{title}</Txt> : null}<ScrollView bounces={false} scrollEnabled={size.all > size.box + 2} onLayout={(e) => { const box = e.nativeEvent.layout.height; setSize((o) => (o.box === box ? o : { ...o, box })); }} onContentSizeChange={(_, all) => setSize((o) => (o.all === all ? o : { ...o, all }))} scrollEventThrottle={32} onScroll={(e) => { up.current = e.nativeEvent.contentOffset.y <= 0; }} style={{ flexGrow: 0 }} keyboardShouldPersistTaps="always">{children}</ScrollView>
       </Animated.View>
     </Layer>
@@ -211,18 +213,19 @@ export function Sheet({ title, children, onClose, close }: { title?: string; chi
 }
 /** A box near the top, so the keyboard never covers it. */
 export function Dialog({ title, children, onClose, low }: { title: string; children: ReactNode; onClose: () => void; low?: boolean }) {
-  return <Layer onBack={onClose}><Shade dark={0.65} /><Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" /><View pointerEvents="box-none" style={[u.grow, { justifyContent: low ? 'center' : 'flex-start' }]}><Come style={[u.dialog, !low && { marginTop: '24%' }]}><Txt style={u.sheetTitle2}>{title}</Txt>{children}</Come></View></Layer>;
+  const { width, wide } = useScreen();
+  return <Layer onBack={onClose}><Shade dark={0.65} /><Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" /><View pointerEvents="box-none" style={[u.grow, { justifyContent: low ? 'center' : 'flex-start' }]}><Come style={[u.dialog, !low && { marginTop: wide ? 10 : '24%' }, wide && { marginHorizontal: Math.max(22, (width - 480) / 2), paddingVertical: 14, gap: 10 }]}><Frost corner={26} /><Txt style={u.sheetTitle2}>{title}</Txt>{children}</Come></View></Layer>;
 }
-export function AskName({ title, value, action, numeric, note, onDone, onClose }: { title: string; value: string | null; action: string; numeric?: boolean; note?: string; onDone: (v: string) => void; onClose: () => void }) {
-  return value === null ? null : <NameBox title={title} value={value} action={action} numeric={numeric} note={note} onDone={onDone} onClose={onClose} />;
+export function AskName({ title, value, action, numeric, note, empty, onDone, onClose }: { /** Nothing at all is an answer too. */ empty?: boolean; title: string; value: string | null; action: string; numeric?: boolean; note?: string; onDone: (v: string) => void; onClose: () => void }) {
+  return value === null ? null : <NameBox title={title} value={value} action={action} numeric={numeric} note={note} empty={empty} onDone={onDone} onClose={onClose} />;
 }
-function NameBox({ title, value, action, numeric, note, onDone, onClose }: { title: string; value: string; action: string; numeric?: boolean; note?: string; onDone: (v: string) => void; onClose: () => void }) {
-  const [text, setText] = useState(value), done = () => { const v = text.trim(); if (v) { onClose(); onDone(v); } };
+function NameBox({ title, value, action, numeric, note, empty, onDone, onClose }: { empty?: boolean; title: string; value: string; action: string; numeric?: boolean; note?: string; onDone: (v: string) => void; onClose: () => void }) {
+  const [text, setText] = useState(value), done = () => { const v = text.trim(); if (v || empty) { onClose(); onDone(v); } };
   return (
     <Dialog title={title} onClose={onClose}>
       <TextInput value={text} onChangeText={setText} autoFocus selectTextOnFocus maxLength={80} keyboardType={numeric ? 'numeric' : 'default'} onSubmitEditing={done} returnKeyType="done" style={u.input} selectionColor={C.brand} accessibilityLabel={title} />
       {note ? <Txt style={{ color: C.soft, fontSize: 13 }}>{note}</Txt> : null}
-      <View style={u.pair}><Button label="Cancel" onPress={onClose} style={u.grow} /><Button label={action} kind="main" disabled={!text.trim()} onPress={done} style={u.grow} /></View>
+      <View style={u.pair}><Button label="Cancel" onPress={onClose} style={u.grow} /><Button label={action} kind="main" disabled={!text.trim() && !empty} onPress={done} style={u.grow} /></View>
     </Dialog>
   );
 }
@@ -239,9 +242,9 @@ export const u = StyleSheet.create({
   slider: { height: 36, justifyContent: 'center', flexGrow: 1 }, bar: { position: 'absolute', height: 3, borderRadius: 2 }, track: { position: 'absolute', left: 0, right: 0, height: 1.5, borderRadius: 1 },
   panKnob: { width: 40, height: 38 }, lr: { position: 'absolute', bottom: 0, fontSize: 9, lineHeight: 11, fontWeight: '700', color: C.white },
   panValue: { position: 'absolute', left: -2, right: -2, bottom: 42, height: 34, borderRadius: 11, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', elevation: 6 }, panText: { fontSize: 14, fontWeight: '800', color: C.black, fontVariant: ['tabular-nums'] },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: -60, backgroundColor: C.pop, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingTop: 10, paddingBottom: 26 }, grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginBottom: 12, backgroundColor: 'rgba(255,255,255,0.28)' },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: -60, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingTop: 10, paddingBottom: 26 }, grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginBottom: 12, backgroundColor: 'rgba(255,255,255,0.28)' },
   later: { height: 20, borderRadius: 10, paddingHorizontal: 8, justifyContent: 'center', backgroundColor: C.chip }, laterText: { fontSize: 11, fontWeight: '700', color: C.soft },
   sheetTitle: { fontSize: 18, fontWeight: '700', paddingHorizontal: 22, marginBottom: 8 }, sheetTitle2: { fontSize: 19, fontWeight: '700' }, menuItem: { minHeight: 52, paddingHorizontal: 22, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 14 },
-  pop: { position: 'absolute', width: WIDE, borderRadius: 24, backgroundColor: C.pop, overflow: 'hidden', elevation: 12 }, popItem: { minHeight: 48, paddingHorizontal: 18, gap: 16 }, popTitle: { fontSize: 13, fontWeight: '600', color: C.soft, paddingHorizontal: 18, paddingTop: 6, paddingBottom: 6 }, split: { height: 1, backgroundColor: C.line, marginVertical: 5 },
-  dialog: { marginHorizontal: 22, padding: 20, gap: 14, borderRadius: 26, backgroundColor: C.pop }, input: { color: C.white, fontSize: 17, borderRadius: 14, backgroundColor: C.black, paddingHorizontal: 14, height: 50 },
+  pop: { position: 'absolute', width: WIDE, borderRadius: 24, overflow: 'hidden', elevation: 12 }, popItem: { minHeight: 48, paddingHorizontal: 18, gap: 16 }, popTitle: { fontSize: 13, fontWeight: '600', color: C.soft, paddingHorizontal: 18, paddingTop: 6, paddingBottom: 6 }, split: { height: 1, backgroundColor: C.line, marginVertical: 5 },
+  dialog: { marginHorizontal: 22, padding: 20, gap: 14, borderRadius: 26 }, input: { color: C.white, fontSize: 17, borderRadius: 14, backgroundColor: C.black, paddingHorizontal: 14, height: 50 },
 });

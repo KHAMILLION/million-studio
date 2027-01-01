@@ -9,10 +9,10 @@
 
 import type { Shares } from './align.ts';
 import { framesPerBar, framesPerBeat, linesIn, regions, songLength } from './edit.ts';
-import { addEffect, MOST_UNITS, paramsFor, unitById, type UnitId } from './effects.ts';
+import { addEffect, MOST_UNITS, paramsFor, UNITS, unitById, type UnitId } from './effects.ts';
 import type { AutomationPoint, Curve, Effect, FadeShape, Project, SongPart, Track } from './format.ts';
-import { chordsOf, type KeysPlan, type Pattern } from './keys.ts';
-import { pointsOf, setPoints, targetOf } from './lanes.ts';
+import { asKind, chordsOf, closeChords, type KeysPlan, type Kind, type Pattern } from './keys.ts';
+import { holderOf, pointsOf, setPoints, targetOf, WHOLE } from './lanes.ts';
 import { partEnd, partsOf } from './sections.ts';
 import { changeTune } from './tune.ts';
 
@@ -112,7 +112,7 @@ const filter = (x: MoveAt, piece: AutomationPoint[], whole = false): Project | s
 const lineAt = (x: MoveAt) => x.voice.lines.find((l) => l.to > x.at);
 const wordAt = (x: MoveAt) => x.voice.lines.flatMap((l) => l.words).find((w) => w.to > x.at);
 /** Where the sound of a track begins and where the song ends. */
-const first = (x: MoveAt) => regions(x.p, x.t)[0]?.start ?? -1;
+const first = (x: MoveAt) => (x.t.id === WHOLE ? Math.min(...x.p.tracks.flatMap((t) => regions(x.p, t).slice(0, 1).map((r) => r.start)), songLength(x.p) ? Infinity : -1) : regions(x.p, x.t)[0]?.start ?? -1);
 /** Bars are counted from where the line is, on the nearest bar. */
 const barAt = (x: MoveAt) => { const bar = framesPerBar(x.p); return Math.round(x.at / bar) * bar; };
 const tuned = (x: MoveAt): { p: Project; t: Track } => { const p = x.t.tune?.on ? x.p : changeTune(x.p, x.t.id, { on: true }); return { p, t: p.tracks.find((t) => t.id === x.t.id)! }; };
@@ -165,10 +165,11 @@ export function putMoves(p: Project, trackId: string, x: OwnMove): Project | str
   let next = p;
   const by = x.bpm / p.tempoMap[0].bpm;
   for (const l of x.lanes) {
-    const t = next.tracks.find((q) => q.id === trackId)!;
+    const t = holderOf(next, trackId)!;
     let target = l.key;
     if (l.unit) {
-      const u = ['eq', 'comp', 'deess', 'gate', 'limit', 'space', 'echo', 'pingpong', 'tape', 'slap', 'twin', 'taps', 'drift', 'motion', 'dirt', 'heat', 'wide', 'voice', 'stack', 'muffle', 'smash', 'lofi', 'shimmer', 'backwards', 'chop', 'rattle'].map((id) => unitById(id)!).find((q) => q?.type === l.unit);
+      if (trackId === WHOLE) continue; // its effects are the mastering
+      const u = UNITS.find((q) => q.type === l.unit);
       let id = t.effects.find((q) => q.type === l.unit)?.id ?? '';
       if (!id) { const r = u && addEffect(next, trackId, u); if (!r) return `${MOST_UNITS} effects are the most for one track`; id = r.id; next = { ...r.project, tracks: r.project.tracks.map((q) => (q.id === trackId ? { ...q, effects: q.effects.map((e) => (e.id === id ? { ...e, params: { ...e.params, ...l.params } } : e)) } : q)) }; }
       target = `effects/${id}/${l.key}`;
@@ -211,14 +212,29 @@ export const ALIGNS: { id: string; name: string; note: string; group: string; sh
 
 // ---- Play on Keys ----
 
-export interface ReadyKeys { id: string; name: string; note: string; group: string; /** Chords by their place in the key, 1 to 7. */ chords: number[]; pattern: Pattern; step: number; length: number; times: number; /** One of the user's own. */ plan?: KeysPlan }
+export interface ReadyKeys { id: string; name: string; note: string; group: string; /** Chords by their place in the key, 1 to 7. */ chords: number[]; pattern: Pattern; step: number; length: number; times: number; swing?: number; /** Chords with their kinds, see spelled. */ spelled?: string; /** One of the user's own. */ plan?: KeysPlan }
 export const PHRASES: ReadyKeys[] = ([
   ['Chords', 'Slow chords', 'One chord for a bar', [1, 5, 6, 4], 'chord', 0, 3, 1], ['Chords', 'Afro stabs', 'Short chords off and on', [1, 4, 6, 5], 'chord', 3, 0, 2], ['Chords', 'Amapiano keys', 'Two chords, round and round', [6, 4], 'chord', 2, 1, 4], ['Chords', 'Gospel walk', 'Climbs to the top', [1, 2, 3, 4], 'chord', 1, 2, 1], ['Chords', 'Ballad', 'Six, four, one, five', [6, 4, 1, 5], 'chord', 1, 3, 2],
   ['Runs', 'Trap bells', 'Up in small steps', [6, 4], 'up', 3, 0, 4], ['Runs', 'Flute run', 'Random sixteenths', [6, 6, 4, 5], 'random', 5, 0, 1], ['Runs', 'Waterfall', 'Down in triplets', [1, 5, 6, 4], 'down', 4, 1, 1], ['Runs', 'Music box', 'Up and down', [1, 3, 6, 4], 'round', 3, 3, 1], ['Runs', 'Highlife guitar', 'Up and down, quick', [1, 4, 5, 1], 'round', 5, 1, 1],
   ['Bass', 'Long 808', 'One note for a bar', [6, 4, 1, 5], 'up', 0, 2, 1], ['Bass', 'Log drum', 'Eighths that jump', [6, 4], 'random', 3, 1, 4],
 ] as const).map(([group, name, note, chords, pattern, step, length, times]) => ({ id: name, name, note, group, chords: [...chords], pattern, step, length, times }));
+/** Chords by mood. The places count in the major key with the same notes, so they fit a minor song as well: 6 is then its own first chord. */
+type Mood = [group: string, name: string, note: string, chords: string, pattern: Pattern, step: number, length: number, times: number, swing?: number];
+export const MOODS: ReadyKeys[] = ([
+  ['Afrobeats', 'Sunset drive', 'Warm and easy', '4maj7 5 3m7 6m7', 'threes', 3, 0, 2], ['Afrobeats', 'Lagos night', 'Turns around the minor', '2m7 5 1maj7 6m7', 'bassup', 3, 0, 2, 0.2], ['Afrobeats', 'Lagoon', 'Two chords, all night long', '4maj7 3m7', 'threes', 3, 1, 4], ['Afrobeats', 'Street hop', 'Minor and bouncing', '6m7 4maj7 1 5', 'offbeat', 2, 0, 2],
+  ['Sad', 'Rain on glass', 'Falls and does not land', '6m 4 1 5', 'up', 3, 3, 1], ['Sad', 'Last letter', 'Goes down step by step', '1 5 6m 3m 4 1 4 5', 'chord', 0, 3, 1], ['Sad', 'Empty room', 'Two soft chords', '4maj7 6m9', 'strum', 1, 3, 2],
+  ['Happy', 'First of May', 'Simple and bright', '1 4 5 4', 'strum', 2, 1, 2], ['Happy', 'Dance with me', 'The one everybody sings', '1 5 6m 4', 'bassup', 3, 0, 2], ['Happy', 'Morning', 'Light and open', '1maj7 4maj7 1maj7 5sus4', 'round', 3, 2, 1],
+  ['Dark', 'Basement', 'Stays down', '6m 6m 4 3m', 'threes', 3, 0, 2], ['Dark', 'Cold street', 'Two chords that do not trust each other', '6m 2m', 'up', 5, 0, 2], ['Dark', 'After hours', 'Slow and deep', '6m9 2m7 4maj7 3m7', 'chord', 0, 3, 1],
+  ['Gospel', 'Sunday morning', 'Sevenths that lift', '1maj7 6m7 2m9 5sus4', 'strum', 1, 2, 2], ['Gospel', 'Walk up', 'Climbs to the top', '4maj7 3m7 2m7 1maj7', 'strum', 1, 3, 2], ['Gospel', 'Altar', 'Holds and resolves', '4maj7 5sus4 5 1', 'chord', 1, 3, 1, 0.3],
+  ['Trap', 'Night ride', 'Small steps in minor', '6m 4 6m 5', 'random', 3, 0, 2], ['Trap', 'Ice', 'High bells', '6m 4', 'round', 5, 0, 4], ['Trap', 'Cathedral', 'Long and heavy', '6m 2m 4 3m', 'chord', 0, 3, 1],
+] as Mood[]).map(([group, name, note, chords, pattern, step, length, times, swing]) => ({ id: name, name, note, group, chords: [], spelled: chords, pattern, step, length, times, ...(swing ? { swing } : {}) }));
+/** "3m7" in this key: the third chord of the major scale with the same notes. */
+function spelled(text: string, key: Project['key']): number[][] {
+  const own = chordsOf(key), minorish = own[0].notes[1] - own[0].notes[0] === 3, major = minorish ? own.map((_, i) => own[(i + 2) % 7]) : own;
+  return closeChords(text.split(' ').map((x) => { const at = Number(x[0]) - 1, kind = x.slice(1).replace(/^m(?!aj)/, '') as Kind; let notes = major[at].notes; if (notes[0] >= 69) notes = notes.map((n) => n - 12); return asKind(notes, kind, key); }));
+}
 /** A phrase in the key of the song. For the bass only the lowest note of each chord is played. */
 export function phrase(x: ReadyKeys, key: Project['key'], dice: number): KeysPlan {
-  const all = chordsOf(key);
-  return { chords: x.chords.map((n) => { const notes = all[n - 1].notes; return x.group === 'Bass' ? (x.pattern === 'random' ? [notes[0], notes[2]] : [notes[0]]) : notes; }), pattern: x.pattern, step: x.step, length: x.length, times: x.times, dice };
+  const all = chordsOf(key), chords = x.spelled ? spelled(x.spelled, key) : x.chords.map((n) => { const notes = all[n - 1].notes; return x.group === 'Bass' ? (x.pattern === 'random' ? [notes[0], notes[2]] : [notes[0]]) : notes; });
+  return { chords, pattern: x.pattern, step: x.step, length: x.length, times: x.times, dice, ...(x.swing ? { swing: x.swing } : {}) };
 }

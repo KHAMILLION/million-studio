@@ -119,4 +119,40 @@ export const READY = {
   rattle: table('rateHz hard depth width', [
     ['Ideas', 'Rattlesnake', [18, 0.9, 1, 0]], ['Beat', 'Sixteenths', [8, 0.8, 1, 0], 0.25], ['Beat', 'Eighths', [4, 0.7, 0.9, 0], 0.5], ['Lead', 'Soft breathing', [2.5, 0, 0.6, 0]], ['Backing', 'Side to side', [2, 0.1, 0.9, 1], 1], ['Backing', 'Long waves', [0.5, 0, 0.5, 0.6], 2], ['Ad-lib', 'Growl', [44, 0.6, 0.9, 0]],
   ]),
+  room: table('size decaySec close damping mix preMs lowCutHz duck', [
+    ['Lead', 'Living room', [0.4, 0.6, 0.5, 0.45, 0.25, 0, 120, 0]], ['Lead', 'Close walls', [0.15, 0.3, 0.8, 0.5, 0.25, 0, 160, 0]], ['Lead', 'Wooden studio', [0.55, 0.9, 0.4, 0.6, 0.2, 8, 140, 0]], ['Rap', 'Booth with glass', [0.1, 0.25, 0.9, 0.3, 0.22, 0, 200, 0]], ['Rap', 'Empty kitchen', [0.3, 0.7, 0.6, 0.1, 0.24, 0, 180, 0]],
+    ['Backing', 'Same room, further back', [0.5, 0.8, 0.3, 0.55, 0.45, 15, 160, 0]], ['Ad-lib', 'Next to the door', [0.7, 1.2, 0.2, 0.7, 0.6, 0, 250, 0.3]], ['Beat', 'Live drums', [0.6, 0.8, 0.7, 0.35, 0.22, 0, 90, 0]], ['Beat', 'Garage', [0.8, 1.4, 0.5, 0.15, 0.25, 0, 120, 0]], ['808', 'A little wood', [0.3, 0.4, 0.7, 0.8, 0.1, 0, 200, 0]], ['Ideas', 'Bathroom', [0.25, 1.6, 0.6, 0, 0.45, 0, 200, 0]],
+  ]),
+  plate: table('decaySec damping width mix preMs lowCutHz duck', [
+    ['Lead', 'Classic plate', [1.8, 0.25, 1, 0.22, 15, 200, 0]], ['Lead', 'Waits for the voice', [2.2, 0.25, 1, 0.34, 25, 220, 0.8]], ['Lead', 'Bright and short', [1.0, 0.05, 1, 0.2, 10, 300, 0]], ['Lead', 'Soft ballad', [3, 0.4, 1, 0.24, 40, 180, 0.3]], ['Rap', 'Short plate', [0.7, 0.3, 0.8, 0.16, 20, 300, 0]], ['Rap', 'Only behind the line', [1.5, 0.35, 1, 0.3, 60, 300, 1]],
+    ['Backing', 'Big bed', [2.6, 0.35, 1, 0.42, 20, 250, 0]], ['Ad-lib', 'Shiny tail', [3.5, 0, 1, 0.55, 30, 350, 0.5]], ['Beat', 'Snare plate', [1.1, 0.15, 1, 0.22, 0, 250, 0]], ['Beat', 'Dark plate', [1.4, 0.7, 0.9, 0.24, 0, 180, 0]], ['Ideas', 'Steel sky', [8, 0.1, 1, 0.6, 50, 400, 0]],
+  ]),
+  hall: table('size decaySec move damping mix preMs lowCutHz duck', [
+    ['Lead', 'Concert hall', [0.6, 2.6, 0.3, 0.5, 0.18, 30, 160, 0]], ['Lead', 'Makes room for words', [0.7, 3, 0.35, 0.45, 0.32, 40, 200, 0.8]], ['Lead', 'Theatre', [0.3, 1.6, 0.2, 0.55, 0.2, 20, 160, 0]], ['Rap', 'Big but far', [0.5, 1.8, 0.2, 0.6, 0.14, 60, 250, 0.6]], ['Backing', 'Gospel church', [0.8, 4, 0.5, 0.35, 0.4, 25, 180, 0]], ['Backing', 'Warm cloud', [0.9, 5, 0.8, 0.75, 0.4, 10, 160, 0]],
+    ['Ad-lib', 'Empty arena', [1, 5.5, 0.3, 0.4, 0.6, 70, 250, 0.4]], ['Beat', 'Behind the drums', [0.5, 1.8, 0.2, 0.5, 0.16, 0, 200, 0]], ['Ideas', 'Cathedral at night', [1, 9, 0.5, 0.5, 0.45, 50, 150, 0]], ['Ideas', 'Never comes back', [1, 15, 1, 0.3, 0.6, 0, 200, 0]],
+  ]),
+  spring: table('decaySec bounce damping mix preMs lowCutHz duck', [
+    ['Lead', 'Old amplifier', [2.2, 0.6, 0.4, 0.3, 0, 150, 0]], ['Lead', 'Soul singer', [1.6, 0.4, 0.5, 0.22, 10, 200, 0]], ['Rap', 'Short boing', [0.9, 0.8, 0.3, 0.25, 0, 250, 0]], ['Backing', 'Surf', [3, 0.7, 0.2, 0.45, 0, 200, 0]], ['Ad-lib', 'Dub splash', [3.5, 1, 0.3, 0.65, 0, 250, 0.4]], ['Ad-lib', 'Dropped the box', [5, 0.95, 0, 0.6, 0, 120, 0]],
+    ['Beat', 'Reggae snare', [1.8, 0.8, 0.35, 0.28, 0, 250, 0]], ['Beat', 'Dusty spring', [1.2, 0.5, 0.8, 0.25, 0, 150, 0]], ['Ideas', 'Long wire', [6, 0.9, 0.5, 0.6, 30, 200, 0]],
+  ]),
+  crush: table('bits rateHz tone mix smooth', [
+    ['Ideas', 'First sampler', [12, 26000, 1, 1, 0]], ['Ad-lib', 'Game machine', [4, 8000, 1, 1, 0]], ['Ad-lib', 'Robot phone', [6, 5000, 0.8, 1, 1]], ['Rap', 'Gritty edge', [8, 16000, 0.9, 0.35, 0]], ['Lead', 'Just a texture', [10, 20000, 0.8, 0.3, 1]], ['Backing', 'Digital choir', [7, 11000, 0.8, 0.5, 1]],
+    ['Beat', 'Old drum computer', [8, 22000, 1, 1, 0]], ['Beat', 'Crunchy hats', [12, 9000, 1, 0.6, 0]], ['808', 'Square bass', [3, 24000, 0.5, 0.6, 1]], ['Ideas', 'Falling apart', [3, 2500, 1, 1, 0]],
+  ]),
+  rotary: table('depth drive horn mix speed', [
+    ['Lead', 'Slow church organ', [0.6, 0.25, 0.5, 1, 0]], ['Lead', 'A hint of it', [0.5, 0.1, 0.6, 0.4, 0]], ['Backing', 'Spinning choir', [0.8, 0.2, 0.5, 1, 1]], ['Ad-lib', 'Underwater', [1, 0.4, 0.2, 1, 1]], ['Ad-lib', 'Hot horn', [0.8, 0.8, 0.8, 1, 1]], ['Beat', 'Turning keys', [0.7, 0.3, 0.5, 0.8, 0]], ['Ideas', 'Parked', [0.6, 0.6, 0.5, 1, 2]],
+  ]),
+  ring: table('freqHz move spread mix moveHz kind', [
+    ['Ideas', 'Old film robot', [30, 0, 0, 1, 0.5, 0]], ['Ideas', 'Broken bell', [440, 0.05, 0.3, 0.6, 0.4, 0]], ['Ad-lib', 'Alien speech', [180, 0.3, 0.2, 0.8, 0.7, 0]], ['Lead', 'Slow swirl', [1.2, 0, 0.6, 0.5, 0.5, 1]], ['Lead', 'Metal shadow', [620, 0.02, 0.4, 0.14, 0.2, 0]], ['Backing', 'Wide and strange', [6, 0, 1, 0.5, 0.5, 2]],
+    ['Beat', 'Metal hats', [1800, 0.1, 0.5, 0.35, 0.3, 0]], ['Beat', 'Detuned loop', [45, 0, 0.3, 0.6, 0.5, 1]], ['808', 'Growl', [55, 0.1, 0, 0.35, 2, 0]], ['Ideas', 'Falling down the stairs', [300, 0.9, 0.5, 0.9, 0.25, 2]],
+  ]),
+  punch: table('attackDb bodyDb levelDb mix', [
+    ['Ideas', 'At rest', [0, 0, 0, 1]], ['Beat', 'Drums jump out', [7, -2, -2, 1]], ['Beat', 'Tight and dry', [3, -12, 0, 1]], ['Beat', 'More room', [-2, 9, -2, 1]], ['Beat', 'Softer hits', [-8, 2, 1, 1]], ['808', 'Click first', [8, 0, -2, 1]], ['808', 'Long tail', [0, 8, -2, 1]], ['808', 'Short boom', [4, -14, 0, 1]],
+    ['Rap', 'Hard consonants', [5, -3, -1, 1]], ['Lead', 'Less room around it', [0, -7, 1, 1]], ['Backing', 'No hard starts', [-7, 0, 0, 1]], ['Ad-lib', 'Spit it out', [10, -8, -1, 1]],
+  ]),
+  bands: table('lowAmt midAmt highAmt lift lowDb midDb highDb speed lowHz highHz mix', [
+    ['Lead', 'Even voice', [0.3, 0.45, 0.35, 0.15, -1, -2, -1, 0.5, 200, 4000, 1]], ['Lead', 'Close and bright', [0.4, 0.5, 0.5, 0.4, -2, -3, 0, 0.5, 220, 3500, 1]], ['Lead', 'Only the boom', [0.7, 0, 0, 0, -4, 0, 0, 0.4, 250, 5000, 1]], ['Lead', 'Only the sharp part', [0, 0, 0.7, 0, 0, 0, -4, 0.8, 200, 4500, 1]],
+    ['Rap', 'Radio', [0.6, 0.7, 0.6, 0.4, -2, -4, -2, 0.6, 180, 3500, 1]], ['Backing', 'Solid wall', [0.5, 0.8, 0.5, 0.3, -5, -5, -2, 0.4, 250, 4000, 1]], ['Ad-lib', 'Over the top', [1, 1, 1, 1, -7, -7, -5, 0.9, 160, 3000, 1]],
+    ['Beat', 'Glue', [0.35, 0.25, 0.25, 0.05, -2, -1, -1, 0.35, 140, 3500, 1]], ['Beat', 'Loud and dense', [0.6, 0.5, 0.5, 0.5, -3, -3, -2, 0.6, 130, 3500, 1]], ['Beat', 'Half and half', [1, 1, 1, 0.9, -7, -7, -5, 0.8, 120, 2800, 0.35]], ['808', 'Steady bottom', [0.8, 0.2, 0, 0, -5, 0, 0, 0.3, 120, 3000, 1]],
+  ]),
 } satisfies Record<string, Setting[]>;

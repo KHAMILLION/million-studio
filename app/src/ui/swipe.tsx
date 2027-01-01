@@ -3,11 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, PanResponder, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
+import { Animated, Easing, PanResponder, StyleSheet, View, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
 
 import { engine } from '../engine';
 import { Tap } from './parts';
 import { C } from './theme';
+import { useScreen } from './screen';
 
 // What a finger expects to work without being told: a menu can be slid along,
 // and a page can be pushed aside. Every one of these also has its button.
@@ -17,14 +18,14 @@ export interface Pill { id: string; label: string; disabled?: boolean; face: (on
  * A row of choices. Tap one, or put the finger anywhere on the row and slide:
  * the mark follows, ticks at each choice and stays where the finger lets go.
  */
-export function Pills({ items, value, onPick, style, mark, line }: { items: Pill[]; value: string; onPick: (id: string) => void; style?: StyleProp<ViewStyle>; mark?: StyleProp<ViewStyle>; /** A line under the choice in place of a filled shape. */ line?: boolean }) {
+export function Pills({ items, value, onPick, style, mark, line, again }: { /** A tap on the chosen one counts as well. */ again?: boolean; items: Pill[]; value: string; onPick: (id: string) => void; style?: StyleProp<ViewStyle>; mark?: StyleProp<ViewStyle>; /** A line under the choice in place of a filled shape. */ line?: boolean }) {
   const places = useRef(new Map<string, [number, number]>()), box = useRef<ViewInstance>(null), left = useRef(0), x = useRef(new Animated.Value(0)).current, w = useRef(new Animated.Value(0)).current, shown = useRef(''), [over, setOver] = useState('');
-  const act = useRef({ items, value, onPick }); act.current = { items, value, onPick };
+  const act = useRef({ items, value, onPick, again }); act.current = { items, value, onPick, again };
   const go = (id: string, time = 170) => {
     const at = places.current.get(id);
     if (!at) return;
     // The first time it is simply there.
-    if (!shown.current) { x.setValue(at[0]); w.setValue(at[1]); } else Animated.parallel([Animated.timing(x, { toValue: at[0], duration: time, easing: Easing.out(Easing.cubic), useNativeDriver: false }), Animated.timing(w, { toValue: at[1], duration: time, easing: Easing.out(Easing.cubic), useNativeDriver: false })]).start();
+    if (!shown.current) { x.setValue(at[0]); w.setValue(at[1]); } else Animated.parallel([[x, at[0]] as const, [w, at[1]] as const].map(([v, toValue]) => Animated.spring(v, { toValue, stiffness: 380 * (170 / time), damping: 30, mass: 1, useNativeDriver: false }))).start();
     shown.current = id;
   };
   useEffect(() => { if (value) go(value); else shown.current = ''; }, [value]);
@@ -42,7 +43,7 @@ export function Pills({ items, value, onPick, style, mark, line }: { items: Pill
       onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 7 && Math.abs(g.dx) > Math.abs(g.dy), onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (_, g) => { last = act.current.value; box.current?.measureInWindow((at) => { left.current = at; }); slide(g.moveX || g.x0); },
       onPanResponderMove: (_, g) => slide(g.moveX),
-      onPanResponderRelease: () => { setOver(''); if (last && last !== act.current.value) act.current.onPick(last); else if (act.current.value) go(act.current.value); else shown.current = ''; },
+      onPanResponderRelease: () => { setOver(''); if (last && (last !== act.current.value || act.current.again)) act.current.onPick(last); else if (act.current.value) go(act.current.value); else shown.current = ''; },
       onPanResponderTerminate: () => { setOver(''); if (act.current.value) go(act.current.value); },
     }).panHandlers;
   }, []);
@@ -65,7 +66,7 @@ export const Sideways = ({ children, style }: { children: ReactNode; style?: Sty
 
 /** A page that can be pushed aside for the one before or after it. `at` says which one is shown. */
 export function Pages({ at, count, onGo, onEdge, children, style }: { at: number; count: number; onGo: (at: number) => void; /** Pushed past the first (-1) or the last (1) one. */ onEdge?: (by: -1 | 1) => void; children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  const { width } = useWindowDimensions(), x = useRef(new Animated.Value(0)).current, before = useRef(at), act = useRef({ at, count, onGo, onEdge, width }); act.current = { at, count, onGo, onEdge, width };
+  const { width } = useScreen(), x = useRef(new Animated.Value(0)).current, before = useRef(at), act = useRef({ at, count, onGo, onEdge, width }); act.current = { at, count, onGo, onEdge, width };
   const back = () => Animated.timing(x, { toValue: 0, duration: 170, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   // A new page comes in from its own side, also when its button was used.
   useEffect(() => { if (before.current === at) return; const from = at > before.current ? 1 : -1; before.current = at; x.setValue(from * act.current.width * 0.32); back(); }, [at]);

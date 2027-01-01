@@ -19,6 +19,9 @@ struct AlignJob {
   std::string voice;                       // the file to move
   int64_t start = 0, source = 0, length = 0;  // the clip of it, `start` in the song
   float timing = 1, pitch = 0, loudness = 0;  // 0 to 1, how much of each is taken over
+  struct Pin { int64_t guide = 0, voice = 0; };  // this moment of the voice belongs to that one of the guide, both in the song
+  std::vector<Pin> pins;
+  std::vector<std::pair<int64_t, int64_t>> leave;  // from, to in the song: nothing is changed here
 };
 struct Aligned {
   bool ok = false;
@@ -29,6 +32,8 @@ struct Aligned {
   double mostMs = 0;
   bool found = false;   // false when the two have nothing in common, and nothing was moved
 };
+/** Reads `guide,voice;` and `from,to;` pairs. */
+bool parsePairs(const std::string& text, std::vector<std::pair<int64_t, int64_t>>& out);
 /** Reads `start,source,length,gain,path` lines. */
 bool parseGuide(const std::string& text, std::vector<GuideClip>& out);
 Aligned alignVoice(const AlignJob& job, const std::string& target, const std::function<bool(float)>& progress = {});

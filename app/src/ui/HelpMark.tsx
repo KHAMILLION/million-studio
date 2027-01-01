@@ -30,5 +30,6 @@ export function UnitHelp({ unit }: { unit: Unit }) {
   return <Mark name={unit.name}><Words>{`${unit.kind}. ${unit.about}.`}</Words>{WHEN[unit.id] && <View><Head>When</Head><Words>{WHEN[unit.id]}</Words></View>}
     <View><Head>How</Head><Steps all={['Play the song, so you hear every change.', 'Choose a ready setting with the arrows under the picture.', mix ? `Then turn ${first.name}, and ${mix.name} for how much of it you hear.` : `Then turn ${first.name} until it fits.`]} /></View>
     {unit.ways && <View><Head>{unit.ways.names.join(', ')}</Head><Words>{unit.ways.help}</Words></View>}
+    {unit.alone && <View><Head>Headphones</Head><Words>{unit.alone.help}</Words></View>}
     {unit.knobs.map((n) => <View key={n.key}><Txt style={{ fontWeight: '700', fontSize: 14 }}>{n.name}</Txt><Words>{n.help}</Words></View>)}</Mark>;
 }

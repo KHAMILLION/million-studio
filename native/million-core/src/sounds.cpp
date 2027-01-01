@@ -200,8 +200,9 @@ bool parseHits(const std::string& text, std::vector<Hit>& out) {
   out.clear();
   for (size_t at = 0; at < text.size();) {
     const size_t end = text.find(';', at); if (end == std::string::npos) return false;
-    double v[4]; if (std::sscanf(text.substr(at, end - at).c_str(), "%lf,%lf,%lf,%lf", v, v + 1, v + 2, v + 3) != 4 || v[0] < 0 || v[1] < 1) return false;
-    out.push_back({int64_t(v[0]), int64_t(v[1]), std::clamp(v[2], -24.0, 24.0), float(v[3])}); at = end + 1;
+    double v[8] = {0, 0, 0, 0, 48, 0, 0, 0}; const int got = std::sscanf(text.substr(at, end - at).c_str(), "%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7);
+    if ((got != 4 && got != 6 && got != 8) || v[0] < 0 || v[1] < 1 || v[4] < 0 || v[5] < 0 || v[7] < 0) return false;
+    out.push_back({int64_t(v[0]), int64_t(v[1]), std::clamp(v[2], -24.0, 24.0), float(v[3]), std::min<int64_t>(int64_t(v[4]), kRate * 10), std::min<int64_t>(int64_t(v[5]), kRate * 10), std::clamp(v[6], -24.0, 24.0), std::min<int64_t>(int64_t(v[7]), kRate * 4)}); at = end + 1;
   }
   return !out.empty();
 }
@@ -210,7 +211,7 @@ Treated playPhrase(const Phrase& p, const std::string& target, const std::functi
   Treated out;
   if (p.frames < 1 || p.frames > int64_t(kRate) * 300 || p.length < 480 || p.hits.empty()) { out.error = "There is nothing to play"; return out; }
   std::map<double, std::vector<const Hit*>> notes; int64_t longest = 0;
-  for (const Hit& h : p.hits) { notes[h.semitones].push_back(&h); longest = std::max(longest, h.length); }
+  for (const Hit& h : p.hits) { notes[h.semitones].push_back(&h); longest = std::max(longest, int64_t(double(h.length + h.out) * (h.slide > 0 ? 1.3 : 1.0))); }
   const int64_t take = std::min(p.length, longest + 4800);
   std::vector<float> mix(size_t(p.frames) * 2, 0.0f), one; const std::string temp = target + ".note"; size_t done = 0;
   // Every note is made once, however often it is played.
@@ -221,8 +222,18 @@ Treated playPhrase(const Phrase& p, const std::string& target, const std::functi
     if (!r.ok || !in.open(temp, error)) { std::remove(temp.c_str()); out.error = r.ok ? error : r.error; return out; }
     const int ch = in.channels(); const int64_t n = in.frames(); one.assign(size_t(n * ch), 0.0f); in.read(0, one.data(), n);
     for (const Hit* h : hits) {
-      const int64_t long_ = std::min({h->length, n, p.frames - h->at}), fade = std::min<int64_t>(long_ / 2, 480), in_ = std::min<int64_t>(long_ / 4, 48);
-      for (int64_t i = 0; i < long_; ++i) { const float g = h->gain * std::min({1.0f, in_ ? float(i) / float(in_) : 1.0f, float(long_ - i) / float(std::max<int64_t>(1, fade))}); for (int c = 0; c < 2; ++c) mix[size_t(2 * (h->at + i) + c)] += g * one[size_t(i * ch + (ch > 1 ? c : 0))]; }
+      // A note is held for its length and then rings on for as long as it goes out.
+      const int64_t whole = std::min({h->length + h->out, n, p.frames - h->at}), held = h->out > 0 ? std::min(h->length, whole) : whole - std::min<int64_t>(whole / 2, 480), in_ = std::min<int64_t>(h->in, std::max<int64_t>(1, held)), out_ = std::max<int64_t>(1, whole - held);
+      const int64_t soft = std::min<int64_t>(whole / 2, 48);  // where the sound itself ends, never with a click
+      double spot = 0;
+      for (int64_t i = 0; i < whole; ++i) {
+        const int64_t a = int64_t(spot); if (a + 1 >= n) break;
+        const float f = float(spot - double(a)), up = in_ > 0 ? std::min(1.0f, float(i) / float(in_)) : 1.0f, down = i < held ? 1.0f : 1.0f - float(i - held) / float(out_);
+        const float g = h->gain * up * down * down * std::min(1.0f, float(whole - i) / float(std::max<int64_t>(1, soft)));
+        for (int c = 0; c < 2; ++c) { const float* x = &one[size_t(a * ch + std::min(c, ch - 1))]; mix[size_t(2 * (h->at + i) + c)] += g * (x[0] + (x[ch] - x[0]) * f); }
+        // The glide slows down towards the note, as on a string.
+        spot += h->glide > 0 && i < h->glide ? std::pow(2.0, h->slide * std::pow(1.0 - double(i) / double(h->glide), 1.6) / 12) : 1.0;
+      }
     }
     ++done;
   }

@@ -11,7 +11,7 @@ export { USES };
 // Kept apart from the screen so it can be tested alone.
 
 type Params = Record<string, number>;
-export type UnitId = 'eq' | 'comp' | 'deess' | 'gate' | 'limit' | 'space' | 'echo' | 'motion' | 'dirt' | 'heat' | 'wide' | 'voice' | 'muffle' | 'smash' | 'shimmer' | 'stack' | 'rattle' | 'chop' | 'backwards' | 'lofi' | 'pingpong' | 'tape' | 'slap' | 'twin' | 'taps' | 'drift';
+export type UnitId = 'eq' | 'comp' | 'deess' | 'gate' | 'limit' | 'space' | 'echo' | 'motion' | 'dirt' | 'heat' | 'wide' | 'voice' | 'muffle' | 'smash' | 'shimmer' | 'stack' | 'rattle' | 'chop' | 'backwards' | 'lofi' | 'pingpong' | 'tape' | 'slap' | 'twin' | 'taps' | 'drift' | 'room' | 'plate' | 'hall' | 'spring' | 'crush' | 'rotary' | 'ring' | 'punch' | 'bands';
 export interface Knob {
   key: string; name: string; min: number; max: number; rest: number;
   /** Shown when the "i" is tapped, and never by itself. */
@@ -25,7 +25,13 @@ export interface Unit {
   settings: Setting[];
   words: string; // what else people call it, for the search
   /** A choice between a few ways to work, shown as buttons under the picture. */
-  ways?: { key: string; rest: number; names: string[]; help: string };
+  ways?: { key: string; rest: number; names: string[]; help: string; /** What its line is called. */ name?: string };
+  /** What can be heard alone while the song plays: one band, or what an effect takes away. Never saved. */
+  alone?: { names: string[]; help: string };
+  /** It changes how loud a sound is, so its levels stand under it. `down`: it also says how far it turns down. */
+  levels?: 'down' | 'plain';
+  /** What a setting is in songs from before it existed, where that differs from a new one. */
+  old?: Record<string, number>;
 }
 export const GROUPS = ['Vocal', 'EQ', 'Dynamics', 'Delay', 'Reverb', 'Modulation', 'Distortion'] as const;
 export type Group = (typeof GROUPS)[number];
@@ -39,23 +45,37 @@ const mix = (rest: number, name = 'Amount') => k('mix', name, 0, 1, rest, pc, 'H
 
 /** Every delay has these two behind its own knobs. */
 const GUARDS: Knob[] = [k('duck', 'Wait for voice', 0, 1, 0, pc, 'Keeps the repeats low while somebody sings, and lets them out when the word is over.'), k('send', 'Goes in', 0, 1, 1, pc, 'How much goes into the echo. Turned down, nothing new is repeated, and what is inside still rings out. Draw it with Automation to send a single word.')];
+/** And every room these: a pause before it begins, no rumble in it, and the patience of the delays. */
+const WALLS: Knob[] = [k('preMs', 'Pause before', 0, 250, 0, ms, 'The room begins this much later. A little keeps the words clear.', { more: true }), k('lowCutHz', 'Low cut', 20, 1000, 120, hz, 'Keeps the deep part out of the room, so it does not rumble.', { log: true, more: true }), { ...GUARDS[0], help: 'Keeps the room low while somebody sings, and lets it out when the word is over.', more: true }];
+const walls = (pre: number, cut: number): Knob[] => WALLS.map((x) => (x.key === 'preMs' ? { ...x, rest: pre } : x.key === 'lowCutHz' ? { ...x, rest: cut } : x));
+const long = (min: number, max: number, rest: number) => k('decaySec', 'Length', min, max, rest, (n) => `${n.toFixed(1)} s`, 'How long it goes on sounding.', { log: true }), damp = (rest: number, more = false) => k('damping', 'Damping', 0, 1, rest, pc, 'Makes it darker and softer.', more ? { more: true } : {});
+/** What a compressor or a gate hears of the sound it listens to. */
+const EAR: Knob[] = [k('keyLowHz', 'Listens above', 20, 2000, 20, (n) => (n < 21 ? 'All' : hz(n)), 'It does not react to anything deeper than this. Keeps a kick or a rumble from pulling the voice down.', { log: true, more: true }), k('keyHighHz', 'Listens below', 500, 20000, 20000, (n) => (n > 19900 ? 'All' : hz(n)), 'It does not react to anything higher than this.', { log: true, more: true })];
+const EARS = { names: ['What it listens to'], help: 'Lets you hear only what it reacts to, while you set Listens above and Listens below.' };
+/** The bands of the equaliser from left to right. `n` is its number in the engine, for hearing it alone. */
+export const EQ_BANDS: { n: number; name: string; hz: string; db?: string; q?: string }[] = [
+  { n: 1, name: 'Low cut', hz: 'lowCutHz' }, { n: 2, name: 'Low', hz: 'lowHz', db: 'lowGainDb' }, { n: 6, name: 'Bell 1', hz: 'aHz', db: 'aDb', q: 'aQ' }, { n: 7, name: 'Bell 2', hz: 'bHz', db: 'bDb', q: 'bQ' }, { n: 3, name: 'Mid', hz: 'midHz', db: 'midGainDb', q: 'midQ' }, { n: 8, name: 'Bell 3', hz: 'cHz', db: 'cDb', q: 'cQ' }, { n: 4, name: 'High', hz: 'highHz', db: 'highGainDb' }, { n: 5, name: 'High cut', hz: 'highCutHz' },
+];
+const bell = (at: string, n: number, hzRest: number): Knob[] => [k(`${at}Hz`, `Bell ${n} at`, 40, 16000, hzRest, hz, 'Where this bell stands.', { log: true, more: true }), k(`${at}Db`, `Bell ${n}`, -18, 18, 0, db, 'Lifts or lowers the tones around it.', { more: true }), k(`${at}Q`, `Bell ${n} width`, 0.3, 12, 1, (q) => q.toFixed(1), 'High numbers are narrow, for one single ring. Low ones are wide.', { log: true, more: true })];
 const time = (rest: number, name = 'Time', help = 'The time between two repeats.') => k('timeMs', name, 20, 1500, rest, ms, help, { log: true }), again = (rest: number, max = 0.9) => k('feedback', 'Repeats', 0, max, rest, pc, 'How many times it comes back.');
 
 export const UNITS: Unit[] = [
   { id: 'eq', type: 'million.eq', name: 'Milli EQ', kind: 'Equaliser', about: 'Draw the tone with your finger', group: 'EQ', words: 'equalizer tone bass treble frequency low cut high pass muddy bright brighten',
-    knobs: [k('lowCutHz', 'Low cut', 20, 400, 20, hz, 'Everything below this is taken away: rumble, wind and handling noise.', { log: true }), k('lowGainDb', 'Low', -18, 18, 0, db, 'The body of the voice. Less of it clears up a muddy sound.'), k('midGainDb', 'Mid', -18, 18, 0, db, 'The part that carries the words. The place is set with Mid at.'), k('highGainDb', 'High', -18, 18, 0, db, 'Air and sparkle on top.'), k('midHz', 'Mid at', 200, 8000, 2500, hz, 'Where the Mid knob works.', { log: true }), k('midQ', 'Mid width', 0.3, 6, 1, (n) => n.toFixed(1), 'Small numbers reach far to both sides, large ones touch only one spot.', { log: true, more: true })],
+    knobs: [k('lowCutHz', 'Low cut', 20, 400, 20, hz, 'Everything below this is taken away: rumble, wind and handling noise.', { log: true }), k('lowGainDb', 'Low', -18, 18, 0, db, 'The body of the voice. Less of it clears up a muddy sound.'), k('midGainDb', 'Mid', -18, 18, 0, db, 'The part that carries the words. The place is set with Mid at.'), k('highGainDb', 'High', -18, 18, 0, db, 'Air and sparkle on top.'), k('midHz', 'Mid at', 200, 8000, 2500, hz, 'Where the Mid knob works.', { log: true }), k('midQ', 'Mid width', 0.3, 6, 1, (n) => n.toFixed(1), 'Small numbers reach far to both sides, large ones touch only one spot.', { log: true, more: true }), k('lowHz', 'Low at', 40, 600, 160, hz, 'Everything below this is moved by Low.', { log: true, more: true }), k('highHz', 'High at', 2000, 16000, 7000, hz, 'Everything above this is moved by High.', { log: true, more: true }), k('highCutHz', 'High cut', 1000, 20000, 20000, (n) => (n > 19900 ? 'Off' : hz(n)), 'Everything above this is taken away.', { log: true, more: true }), k('steep', 'Steep low cut', 0, 1, 0, (n) => (n >= 0.5 ? 'On' : 'Off'), 'Cuts twice as steeply below Low cut.', { more: true }), ...bell('a', 1, 300), ...bell('b', 2, 1000), ...bell('c', 3, 5000)],
+    levels: 'plain', alone: { names: [], help: 'The headphones beside a band let you hear only that band, or what a cut takes away.' },
     settings: READY.eq },
   { id: 'comp', type: 'million.compressor', name: 'Milli Comp', kind: 'Compressor', about: 'Keeps every word level', group: 'Dynamics', words: 'compression compress loud even level squeeze punch dynamics',
-    knobs: [k('thresholdDb', 'Threshold', -60, 0, -18, db, 'Whatever is louder than this gets turned down.'), k('makeupDb', 'Gain', 0, 24, 3, db, 'Brings the whole voice back up afterwards.'), k('attackMs', 'Attack', 0.1, 200, 10, ms, 'How quickly it turns down. Slow lets the start of a word through.', { log: true }), k('releaseMs', 'Release', 10, 2000, 120, ms, 'How quickly it lets go again.', { log: true }), k('ratio', 'Ratio', 1, 20, 3, (n) => `${n.toFixed(1)} : 1`, 'How strongly it turns down.', { log: true }), k('mix', 'Mix', 0, 1, 1, pc, 'Blends the untouched voice back in.'), k('kneeDb', 'Knee', 0, 24, 6, db, 'How gently it begins around the threshold.', { more: true })],
+    knobs: [k('thresholdDb', 'Threshold', -60, 0, -18, db, 'Whatever is louder than this gets turned down.'), k('makeupDb', 'Gain', 0, 24, 3, db, 'Brings the whole voice back up afterwards.'), k('attackMs', 'Attack', 0.1, 200, 10, ms, 'How quickly it turns down. Slow lets the start of a word through.', { log: true }), k('releaseMs', 'Release', 10, 2000, 120, ms, 'How quickly it lets go again.', { log: true }), k('ratio', 'Ratio', 1, 20, 3, (n) => `${n.toFixed(1)} : 1`, 'How strongly it turns down.', { log: true }), k('mix', 'Mix', 0, 1, 1, pc, 'Blends the untouched voice back in.'), k('kneeDb', 'Knee', 0, 24, 6, db, 'How gently it begins around the threshold.', { more: true }), ...EAR], levels: 'down', alone: EARS,
     settings: READY.comp },
   { id: 'deess', type: 'million.deesser', name: 'Milli De-ess', kind: 'De-esser', about: 'Softens sharp S sounds', group: 'Vocal', words: 'deesser de esser sibilance s sharp harsh hiss',
-    knobs: [k('amount', 'Amount', 0, 1, 0.5, pc, 'How early it reacts to a sharp S.'), k('freqHz', 'Frequency', 3000, 10000, 6500, hz, 'Where the sharp sound lies. Deeper voices need less.', { log: true }), k('rangeDb', 'Range', 0, 24, 10, (n) => `${n.toFixed(1)} dB`, 'The most it will turn an S down.')],
+    knobs: [k('amount', 'Amount', 0, 1, 0.5, pc, 'How early it reacts to a sharp S.'), k('freqHz', 'Frequency', 3000, 10000, 6500, hz, 'Where the sharp sound lies. Deeper voices need less.', { log: true }), k('rangeDb', 'Range', 0, 24, 10, (n) => `${n.toFixed(1)} dB`, 'The most it will turn an S down.')], levels: 'down', alone: { names: ['What it takes away'], help: 'Lets you hear only the sound it removes. It should be all S and no voice.' },
     settings: READY.deess },
   { id: 'gate', type: 'million.gate', name: 'Milli Gate', kind: 'Noise gate', about: 'Cuts noise between the words', group: 'Dynamics', words: 'noise gate silence background room fan expander',
-    knobs: [k('thresholdDb', 'Threshold', -80, 0, -45, db, 'Sound quieter than this is shut out.'), k('holdMs', 'Hold', 0, 1000, 120, ms, 'How long it stays open after a word.'), k('releaseMs', 'Release', 10, 2000, 200, ms, 'How slowly it closes.', { log: true }), k('rangeDb', 'Range', 0, 80, 40, (n) => `${n.toFixed(1)} dB`, 'How far it turns down when it is closed.')],
+    knobs: [k('thresholdDb', 'Threshold', -80, 0, -45, db, 'Sound quieter than this is shut out.'), k('holdMs', 'Hold', 0, 1000, 120, ms, 'How long it stays open after a word.'), k('releaseMs', 'Release', 10, 2000, 200, ms, 'How slowly it closes.', { log: true }), k('rangeDb', 'Range', 0, 80, 40, (n) => `${n.toFixed(1)} dB`, 'How far it turns down when it is closed.'), k('closeDb', 'Steady', 0, 20, 6, (n) => `${n.toFixed(1)} dB`, 'How much quieter it has to get before the gate closes again. More of it stops the gate from fluttering.', { more: true }), k('attackMs', 'Opens in', 0.1, 100, 0.8, ms, 'How quickly it opens. A little slower takes a click away from the first moment.', { log: true, more: true }), ...EAR], levels: 'down', alone: EARS, old: { closeDb: 4 },
     settings: READY.gate },
   { id: 'limit', type: 'million.limiter', name: 'Milli Limit', kind: 'Limiter', about: 'Louder, and never over the top', group: 'Dynamics', words: 'limiter loud peak ceiling maximizer clipping',
-    knobs: [k('gainDb', 'Drive', -12, 24, 0, db, 'Pushes the sound into the ceiling. More is louder and denser.'), k('ceilingDb', 'Ceiling', -12, 0, -1, db, 'Nothing gets louder than this.'), k('releaseMs', 'Release', 10, 1000, 150, ms, 'How quickly it lets go after a peak.', { log: true })],
+    knobs: [k('gainDb', 'Drive', -12, 24, 0, db, 'Pushes the sound into the ceiling. More is louder and denser.'), k('ceilingDb', 'Ceiling', -12, 0, -1, db, 'Nothing gets louder than this.'), k('releaseMs', 'Release', 10, 1000, 150, ms, 'How quickly it lets go after a peak.', { log: true })], levels: 'down', old: { truePeak: 0 },
+    ways: { key: 'truePeak', name: 'Peaks', rest: 1, names: ['Samples', 'True peak'], help: 'Between two samples the real wave can be a little higher than both. True peak holds that down as well, so a phone or a streaming service never distorts it.' },
     settings: READY.limit },
   { id: 'space', type: 'million.reverb', name: 'Milli Space', kind: 'Reverb', about: 'Springs, rooms and long halls', group: 'Reverb', words: 'reverb room hall plate echo ambience wet church space',
     knobs: [k('decaySec', 'Size', 0.2, 8, 1.6, (n) => `${n.toFixed(1)} s`, 'How long the room goes on sounding.', { log: true }), k('damping', 'Damping', 0, 1, 0.4, pc, 'Makes the room darker and softer.'), mix(0.2)],
@@ -86,10 +106,10 @@ export const UNITS: Unit[] = [
     settings: READY.motion },
   { id: 'dirt', type: 'million.drive', name: 'Milli Dirt', kind: 'Distortion', about: 'From crunch to broken speaker', group: 'Distortion', words: 'distortion overdrive fuzz crunch grit scream lofi',
     knobs: [k('drive', 'Drive', 0, 1, 0.5, pc, 'From a little crunch to a broken speaker.'), k('tone', 'Tone', 0, 1, 0.5, pc, 'Opens the top.'), k('levelDb', 'Level', -24, 12, 0, db, 'How loud it comes out.'), k('mix', 'Mix', 0, 1, 1, pc, 'Blends the clean voice back in.')],
-    settings: READY.dirt },
+    levels: 'plain', settings: READY.dirt },
   { id: 'heat', type: 'million.heat', name: 'Milli Heat', kind: 'Saturation', about: 'Warm tube colour', group: 'Distortion', words: 'saturation tube warm warmth tape analog colour color analogue',
     knobs: [k('drive', 'Heat', 0, 1, 0.4, pc, 'How hot the tubes run.'), k('tone', 'Tone', -1, 1, 0, (n) => (Math.abs(n) < 0.02 ? 'Even' : `${Math.round(Math.abs(n) * 100)}% ${n < 0 ? 'darker' : 'brighter'}`), 'To the left darker and fuller, to the right brighter.'), mix(0.6)],
-    settings: READY.heat },
+    levels: 'plain', settings: READY.heat },
   { id: 'wide', type: 'million.wide', name: 'Milli Wide', kind: 'Stereo width', about: 'Spreads the sound left and right', group: 'Modulation', words: 'stereo width wide wider spread imager double sides',
     knobs: [k('width', 'Width', 0, 2, 1, pc, 'Below 100% it moves to the middle, above it spreads out. On one speaker the voice stays whole.'), k('bassHz', 'Bass mono', 20, 400, 120, hz, 'What lies below stays in the middle, so the low end keeps its weight.', { log: true })],
     settings: READY.wide },
@@ -105,12 +125,12 @@ export const UNITS: Unit[] = [
     settings: READY.muffle },
   { id: 'smash', type: 'million.smash', name: 'Milli Smash', kind: 'Overload', about: 'Louder than the speaker can take', group: 'Distortion', words: 'blown out overload fuzz clip clipping distortion distorted loud bass 808 drums crush destroy red',
     knobs: [k('push', 'Push', 0, 1, 0.5, pc, 'How much too loud it goes in. It also starts to pump.'), k('fuzz', 'Fuzz', 0, 1, 0.5, pc, 'From warm and round to torn.'), k('tone', 'Tone', 0, 1, 0.6, pc, 'Opens the top.'), k('levelDb', 'Level', -24, 12, 0, db, 'How loud it comes out.'), k('mix', 'Mix', 0, 1, 1, pc, 'Blends the clean sound back in.', { more: true })],
-    settings: READY.smash },
+    levels: 'plain', settings: READY.smash },
   { id: 'lofi', type: 'million.lofi', name: 'Milli Lo-fi', kind: 'Old recording', about: 'Phone memo, tape or old record', group: 'Distortion', words: 'lofi lo fi phone memo voice note tape vinyl record crackle dust wobble cassette old vintage',
     knobs: [k('age', 'Age', 0, 1, 0.5, pc, 'Takes the top and the bottom away, as cheap and old machines do.'), k('wobble', 'Wobble', 0, 1, 0.3, pc, 'The pitch drifts like a worn tape.'), k('dust', 'Dust', 0, 1, 0.2, pc, 'Hiss and crackle. Only while something plays.'), mix(1)],
     settings: READY.lofi },
   { id: 'shimmer', type: 'million.shimmer', name: 'Milli Shimmer', kind: 'Rising reverb', about: 'A room that climbs an octave', group: 'Reverb', words: 'space reverb octave up shimmer ambient pad freeze infinite drone texture heaven angel dream',
-    ways: { key: 'freeze', rest: 0, names: ['Flowing', 'Frozen'], help: 'Frozen holds what is in the room right now for as long as it is on.' },
+    ways: { key: 'freeze', name: 'Freeze', rest: 0, names: ['Flowing', 'Frozen'], help: 'Frozen holds what is in the room right now for as long as it is on.' },
     knobs: [k('decaySec', 'Size', 0.5, 12, 4, (n) => `${n.toFixed(1)} s`, 'How long the room goes on sounding.', { log: true }), k('shine', 'Shine', 0, 1, 0.5, pc, 'How much comes back an octave higher each time round.'), mix(0.35)],
     settings: READY.shimmer },
   { id: 'backwards', type: 'million.backwards', name: 'Milli Backwards', kind: 'Reverse echo', about: 'Plays the last moment in reverse', group: 'Delay', words: 'reverse backwards delay echo reversed suck swell psychedelic space',
@@ -122,10 +142,42 @@ export const UNITS: Unit[] = [
   { id: 'rattle', type: 'million.rattle', name: 'Milli Rattle', kind: 'Tremolo', about: 'Shakes the volume, soft or hard', group: 'Modulation', words: 'tremolo tremor pulse gate chopper rattlesnake shake flutter vibrate auto pan',
     knobs: [k('rateHz', 'Speed', 0.5, 60, 12, (n) => `${n.toFixed(1)} Hz`, 'How often it shakes in a second. Very fast turns into a growl.', { log: true }), k('hard', 'Hardness', 0, 1, 0.8, pc, 'From a round wave to a switch.'), k('depth', 'Depth', 0, 1, 1, pc, 'How quiet it gets in between.'), k('width', 'Side to side', 0, 1, 0, pc, 'Left and right take turns.', { more: true })],
     settings: READY.rattle },
+  { id: 'room', type: 'million.room', name: 'Milli Room', kind: 'Small room', about: 'Walls close around the voice', group: 'Reverb', words: 'reverb room small ambience early reflections booth kitchen bathroom space drum',
+    knobs: [k('size', 'Size', 0, 1, 0.4, pc, 'How far away the walls stand.'), { ...long(0.1, 3, 0.6) }, k('close', 'Close', 0, 1, 0.5, pc, 'More of the first echo from the walls, and less of the sound that stays in the room.'), mix(0.25), damp(0.45, true), ...WALLS],
+    settings: READY.room },
+  { id: 'plate', type: 'million.plate', name: 'Milli Plate', kind: 'Plate reverb', about: 'A sheet of steel, bright and dense', group: 'Reverb', words: 'reverb plate emt vocal bright dense smooth space steel',
+    knobs: [long(0.3, 8, 1.8), damp(0.25), mix(0.22), k('width', 'Width', 0, 1, 1, pc, 'From the middle to both sides.', { more: true }), ...walls(15, 200)],
+    settings: READY.plate },
+  { id: 'hall', type: 'million.hall', name: 'Milli Hall', kind: 'Great hall', about: 'Big, slow and soft at the edges', group: 'Reverb', words: 'reverb hall church cathedral concert arena big long gospel space',
+    knobs: [k('size', 'Size', 0, 1, 0.6, pc, 'How big the hall is.'), long(0.8, 15, 3), k('move', 'Move', 0, 1, 0.35, pc, 'The air in the hall moves a little, so a long tail never rings like metal.'), mix(0.2), damp(0.45, true), ...walls(30, 160)],
+    settings: READY.hall },
+  { id: 'spring', type: 'million.spring', name: 'Milli Spring', kind: 'Spring reverb', about: 'The boing of an old amplifier', group: 'Reverb', words: 'reverb spring amp guitar surf dub reggae vintage boing space',
+    knobs: [long(0.5, 6, 2.2), k('bounce', 'Bounce', 0, 1, 0.6, pc, 'How far the spring tears a sound apart. More is more boing.'), mix(0.3), damp(0.4, true), ...walls(0, 150)],
+    settings: READY.spring },
+  { id: 'crush', type: 'million.crush', name: 'Milli Bits', kind: 'Bit crusher', about: 'First samplers and game machines', group: 'Distortion', words: 'bitcrusher bit crusher crush 8 bit 8bit digital lofi game console sampler sample rate alias downsample', levels: 'plain',
+    ways: { key: 'smooth', name: 'Sound', rest: 0, names: ['Raw', 'Smooth'], help: 'Raw keeps the harsh tones that come with it. Smooth takes most of them out.' },
+    knobs: [k('bits', 'Bits', 1, 16, 8, (n) => n.toFixed(1), 'How many steps of loudness there are. 16 is a CD, 8 an old game, 2 is rubble.'), k('rateHz', 'Rate', 500, 48000, 12000, hz, 'How many pictures of the sound are taken each second. Few sound like metal and stone.', { log: true }), k('tone', 'Tone', 0, 1, 1, pc, 'Closes the top behind it.'), mix(1)],
+    settings: READY.crush },
+  { id: 'rotary', type: 'million.rotary', name: 'Milli Rotary', kind: 'Rotary speaker', about: 'A horn and a drum that turn', group: 'Modulation', words: 'rotary leslie organ speaker spinning turning doppler gospel horn vibrato tremolo',
+    ways: { key: 'speed', name: 'Speed', rest: 0, names: ['Slow', 'Fast', 'Stop'], help: 'The horn and the drum are heavy. They need a moment to get to another speed, and that is the best part.' },
+    knobs: [k('depth', 'Depth', 0, 1, 0.6, pc, 'How close the microphones stand to what turns.'), k('drive', 'Drive', 0, 1, 0.25, pc, 'Heats the tubes of the cabinet.'), k('horn', 'Horn', 0, 1, 0.5, pc, 'To the left more of the deep drum, to the right more of the bright horn.'), mix(1)],
+    settings: READY.rotary },
+  { id: 'ring', type: 'million.ring', name: 'Milli Ring', kind: 'Ring modulator', about: 'Bells, robots and bent metal', group: 'Modulation', words: 'ring modulator modulation bell robot dalek metal frequency shifter shift inharmonic alien',
+    ways: { key: 'kind', rest: 0, names: ['Ring', 'Up', 'Down'], help: 'Ring multiplies the sound with a tone. Up and Down move every part of it by the same number of hertz. One or two hertz is a slow swirl, a hundred is bent metal.' },
+    knobs: [k('freqHz', 'Tone', 1, 5000, 220, (n) => (n < 20 ? `${n.toFixed(1)} Hz` : hz(n)), 'The tone it works with.', { log: true }), k('move', 'Move', 0, 1, 0, pc, 'Lets that tone wander up and down.'), k('spread', 'Spread', 0, 1, 0, pc, 'Another tone on each side.'), mix(0.5), k('moveHz', 'Move speed', 0.05, 10, 0.5, (n) => `${n.toFixed(2)} Hz`, 'How fast it wanders.', { log: true, more: true })],
+    settings: READY.ring },
+  { id: 'punch', type: 'million.punch', name: 'Milli Punch', kind: 'Punch shaper', about: 'Moves the hit and what rings after it', group: 'Dynamics', words: 'transient shaper designer attack sustain punch drums hit kick snare tight room dry transient', levels: 'down',
+    knobs: [k('attackDb', 'Attack', -15, 15, 0, db, 'The first moment of every hit. It works on loud and quiet ones alike.'), k('bodyDb', 'Body', -24, 24, 0, db, 'What rings on afterwards. Less is dry and tight, more brings the room up.'), k('levelDb', 'Level', -24, 12, 0, db, 'How loud it comes out.'), k('mix', 'Mix', 0, 1, 1, pc, 'Blends the untouched sound back in.', { more: true })],
+    settings: READY.punch },
+  { id: 'bands', type: 'million.bands', name: 'Milli Bands', kind: 'Multiband compressor', about: 'Deep, middle and high, each held on its own', group: 'Dynamics', words: 'multiband multi band compressor ott upward dynamics maximizer glue master three bands loud', levels: 'down', alone: { names: ['Low', 'Middle', 'High'], help: 'Lets you hear one of the three alone.' },
+    knobs: [k('lowAmt', 'Low', 0, 1, 0.4, pc, 'How firmly the deep part is held.'), k('midAmt', 'Middle', 0, 1, 0.4, pc, 'How firmly the middle is held.'), k('highAmt', 'High', 0, 1, 0.4, pc, 'How firmly the high part is held.'), k('lift', 'Lift', 0, 1, 0.2, pc, 'Brings up what is quiet, in every band that is held.'), k('lowDb', 'Low level', -18, 12, 0, db, 'How loud the deep part comes out.'), k('midDb', 'Middle level', -18, 12, 0, db, 'How loud the middle comes out.'), k('highDb', 'High level', -18, 12, 0, db, 'How loud the high part comes out.'), k('speed', 'Speed', 0, 1, 0.5, pc, 'Slow is smooth, fast is dense and loud.'), k('lowHz', 'Low ends at', 60, 600, 160, hz, 'Where the middle begins.', { log: true, more: true }), k('highHz', 'High begins at', 1000, 10000, 3200, hz, 'Where the high part begins.', { log: true, more: true }), k('mix', 'Mix', 0, 1, 1, pc, 'Blends the untouched sound back in.', { more: true })],
+    settings: READY.bands },
 ];
 export const unitOf = (type: string): Unit | undefined => UNITS.find((x) => x.type === type);
 export const unitById = (id: string): Unit | undefined => UNITS.find((x) => x.id === id);
 /** Every setting of a fresh unit, also those without a knob. */
+/** The settings of an effect with everything in it, also what an older song does not know of yet. */
+export const wholeParams = (x: Unit, p: Params): Params => ({ ...(x.ways ? { [x.ways.key]: x.old?.[x.ways.key] ?? x.ways.rest } : {}), ...Object.fromEntries(x.knobs.map((n) => [n.key, x.old?.[n.key] ?? n.rest])), ...p });
 export const freshParams = (x: Unit): Params => ({ ...(x.ways ? { [x.ways.key]: x.ways.rest } : {}), ...Object.fromEntries(x.knobs.map((n) => [n.key, n.rest])), ...x.settings[0].params });
 /** From a setting to the place of its knob, 0 to 1, and back. */
 export const placeOf = (n: Knob, v: number): number => Math.max(0, Math.min(1, n.log ? Math.log(v / n.min) / Math.log(n.max / n.min) : (v - n.min) / (n.max - n.min)));
@@ -213,6 +265,12 @@ export const PRESETS: Preset[] = [
   ready('Orbit', 'Huge, slow and weightless', 'planet', ['Space'], 'ambient endless long reverb space', [deess(0.6), eq(130, -2, 2600, 1, 0.8, 1), comp(-26, 3, 8, 160, 6), with_('drift', 'Night sea'), space(6, 0.5, 0.34)]),
   ready('Crystal cave', 'Cold walls that ring', 'crystals', ['Space', 'Hook'], 'bright reverb glass cave ring', [deess(0.7), eq(140, -3, 4000, 2, 0.8, 4), comp(-26, 3.5, 5, 110, 6), with_('shimmer', 'Soft halo'), space(4, 0.1, 0.26)]),
   ready('Monster', 'Big, hungry and too close', 'monster', ['Wild'], 'deep demon scary giant low', [with_('voice', 'Giant', { mix: 0.85 }), comp(-24, 5, 4, 90, 6), heat(0.6, -0.2, 0.6), space(1, 0.6, 0.14)]),
+  ready('Steel plate', 'A bright plate behind a close voice', 'plates', ['Vocal', 'Hook'], 'plate reverb classic bright pop soul', [deess(0.6), eq(95, -2, 3200, 2.5, 0.9, 3), comp(-24, 3.5, 7, 110, 5), with_('plate', 'Waits for the voice', { mix: 0.28 })]),
+  ready('Sunday choir', 'Many voices in a great hall', 'organ', ['Backing', 'Space'], 'gospel church worship choir hall praise', [deess(0.7), eq(140, -2, 2600, 1, 0.8, 2), comp(-28, 4, 6, 160, 7), with_('stack', 'Small group', { mix: 0.45 }), with_('hall', 'Gospel church', { mix: 0.3 })]),
+  ready('Spring tank', 'Soul from a small amplifier', 'springs', ['Vintage', 'R&B'], 'spring reverb soul reggae old amp', [eq(95, 1, 2000, 2, 0.8, -2), comp(-22, 3, 12, 120, 4), heat(0.45, -0.2, 0.5), with_('spring', 'Soul singer', { mix: 0.24 })]),
+  ready('Kitchen demo', 'Sung at home, and proud of it', 'kettle', ['Vintage', 'Vocal'], 'room small lofi bedroom demo intimate', [eq(85, 1, 2400, 1.5, 0.8, 0), comp(-22, 2.5, 15, 160, 4), with_('room', 'Empty kitchen', { mix: 0.3 })]),
+  ready('Arcade', 'Insert coin to continue', 'joystick', ['Wild', 'Ad-lib'], 'bitcrusher 8 bit game console retro digital', [eq(150, -3, 2400, 3, 0.9, 0), comp(-26, 5, 4, 80, 7), with_('crush', 'Game machine', { mix: 0.75 }), with_('echo', 'Short and dry')]),
+  ready('Spinning organ', 'Round and round, slow then fast', 'top', ['Wild', 'Backing'], 'rotary leslie organ gospel turning', [eq(110, -1, 2200, 1, 0.8, 1), comp(-26, 3.5, 8, 140, 6), with_('rotary', 'Spinning choir', { mix: 0.8 }), with_('hall', 'Theatre', { mix: 0.16 })]),
   ready('Broken city', 'Cut up and put together wrong', 'cubes', ['Wild', 'Ad-lib'], 'glitch stutter hyperpop digital', [comp(-28, 5, 3, 80, 7), with_('chop', 'Broken loop', { mix: 0.7 }), dirt(0.3, 0.7, 0.4), with_('pingpong', 'Tennis', { mix: 0.24 })]),
 ];
 
@@ -227,11 +285,12 @@ export function blended(e: Pick<Effect, 'type' | 'params'>, x: number): Params {
   const v = e.params;
   if (x >= 1) return v;
   switch (e.type) {
-    case 'million.eq': return { ...v, lowCutHz: 20 * Math.pow(v.lowCutHz / 20, x), lowGainDb: v.lowGainDb * x, midGainDb: v.midGainDb * x, highGainDb: v.highGainDb * x };
+    case 'million.eq': return { ...v, lowCutHz: 20 * Math.pow(v.lowCutHz / 20, x), lowGainDb: v.lowGainDb * x, midGainDb: v.midGainDb * x, highGainDb: v.highGainDb * x, ...Object.fromEntries(['aDb', 'bDb', 'cDb'].filter((n) => v[n]).map((n) => [n, v[n] * x])), ...(v.highCutHz < 19900 ? { highCutHz: 20000 * Math.pow(v.highCutHz / 20000, x) } : {}) };
     case 'million.compressor': return { ...v, thresholdDb: v.thresholdDb * x, ratio: 1 + (v.ratio - 1) * x, makeupDb: v.makeupDb * x };
     case 'million.deesser': return { ...v, amount: v.amount * x };
     case 'million.gate': return { ...v, rangeDb: v.rangeDb * x };
     case 'million.limiter': return { ...v, gainDb: v.gainDb * x };
+    case 'million.punch': return { ...v, attackDb: v.attackDb * x, bodyDb: v.bodyDb * x, levelDb: v.levelDb * x };
     case 'million.rattle': return { ...v, depth: v.depth * x };
     case 'million.wide': return { ...v, width: 1 + (v.width - 1) * x, bassHz: 20 * Math.pow(v.bassHz / 20, x) };
     default: return typeof v.mix === 'number' ? { ...v, mix: v.mix * x } : v;
@@ -240,7 +299,7 @@ export function blended(e: Pick<Effect, 'type' | 'params'>, x: number): Params {
 /** Are effects heard on this track? */
 export const fxOn = (t: Track): boolean => !t.effectsOff && t.effects.some((e) => e.enabled);
 /** Two chains that sound the same. */
-export const sameChain = (a: Omit<Effect, 'id'>[], b: Omit<Effect, 'id'>[]): boolean => a.length === b.length && a.every((e, i) => e.type === b[i].type && e.enabled === b[i].enabled && Object.keys(e.params).every((n) => Math.abs(e.params[n] - (b[i].params[n] ?? NaN)) < 1e-6));
+export const sameChain = (a: Omit<Effect, 'id'>[], b: Omit<Effect, 'id'>[]): boolean => a.length === b.length && a.every((e, i) => { const x = unitOf(e.type), f = b[i], one = x ? wholeParams(x, e.params) : e.params, two = x ? wholeParams(x, f.params) : f.params; return e.type === f.type && e.enabled === f.enabled && Object.keys(one).every((n) => Math.abs(one[n] - (two[n] ?? NaN)) < 1e-6); });
 /** Puts a ready chain on a track. The same effects keep their names, so a playing song only has to turn them. */
 export const applyPreset = (p: Project, trackId: string, x: Preset): Project => mapTrack(p, trackId, (t) => ({ ...without(t), preset: { id: x.id }, effects: named(x.effects).map((e, i) => (t.effects[i]?.type === e.type ? { ...e, id: t.effects[i].id } : e)) }));
 /** All effects of a track rest or play. Switched on where there are none, it starts with the first preset. */

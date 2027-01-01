@@ -2,10 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { learn, unheard } from './mods';
 import { Directory, File, Paths } from 'expo-file-system';
 
 import type { Preset } from './effects';
-import { addFix, addRounds, addTake, songLength, unusedSounds } from './edit';
+import { addFix, addRounds, addTake, isMade, songLength, unusedSounds } from './edit';
 import { signOf, type Local, type Phone } from './cloud';
 import { afterWrites, engine, type InputKind, type Level } from './engine';
 import { newId, parseProject, serialiseProject, type Asset, type Project } from './format';
@@ -168,10 +169,19 @@ export function newAudioFile(p: Project): { id: string; file: string; uri: strin
   return { id, file: `audio/${id}.wav`, uri: new File(folder(p.id), 'audio', `${id}.wav`).uri };
 }
 
-/** A sound that is only tried. Four places are used in turn, so nothing piles up. */
+/** A sound that is only tried. Four places are used in turn, so nothing piles up. From 1000 on it is four others, for the tools, so nobody writes into what is being heard. */
 export function roughFile(p: Project, n: number): string {
   ensure(new Directory(folder(p.id), 'cache'));
-  return new File(folder(p.id), 'cache', `try${n % 4}.wav`).uri;
+  return new File(folder(p.id), 'cache', `try${(n >= 1000 ? 4 : 0) + (n % 4)}.wav`).uri;
+}
+
+/** A pad that was heard keeps its sound for the next touch. These places are its own, so nothing that is only tried takes them away. */
+export const PAD_PLACES = 24;
+/** How often the room for such things was emptied. */
+export let emptied = 0;
+export function padFile(p: Project, n: number): string {
+  ensure(new Directory(folder(p.id), 'cache'));
+  return new File(folder(p.id), 'cache', `pad${n % PAD_PLACES}.wav`).uri;
 }
 
 export type ExportType = 'wav' | 'aiff' | 'mp3' | 'm4a';
@@ -223,7 +233,7 @@ export async function copyProject(id: string): Promise<string> {
 }
 /** Erases made sounds that neither the song nor any of its versions uses. */
 export async function tidySounds(p: Project): Promise<Project> {
-  if (!p.assets.some((a) => a.origin || a.aligned)) return p;
+  if (!p.assets.some(isMade)) return p;
   const others = await Promise.all((await listVersions(p.id)).map((v) => readVersion(p.id, v.name))), gone = unusedSounds(p, others);
   if (!gone.length) return p;
   const next = { ...p, assets: p.assets.filter((a) => !gone.includes(a)) };
@@ -260,7 +270,14 @@ export function soundShape(p: Project, a: Asset): Promise<string> {
 
 const listening = new Map<string, Promise<unknown>>();
 /** Finds the notes in every tuned recording that was not listened to yet. Each one only once, and never two at a time. */
+/** Looks at the sounds that modulators follow, so their movement is known before the song plays. True when something was new. */
+export async function hearMods(p: Project): Promise<boolean> {
+  const all = unheard(p);
+  for (const id of all) { const a = p.assets.find((x) => x.id === id); if (!a) { learn(id, []); continue; } const t = await soundShape(p, a), out: number[] = []; for (let i = 0; i < t.length; i += 2) out.push((parseInt(t.slice(i, i + 2), 16) || 0) / 255); learn(id, out); }
+  return all.length > 0;
+}
 export async function findNotes(p: Project, begun?: () => void, all: Asset[] = toListenTo(p)): Promise<void> {
+  await hearMods(p);
   for (const a of all) {
     const uri = assetUri(p)(a), kept = sungUri(a, uri);
     ensure(new Directory(folder(p.id), 'cache'));
@@ -276,6 +293,13 @@ export async function findNotes(p: Project, begun?: () => void, all: Asset[] = t
 // on phones with little memory. This small note says where the user was. ----
 
 export interface Session { projectId: string; position: number; tab: string; panel: string; trackId: string; zoom: number; at: string; tries?: number; version?: string }
+/** Where the released song to compare with is kept. Only on this phone, and never in a song or a backup. */
+export function releasedFile(name = `${Date.now().toString(36)}.wav`): string { const d = ensure(new Directory(Paths.document, 'released')); return new File(d, name).uri; }
+export function forgetReleased(keep = ''): void { const d = new Directory(Paths.document, 'released'); if (d.exists) for (const f of d.list()) if (f instanceof File && f.name !== keep) f.delete(); }
+/** The user's own sounds, for every song on this phone. */
+export const libraryFile = (name: string): string => new File(ensure(new Directory(Paths.document, 'library')), name).uri;
+export function forgetLibrary(name: string): void { const f = new File(libraryFile(name)); if (f.exists) f.delete(); }
+export async function copyFile(from: string, to: string): Promise<void> { await new File(from).copy(new File(to)); }
 const sessionFile = () => new File(Paths.document, 'session.json');
 export const saveSession = (s: Omit<Session, 'at'> & { at?: string }): Promise<void> => engine.writeTextSafely(sessionFile().uri, JSON.stringify({ ...s, at: new Date().toISOString() }));
 export function clearSession(): void {
@@ -299,6 +323,7 @@ const each = (id?: string): Directory[] => (id ? [folder(id)] : root().exists ? 
 export const sizeOf = (id?: string): number => each(id).reduce((sum, d) => sum + (d.exists ? d.size ?? 0 : 0), 0);
 /** Clears finished exports and what the app worked out for itself. It makes the second kind again when it needs it. */
 export async function tidyFiles(id?: string): Promise<void> {
+  emptied++;
   await afterWrites(() => { for (const d of each(id)) for (const name of ['exports', 'cache']) { const x = new Directory(d, name); if (x.exists) x.delete(); } });
 }
 
@@ -408,6 +433,11 @@ export interface PhoneSettings {
   level?: Level;
   speakerDelayMs?: number; // measured by the delay test
   countInBars?: number;
+  leadBars?: number; // this many bars of the song are heard before a recording begins
+  glass?: boolean; // left out: on, where the phone can do it
+  latch?: boolean; // while moves are written, a knob stays where it was left until the song stops
+  hear?: boolean; // who sings hears himself, with a wire in the phone
+  hearDb?: number;
   input?: InputKind; // the chosen microphone; left out: the one of the phone
   clickVolume?: number; // 0 to 1
   clickSound?: string; // the metronome, see CLICKS in studio.ts
@@ -417,6 +447,8 @@ export interface PhoneSettings {
   recent?: string[]; // units, the last one first
   me?: Artist; // only on this phone
   seen?: string; // the greetings that were seen, see greeting.ts
+  released?: { name: string; file: string; frames: number; lufs: number; tone: { low: number; body: number; clear: number; air: number; sides: number; punch: number } }; // a song somebody else released, to compare with
+  brought?: { id: string; name: string; file: string; frames: number; channels: number; bpm?: number; group?: string }[]; // the sound library: what somebody brought along
   clock?: string; // how the studio's clock counts
   cloud?: { account: string; mobile?: boolean; at?: string; base: Record<string, string>; gone: string[]; face?: string }; // the user's own Google Drive, once signed in
 }

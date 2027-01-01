@@ -1,40 +1,40 @@
-Milli EQ, Flat|million.eq lowCutHz=20;lowGainDb=0;midGainDb=0;highGainDb=0;midHz=2500;midQ=1
-Milli EQ, Vocal air|million.eq lowCutHz=96;lowGainDb=-3;midGainDb=3;highGainDb=4;midHz=3200;midQ=0.9
-Milli EQ, Less mud|million.eq lowCutHz=110;lowGainDb=-4;midGainDb=-4;highGainDb=1;midHz=350;midQ=1.2
-Milli EQ, Full voice|million.eq lowCutHz=70;lowGainDb=3;midGainDb=1.5;highGainDb=-1;midHz=2200;midQ=0.8
-Milli EQ, Less nose|million.eq lowCutHz=90;lowGainDb=-1;midGainDb=-3.5;highGainDb=1.5;midHz=1000;midQ=1.6
-Milli EQ, Softer top|million.eq lowCutHz=80;lowGainDb=0;midGainDb=-2.5;highGainDb=-2.5;midHz=4200;midQ=0.9
-Milli EQ, Close and clear|million.eq lowCutHz=95;lowGainDb=-2;midGainDb=4;highGainDb=2;midHz=3000;midQ=0.8
-Milli EQ, Deep chest|million.eq lowCutHz=65;lowGainDb=3.5;midGainDb=2.5;highGainDb=0;midHz=2600;midQ=0.9
-Milli EQ, Bite|million.eq lowCutHz=110;lowGainDb=-2.5;midGainDb=5;highGainDb=1;midHz=4000;midQ=1
-Milli EQ, Out of the way|million.eq lowCutHz=180;lowGainDb=-6;midGainDb=-2.5;highGainDb=2.5;midHz=2500;midQ=0.7
-Milli EQ, Only air|million.eq lowCutHz=320;lowGainDb=-12;midGainDb=-4;highGainDb=6;midHz=1200;midQ=0.6
-Milli EQ, Warm bed|million.eq lowCutHz=140;lowGainDb=1;midGainDb=-3;highGainDb=-2;midHz=3000;midQ=0.7
-Milli EQ, Small speaker|million.eq lowCutHz=400;lowGainDb=-12;midGainDb=8;highGainDb=-12;midHz=1700;midQ=0.8
-Milli EQ, Thin and far|million.eq lowCutHz=300;lowGainDb=-10;midGainDb=4;highGainDb=-4;midHz=2400;midQ=0.9
-Milli EQ, Room for the voice|million.eq lowCutHz=20;lowGainDb=0;midGainDb=-3;highGainDb=0;midHz=2800;midQ=0.7
-Milli EQ, Fuller beat|million.eq lowCutHz=25;lowGainDb=2;midGainDb=-2;highGainDb=1.5;midHz=400;midQ=0.9
-Milli EQ, Brighter beat|million.eq lowCutHz=25;lowGainDb=0;midGainDb=-1.5;highGainDb=3.5;midHz=350;midQ=1
-Milli EQ, More weight|million.eq lowCutHz=25;lowGainDb=4;midGainDb=-3;highGainDb=-3;midHz=300;midQ=1
-Milli EQ, Heard on a phone|million.eq lowCutHz=30;lowGainDb=1;midGainDb=5;highGainDb=0;midHz=800;midQ=0.8
-Milli EQ, Less boom|million.eq lowCutHz=45;lowGainDb=-4;midGainDb=-3;highGainDb=0;midHz=200;midQ=1.2
-Milli Comp, Smooth vocal|million.compressor thresholdDb=-20;makeupDb=4;attackMs=8;releaseMs=120;ratio=3;mix=1;kneeDb=6
-Milli Comp, Up front|million.compressor thresholdDb=-26;makeupDb=7;attackMs=3;releaseMs=80;ratio=5;mix=1;kneeDb=4
-Milli Comp, Gentle|million.compressor thresholdDb=-18;makeupDb=2;attackMs=20;releaseMs=200;ratio=2;mix=1;kneeDb=12
-Milli Comp, Every word|million.compressor thresholdDb=-30;makeupDb=9;attackMs=5;releaseMs=140;ratio=4;mix=1;kneeDb=8
-Milli Comp, Side by side|million.compressor thresholdDb=-38;makeupDb=14;attackMs=1;releaseMs=90;ratio=8;mix=0.4;kneeDb=6
-Milli Comp, Tight rap|million.compressor thresholdDb=-24;makeupDb=7;attackMs=2;releaseMs=60;ratio=6;mix=1;kneeDb=3
-Milli Comp, Punchy rap|million.compressor thresholdDb=-22;makeupDb=5;attackMs=18;releaseMs=70;ratio=4;mix=1;kneeDb=4
-Milli Comp, In your face|million.compressor thresholdDb=-34;makeupDb=13;attackMs=0.5;releaseMs=50;ratio=10;mix=0.8;kneeDb=2
-Milli Comp, Flat as a wall|million.compressor thresholdDb=-32;makeupDb=10;attackMs=2;releaseMs=180;ratio=8;mix=1;kneeDb=6
-Milli Comp, Soft glue|million.compressor thresholdDb=-22;makeupDb=3;attackMs=25;releaseMs=250;ratio=2.5;mix=1;kneeDb=12
-Milli Comp, Squeezed|million.compressor thresholdDb=-36;makeupDb=14;attackMs=0.5;releaseMs=60;ratio=12;mix=1;kneeDb=2
-Milli Comp, Lively|million.compressor thresholdDb=-20;makeupDb=3;attackMs=30;releaseMs=90;ratio=3;mix=1;kneeDb=6
-Milli Comp, Glue the beat|million.compressor thresholdDb=-16;makeupDb=2;attackMs=30;releaseMs=150;ratio=2;mix=1;kneeDb=8
-Milli Comp, More punch|million.compressor thresholdDb=-18;makeupDb=4;attackMs=35;releaseMs=70;ratio=4;mix=1;kneeDb=3
-Milli Comp, Pumping|million.compressor thresholdDb=-28;makeupDb=7;attackMs=1;releaseMs=220;ratio=8;mix=0.9;kneeDb=2
-Milli Comp, Steady 808|million.compressor thresholdDb=-18;makeupDb=4;attackMs=12;releaseMs=160;ratio=5;mix=1;kneeDb=4
-Milli Comp, Long tail|million.compressor thresholdDb=-28;makeupDb=8;attackMs=25;releaseMs=400;ratio=6;mix=1;kneeDb=6
+Milli EQ, Flat|million.eq lowCutHz=20;lowGainDb=0;midGainDb=0;highGainDb=0;midHz=2500;midQ=1;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Vocal air|million.eq lowCutHz=96;lowGainDb=-3;midGainDb=3;highGainDb=4;midHz=3200;midQ=0.9;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Less mud|million.eq lowCutHz=110;lowGainDb=-4;midGainDb=-4;highGainDb=1;midHz=350;midQ=1.2;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Full voice|million.eq lowCutHz=70;lowGainDb=3;midGainDb=1.5;highGainDb=-1;midHz=2200;midQ=0.8;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Less nose|million.eq lowCutHz=90;lowGainDb=-1;midGainDb=-3.5;highGainDb=1.5;midHz=1000;midQ=1.6;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Softer top|million.eq lowCutHz=80;lowGainDb=0;midGainDb=-2.5;highGainDb=-2.5;midHz=4200;midQ=0.9;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Close and clear|million.eq lowCutHz=95;lowGainDb=-2;midGainDb=4;highGainDb=2;midHz=3000;midQ=0.8;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Deep chest|million.eq lowCutHz=65;lowGainDb=3.5;midGainDb=2.5;highGainDb=0;midHz=2600;midQ=0.9;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Bite|million.eq lowCutHz=110;lowGainDb=-2.5;midGainDb=5;highGainDb=1;midHz=4000;midQ=1;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Out of the way|million.eq lowCutHz=180;lowGainDb=-6;midGainDb=-2.5;highGainDb=2.5;midHz=2500;midQ=0.7;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Only air|million.eq lowCutHz=320;lowGainDb=-12;midGainDb=-4;highGainDb=6;midHz=1200;midQ=0.6;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Warm bed|million.eq lowCutHz=140;lowGainDb=1;midGainDb=-3;highGainDb=-2;midHz=3000;midQ=0.7;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Small speaker|million.eq lowCutHz=400;lowGainDb=-12;midGainDb=8;highGainDb=-12;midHz=1700;midQ=0.8;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Thin and far|million.eq lowCutHz=300;lowGainDb=-10;midGainDb=4;highGainDb=-4;midHz=2400;midQ=0.9;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Room for the voice|million.eq lowCutHz=20;lowGainDb=0;midGainDb=-3;highGainDb=0;midHz=2800;midQ=0.7;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Fuller beat|million.eq lowCutHz=25;lowGainDb=2;midGainDb=-2;highGainDb=1.5;midHz=400;midQ=0.9;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Brighter beat|million.eq lowCutHz=25;lowGainDb=0;midGainDb=-1.5;highGainDb=3.5;midHz=350;midQ=1;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, More weight|million.eq lowCutHz=25;lowGainDb=4;midGainDb=-3;highGainDb=-3;midHz=300;midQ=1;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Heard on a phone|million.eq lowCutHz=30;lowGainDb=1;midGainDb=5;highGainDb=0;midHz=800;midQ=0.8;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli EQ, Less boom|million.eq lowCutHz=45;lowGainDb=-4;midGainDb=-3;highGainDb=0;midHz=200;midQ=1.2;lowHz=160;highHz=7000;highCutHz=20000;steep=0;aHz=300;aDb=0;aQ=1;bHz=1000;bDb=0;bQ=1;cHz=5000;cDb=0;cQ=1
+Milli Comp, Smooth vocal|million.compressor thresholdDb=-20;makeupDb=4;attackMs=8;releaseMs=120;ratio=3;mix=1;kneeDb=6;keyLowHz=20;keyHighHz=20000
+Milli Comp, Up front|million.compressor thresholdDb=-26;makeupDb=7;attackMs=3;releaseMs=80;ratio=5;mix=1;kneeDb=4;keyLowHz=20;keyHighHz=20000
+Milli Comp, Gentle|million.compressor thresholdDb=-18;makeupDb=2;attackMs=20;releaseMs=200;ratio=2;mix=1;kneeDb=12;keyLowHz=20;keyHighHz=20000
+Milli Comp, Every word|million.compressor thresholdDb=-30;makeupDb=9;attackMs=5;releaseMs=140;ratio=4;mix=1;kneeDb=8;keyLowHz=20;keyHighHz=20000
+Milli Comp, Side by side|million.compressor thresholdDb=-38;makeupDb=14;attackMs=1;releaseMs=90;ratio=8;mix=0.4;kneeDb=6;keyLowHz=20;keyHighHz=20000
+Milli Comp, Tight rap|million.compressor thresholdDb=-24;makeupDb=7;attackMs=2;releaseMs=60;ratio=6;mix=1;kneeDb=3;keyLowHz=20;keyHighHz=20000
+Milli Comp, Punchy rap|million.compressor thresholdDb=-22;makeupDb=5;attackMs=18;releaseMs=70;ratio=4;mix=1;kneeDb=4;keyLowHz=20;keyHighHz=20000
+Milli Comp, In your face|million.compressor thresholdDb=-34;makeupDb=13;attackMs=0.5;releaseMs=50;ratio=10;mix=0.8;kneeDb=2;keyLowHz=20;keyHighHz=20000
+Milli Comp, Flat as a wall|million.compressor thresholdDb=-32;makeupDb=10;attackMs=2;releaseMs=180;ratio=8;mix=1;kneeDb=6;keyLowHz=20;keyHighHz=20000
+Milli Comp, Soft glue|million.compressor thresholdDb=-22;makeupDb=3;attackMs=25;releaseMs=250;ratio=2.5;mix=1;kneeDb=12;keyLowHz=20;keyHighHz=20000
+Milli Comp, Squeezed|million.compressor thresholdDb=-36;makeupDb=14;attackMs=0.5;releaseMs=60;ratio=12;mix=1;kneeDb=2;keyLowHz=20;keyHighHz=20000
+Milli Comp, Lively|million.compressor thresholdDb=-20;makeupDb=3;attackMs=30;releaseMs=90;ratio=3;mix=1;kneeDb=6;keyLowHz=20;keyHighHz=20000
+Milli Comp, Glue the beat|million.compressor thresholdDb=-16;makeupDb=2;attackMs=30;releaseMs=150;ratio=2;mix=1;kneeDb=8;keyLowHz=20;keyHighHz=20000
+Milli Comp, More punch|million.compressor thresholdDb=-18;makeupDb=4;attackMs=35;releaseMs=70;ratio=4;mix=1;kneeDb=3;keyLowHz=20;keyHighHz=20000
+Milli Comp, Pumping|million.compressor thresholdDb=-28;makeupDb=7;attackMs=1;releaseMs=220;ratio=8;mix=0.9;kneeDb=2;keyLowHz=20;keyHighHz=20000
+Milli Comp, Steady 808|million.compressor thresholdDb=-18;makeupDb=4;attackMs=12;releaseMs=160;ratio=5;mix=1;kneeDb=4;keyLowHz=20;keyHighHz=20000
+Milli Comp, Long tail|million.compressor thresholdDb=-28;makeupDb=8;attackMs=25;releaseMs=400;ratio=6;mix=1;kneeDb=6;keyLowHz=20;keyHighHz=20000
 Milli De-ess, Soft S|million.deesser amount=0.5;freqHz=6500;rangeDb=8
 Milli De-ess, Strong|million.deesser amount=0.75;freqHz=6000;rangeDb=14
 Milli De-ess, Bright voice|million.deesser amount=0.6;freqHz=8000;rangeDb=10
@@ -47,20 +47,20 @@ Milli De-ess, Earphone microphone|million.deesser amount=0.7;freqHz=5500;rangeDb
 Milli De-ess, Almost no S|million.deesser amount=0.9;freqHz=5800;rangeDb=20
 Milli De-ess, Whispers|million.deesser amount=0.8;freqHz=7000;rangeDb=16
 Milli De-ess, Before an echo|million.deesser amount=0.85;freqHz=6000;rangeDb=18
-Milli Gate, Quiet room|million.gate thresholdDb=-48;holdMs=150;releaseMs=250;rangeDb=24
-Milli Gate, Noisy room|million.gate thresholdDb=-38;holdMs=120;releaseMs=160;rangeDb=40
-Milli Gate, Only breaths|million.gate thresholdDb=-44;holdMs=90;releaseMs=180;rangeDb=10
-Milli Gate, Long notes|million.gate thresholdDb=-50;holdMs=300;releaseMs=600;rangeDb=30
-Milli Gate, Fan running|million.gate thresholdDb=-42;holdMs=200;releaseMs=300;rangeDb=18
-Milli Gate, Street outside|million.gate thresholdDb=-36;holdMs=180;releaseMs=220;rangeDb=30
-Milli Gate, Tight|million.gate thresholdDb=-34;holdMs=40;releaseMs=60;rangeDb=70
-Milli Gate, Between the bars|million.gate thresholdDb=-40;holdMs=100;releaseMs=120;rangeDb=50
-Milli Gate, All start together|million.gate thresholdDb=-38;holdMs=80;releaseMs=90;rangeDb=60
-Milli Gate, Cut the tails|million.gate thresholdDb=-32;holdMs=60;releaseMs=100;rangeDb=50
-Milli Gate, Hard cut|million.gate thresholdDb=-30;holdMs=20;releaseMs=20;rangeDb=80
-Milli Gate, Short drums|million.gate thresholdDb=-28;holdMs=30;releaseMs=50;rangeDb=60
-Milli Gate, Dry the room|million.gate thresholdDb=-30;holdMs=60;releaseMs=140;rangeDb=20
-Milli Gate, Short 808|million.gate thresholdDb=-24;holdMs=60;releaseMs=120;rangeDb=60
+Milli Gate, Quiet room|million.gate thresholdDb=-48;holdMs=150;releaseMs=250;rangeDb=24;closeDb=6;attackMs=0.8;keyLowHz=20;keyHighHz=20000
+Milli Gate, Noisy room|million.gate thresholdDb=-38;holdMs=120;releaseMs=160;rangeDb=40;closeDb=6;attackMs=0.8;keyLowHz=20;keyHighHz=20000
+Milli Gate, Only breaths|million.gate thresholdDb=-44;holdMs=90;releaseMs=180;rangeDb=10;closeDb=6;attackMs=0.8;keyLowHz=20;keyHighHz=20000
+Milli Gate, Long notes|million.gate thresholdDb=-50;holdMs=300;releaseMs=600;rangeDb=30;closeDb=6;attackMs=0.8;keyLowHz=20;keyHighHz=20000
+Milli Gate, Fan running|million.gate thresholdDb=-42;holdMs=200;releaseMs=300;rangeDb=18;closeDb=6;attackMs=0.8;keyLowHz=20;keyHighHz=20000
+Milli Gate, Street outside|million.gate thresholdDb=-36;holdMs=180;releaseMs=220;rangeDb=30;closeDb=6;attackMs=0.8;keyLowHz=20;keyHighHz=20000
+Milli Gate, Tight|million.gate thresholdDb=-34;holdMs=40;releaseMs=60;rangeDb=70;closeDb=6;attackMs=0.8;keyLowHz=20;keyHighHz=20000
+Milli Gate, Between the bars|million.gate thresholdDb=-40;holdMs=100;releaseMs=120;rangeDb=50;closeDb=6;attackMs=0.8;keyLowHz=20;keyHighHz=20000
+Milli Gate, All start together|million.gate thresholdDb=-38;holdMs=80;releaseMs=90;rangeDb=60;closeDb=6;attackMs=0.8;keyLowHz=20;keyHighHz=20000
+Milli Gate, Cut the tails|million.gate thresholdDb=-32;holdMs=60;releaseMs=100;rangeDb=50;closeDb=6;attackMs=0.8;keyLowHz=20;keyHighHz=20000
+Milli Gate, Hard cut|million.gate thresholdDb=-30;holdMs=20;releaseMs=20;rangeDb=80;closeDb=6;attackMs=0.8;keyLowHz=20;keyHighHz=20000
+Milli Gate, Short drums|million.gate thresholdDb=-28;holdMs=30;releaseMs=50;rangeDb=60;closeDb=6;attackMs=0.8;keyLowHz=20;keyHighHz=20000
+Milli Gate, Dry the room|million.gate thresholdDb=-30;holdMs=60;releaseMs=140;rangeDb=20;closeDb=6;attackMs=0.8;keyLowHz=20;keyHighHz=20000
+Milli Gate, Short 808|million.gate thresholdDb=-24;holdMs=60;releaseMs=120;rangeDb=60;closeDb=6;attackMs=0.8;keyLowHz=20;keyHighHz=20000
 Milli Limit, Safety|million.limiter gainDb=0;ceilingDb=-1;releaseMs=150
 Milli Limit, Louder|million.limiter gainDb=5;ceilingDb=-1;releaseMs=120
 Milli Limit, Always in front|million.limiter gainDb=7;ceilingDb=-2;releaseMs=80
@@ -249,3 +249,94 @@ Milli Rattle, Soft breathing|million.rattle rateHz=2.5;hard=0;depth=0.6;width=0
 Milli Rattle, Side to side|million.rattle rateHz=2;hard=0.1;depth=0.9;width=1
 Milli Rattle, Long waves|million.rattle rateHz=1;hard=0;depth=0.5;width=0.6
 Milli Rattle, Growl|million.rattle rateHz=44;hard=0.6;depth=0.9;width=0
+Milli Room, Living room|million.room size=0.4;decaySec=0.6;close=0.5;mix=0.25;damping=0.45;preMs=0;lowCutHz=120;duck=0
+Milli Room, Close walls|million.room size=0.15;decaySec=0.3;close=0.8;mix=0.25;damping=0.5;preMs=0;lowCutHz=160;duck=0
+Milli Room, Wooden studio|million.room size=0.55;decaySec=0.9;close=0.4;mix=0.2;damping=0.6;preMs=8;lowCutHz=140;duck=0
+Milli Room, Booth with glass|million.room size=0.1;decaySec=0.25;close=0.9;mix=0.22;damping=0.3;preMs=0;lowCutHz=200;duck=0
+Milli Room, Empty kitchen|million.room size=0.3;decaySec=0.7;close=0.6;mix=0.24;damping=0.1;preMs=0;lowCutHz=180;duck=0
+Milli Room, Same room, further back|million.room size=0.5;decaySec=0.8;close=0.3;mix=0.45;damping=0.55;preMs=15;lowCutHz=160;duck=0
+Milli Room, Next to the door|million.room size=0.7;decaySec=1.2;close=0.2;mix=0.6;damping=0.7;preMs=0;lowCutHz=250;duck=0.3
+Milli Room, Live drums|million.room size=0.6;decaySec=0.8;close=0.7;mix=0.22;damping=0.35;preMs=0;lowCutHz=90;duck=0
+Milli Room, Garage|million.room size=0.8;decaySec=1.4;close=0.5;mix=0.25;damping=0.15;preMs=0;lowCutHz=120;duck=0
+Milli Room, A little wood|million.room size=0.3;decaySec=0.4;close=0.7;mix=0.1;damping=0.8;preMs=0;lowCutHz=200;duck=0
+Milli Room, Bathroom|million.room size=0.25;decaySec=1.6;close=0.6;mix=0.45;damping=0;preMs=0;lowCutHz=200;duck=0
+Milli Plate, Classic plate|million.plate decaySec=1.8;damping=0.25;mix=0.22;width=1;preMs=15;lowCutHz=200;duck=0
+Milli Plate, Waits for the voice|million.plate decaySec=2.2;damping=0.25;mix=0.34;width=1;preMs=25;lowCutHz=220;duck=0.8
+Milli Plate, Bright and short|million.plate decaySec=1;damping=0.05;mix=0.2;width=1;preMs=10;lowCutHz=300;duck=0
+Milli Plate, Soft ballad|million.plate decaySec=3;damping=0.4;mix=0.24;width=1;preMs=40;lowCutHz=180;duck=0.3
+Milli Plate, Short plate|million.plate decaySec=0.7;damping=0.3;mix=0.16;width=0.8;preMs=20;lowCutHz=300;duck=0
+Milli Plate, Only behind the line|million.plate decaySec=1.5;damping=0.35;mix=0.3;width=1;preMs=60;lowCutHz=300;duck=1
+Milli Plate, Big bed|million.plate decaySec=2.6;damping=0.35;mix=0.42;width=1;preMs=20;lowCutHz=250;duck=0
+Milli Plate, Shiny tail|million.plate decaySec=3.5;damping=0;mix=0.55;width=1;preMs=30;lowCutHz=350;duck=0.5
+Milli Plate, Snare plate|million.plate decaySec=1.1;damping=0.15;mix=0.22;width=1;preMs=0;lowCutHz=250;duck=0
+Milli Plate, Dark plate|million.plate decaySec=1.4;damping=0.7;mix=0.24;width=0.9;preMs=0;lowCutHz=180;duck=0
+Milli Plate, Steel sky|million.plate decaySec=8;damping=0.1;mix=0.6;width=1;preMs=50;lowCutHz=400;duck=0
+Milli Hall, Concert hall|million.hall size=0.6;decaySec=2.6;move=0.3;mix=0.18;damping=0.5;preMs=30;lowCutHz=160;duck=0
+Milli Hall, Makes room for words|million.hall size=0.7;decaySec=3;move=0.35;mix=0.32;damping=0.45;preMs=40;lowCutHz=200;duck=0.8
+Milli Hall, Theatre|million.hall size=0.3;decaySec=1.6;move=0.2;mix=0.2;damping=0.55;preMs=20;lowCutHz=160;duck=0
+Milli Hall, Big but far|million.hall size=0.5;decaySec=1.8;move=0.2;mix=0.14;damping=0.6;preMs=60;lowCutHz=250;duck=0.6
+Milli Hall, Gospel church|million.hall size=0.8;decaySec=4;move=0.5;mix=0.4;damping=0.35;preMs=25;lowCutHz=180;duck=0
+Milli Hall, Warm cloud|million.hall size=0.9;decaySec=5;move=0.8;mix=0.4;damping=0.75;preMs=10;lowCutHz=160;duck=0
+Milli Hall, Empty arena|million.hall size=1;decaySec=5.5;move=0.3;mix=0.6;damping=0.4;preMs=70;lowCutHz=250;duck=0.4
+Milli Hall, Behind the drums|million.hall size=0.5;decaySec=1.8;move=0.2;mix=0.16;damping=0.5;preMs=0;lowCutHz=200;duck=0
+Milli Hall, Cathedral at night|million.hall size=1;decaySec=9;move=0.5;mix=0.45;damping=0.5;preMs=50;lowCutHz=150;duck=0
+Milli Hall, Never comes back|million.hall size=1;decaySec=15;move=1;mix=0.6;damping=0.3;preMs=0;lowCutHz=200;duck=0
+Milli Spring, Old amplifier|million.spring decaySec=2.2;bounce=0.6;mix=0.3;damping=0.4;preMs=0;lowCutHz=150;duck=0
+Milli Spring, Soul singer|million.spring decaySec=1.6;bounce=0.4;mix=0.22;damping=0.5;preMs=10;lowCutHz=200;duck=0
+Milli Spring, Short boing|million.spring decaySec=0.9;bounce=0.8;mix=0.25;damping=0.3;preMs=0;lowCutHz=250;duck=0
+Milli Spring, Surf|million.spring decaySec=3;bounce=0.7;mix=0.45;damping=0.2;preMs=0;lowCutHz=200;duck=0
+Milli Spring, Dub splash|million.spring decaySec=3.5;bounce=1;mix=0.65;damping=0.3;preMs=0;lowCutHz=250;duck=0.4
+Milli Spring, Dropped the box|million.spring decaySec=5;bounce=0.95;mix=0.6;damping=0;preMs=0;lowCutHz=120;duck=0
+Milli Spring, Reggae snare|million.spring decaySec=1.8;bounce=0.8;mix=0.28;damping=0.35;preMs=0;lowCutHz=250;duck=0
+Milli Spring, Dusty spring|million.spring decaySec=1.2;bounce=0.5;mix=0.25;damping=0.8;preMs=0;lowCutHz=150;duck=0
+Milli Spring, Long wire|million.spring decaySec=6;bounce=0.9;mix=0.6;damping=0.5;preMs=30;lowCutHz=200;duck=0
+Milli Bits, First sampler|million.crush bits=12;rateHz=26000;tone=1;mix=1;smooth=0
+Milli Bits, Game machine|million.crush bits=4;rateHz=8000;tone=1;mix=1;smooth=0
+Milli Bits, Robot phone|million.crush bits=6;rateHz=5000;tone=0.8;mix=1;smooth=1
+Milli Bits, Gritty edge|million.crush bits=8;rateHz=16000;tone=0.9;mix=0.35;smooth=0
+Milli Bits, Just a texture|million.crush bits=10;rateHz=20000;tone=0.8;mix=0.3;smooth=1
+Milli Bits, Digital choir|million.crush bits=7;rateHz=11000;tone=0.8;mix=0.5;smooth=1
+Milli Bits, Old drum computer|million.crush bits=8;rateHz=22000;tone=1;mix=1;smooth=0
+Milli Bits, Crunchy hats|million.crush bits=12;rateHz=9000;tone=1;mix=0.6;smooth=0
+Milli Bits, Square bass|million.crush bits=3;rateHz=24000;tone=0.5;mix=0.6;smooth=1
+Milli Bits, Falling apart|million.crush bits=3;rateHz=2500;tone=1;mix=1;smooth=0
+Milli Rotary, Slow church organ|million.rotary depth=0.6;drive=0.25;horn=0.5;mix=1;speed=0
+Milli Rotary, A hint of it|million.rotary depth=0.5;drive=0.1;horn=0.6;mix=0.4;speed=0
+Milli Rotary, Spinning choir|million.rotary depth=0.8;drive=0.2;horn=0.5;mix=1;speed=1
+Milli Rotary, Underwater|million.rotary depth=1;drive=0.4;horn=0.2;mix=1;speed=1
+Milli Rotary, Hot horn|million.rotary depth=0.8;drive=0.8;horn=0.8;mix=1;speed=1
+Milli Rotary, Turning keys|million.rotary depth=0.7;drive=0.3;horn=0.5;mix=0.8;speed=0
+Milli Rotary, Parked|million.rotary depth=0.6;drive=0.6;horn=0.5;mix=1;speed=2
+Milli Ring, Old film robot|million.ring freqHz=30;move=0;spread=0;mix=1;moveHz=0.5;kind=0
+Milli Ring, Broken bell|million.ring freqHz=440;move=0.05;spread=0.3;mix=0.6;moveHz=0.4;kind=0
+Milli Ring, Alien speech|million.ring freqHz=180;move=0.3;spread=0.2;mix=0.8;moveHz=0.7;kind=0
+Milli Ring, Slow swirl|million.ring freqHz=1.2;move=0;spread=0.6;mix=0.5;moveHz=0.5;kind=1
+Milli Ring, Metal shadow|million.ring freqHz=620;move=0.02;spread=0.4;mix=0.14;moveHz=0.2;kind=0
+Milli Ring, Wide and strange|million.ring freqHz=6;move=0;spread=1;mix=0.5;moveHz=0.5;kind=2
+Milli Ring, Metal hats|million.ring freqHz=1800;move=0.1;spread=0.5;mix=0.35;moveHz=0.3;kind=0
+Milli Ring, Detuned loop|million.ring freqHz=45;move=0;spread=0.3;mix=0.6;moveHz=0.5;kind=1
+Milli Ring, Growl|million.ring freqHz=55;move=0.1;spread=0;mix=0.35;moveHz=2;kind=0
+Milli Ring, Falling down the stairs|million.ring freqHz=300;move=0.9;spread=0.5;mix=0.9;moveHz=0.25;kind=2
+Milli Punch, At rest|million.punch attackDb=0;bodyDb=0;levelDb=0;mix=1
+Milli Punch, Drums jump out|million.punch attackDb=7;bodyDb=-2;levelDb=-2;mix=1
+Milli Punch, Tight and dry|million.punch attackDb=3;bodyDb=-12;levelDb=0;mix=1
+Milli Punch, More room|million.punch attackDb=-2;bodyDb=9;levelDb=-2;mix=1
+Milli Punch, Softer hits|million.punch attackDb=-8;bodyDb=2;levelDb=1;mix=1
+Milli Punch, Click first|million.punch attackDb=8;bodyDb=0;levelDb=-2;mix=1
+Milli Punch, Long tail|million.punch attackDb=0;bodyDb=8;levelDb=-2;mix=1
+Milli Punch, Short boom|million.punch attackDb=4;bodyDb=-14;levelDb=0;mix=1
+Milli Punch, Hard consonants|million.punch attackDb=5;bodyDb=-3;levelDb=-1;mix=1
+Milli Punch, Less room around it|million.punch attackDb=0;bodyDb=-7;levelDb=1;mix=1
+Milli Punch, No hard starts|million.punch attackDb=-7;bodyDb=0;levelDb=0;mix=1
+Milli Punch, Spit it out|million.punch attackDb=10;bodyDb=-8;levelDb=-1;mix=1
+Milli Bands, Even voice|million.bands lowAmt=0.3;midAmt=0.45;highAmt=0.35;lift=0.15;lowDb=-1;midDb=-2;highDb=-1;speed=0.5;lowHz=200;highHz=4000;mix=1
+Milli Bands, Close and bright|million.bands lowAmt=0.4;midAmt=0.5;highAmt=0.5;lift=0.4;lowDb=-2;midDb=-3;highDb=0;speed=0.5;lowHz=220;highHz=3500;mix=1
+Milli Bands, Only the boom|million.bands lowAmt=0.7;midAmt=0;highAmt=0;lift=0;lowDb=-4;midDb=0;highDb=0;speed=0.4;lowHz=250;highHz=5000;mix=1
+Milli Bands, Only the sharp part|million.bands lowAmt=0;midAmt=0;highAmt=0.7;lift=0;lowDb=0;midDb=0;highDb=-4;speed=0.8;lowHz=200;highHz=4500;mix=1
+Milli Bands, Radio|million.bands lowAmt=0.6;midAmt=0.7;highAmt=0.6;lift=0.4;lowDb=-2;midDb=-4;highDb=-2;speed=0.6;lowHz=180;highHz=3500;mix=1
+Milli Bands, Solid wall|million.bands lowAmt=0.5;midAmt=0.8;highAmt=0.5;lift=0.3;lowDb=-5;midDb=-5;highDb=-2;speed=0.4;lowHz=250;highHz=4000;mix=1
+Milli Bands, Over the top|million.bands lowAmt=1;midAmt=1;highAmt=1;lift=1;lowDb=-7;midDb=-7;highDb=-5;speed=0.9;lowHz=160;highHz=3000;mix=1
+Milli Bands, Glue|million.bands lowAmt=0.35;midAmt=0.25;highAmt=0.25;lift=0.05;lowDb=-2;midDb=-1;highDb=-1;speed=0.35;lowHz=140;highHz=3500;mix=1
+Milli Bands, Loud and dense|million.bands lowAmt=0.6;midAmt=0.5;highAmt=0.5;lift=0.5;lowDb=-3;midDb=-3;highDb=-2;speed=0.6;lowHz=130;highHz=3500;mix=1
+Milli Bands, Half and half|million.bands lowAmt=1;midAmt=1;highAmt=1;lift=0.9;lowDb=-7;midDb=-7;highDb=-5;speed=0.8;lowHz=120;highHz=2800;mix=0.35
+Milli Bands, Steady bottom|million.bands lowAmt=0.8;midAmt=0.2;highAmt=0;lift=0;lowDb=-5;midDb=0;highDb=0;speed=0.3;lowHz=120;highHz=3000;mix=1

@@ -2,17 +2,19 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { version } from '../package.json';
 import { Asset as BundledFile } from 'expo-asset';
 
 import { addFix, addTrack, setRegion, addImport, addRounds, addTake, regions, silentPart, treatRegion, UNTREATED, songLength, vocalIndex } from './edit';
-import { addEffect, applyPreset, freshParams, paramsFor, PRESETS, UNITS } from './effects';
-import { engine, LEVELS, suggestedLevel, type Level, type Status } from './engine';
+import { addEffect, applyPreset, freshParams, paramsFor, MOST_UNITS, PRESETS, UNITS } from './effects';
+import { BEATS, beatNotes, helpText, KITS, newPart, NO_HELP, noteText, partFrames, patchText, readyIns } from './parts';
+import { engine, WARP_KINDS, LEVELS, suggestedLevel, type Level, type Status } from './engine';
 import { createProject, engineEffects, FADE_SHAPES, newTrack, toEngineSong, type Project } from './format';
 import { MOVES, voiceOf } from './ready';
 import { engineLanes, setPoints } from './lanes';
 import { player } from './player';
 import { addGroup, addShared } from './routes';
-import { masterChain, setFinish } from './master';
+import { masterChain, setFinish, suiteFrom, SUITES } from './master';
 import { hitsOf, hitText, NEW_KEYS } from './keys';
 import { SOUNDS } from './sounds';
 import { TIME_KINDS } from './timefx';
@@ -196,7 +198,9 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     // The same while it plays: other lines, other ways and another ear, all without a stop.
     p = addShared(p, 'echo', beat)!.project; p = addEffect(p, beat, UNITS.find((x) => x.id === 'comp')!)!.project;
     await load(p); await engine.play(0); await wait(700);
-    const ok = [engine.setLanes(0, [{ target: 'gain', points: '0,-3,0;' }]), engine.setRoute(0, -1, []), engine.setKey(0, p.tracks[0].effects.length - 1, 1), engine.holdKnob(0, 'gain'), engine.setTrackGain(0, 0.5), engine.holdKnob(0, '')];
+    const ok = [engine.setLanes(0, [{ target: 'gain', points: '0,-3,0;' }]), engine.setRoute(0, -1, []), engine.setKey(0, p.tracks[0].effects.length - 1, 1), engine.holdKnob(0, 'gain'), engine.setTrackGain(0, 0.5), engine.holdKnob(0, ''),
+      // Lines of the whole song, a share before the volume, and a way that leads nowhere.
+      engine.setLanes(-1, [{ target: 'gain', points: '0,-3,0;' }]), engine.holdKnob(-1, 'gain'), engine.holdKnob(-1, ''), engine.setRoute(0, -2, [{ to: p.tracks.length - 1, gain: 0.5, before: true }]), engine.setRoute(0, -1, []), engine.setLanes(-1, [])];
     await wait(900);
     const s = engine.status(); await engine.stop();
     return { pass: peaks[0] > 0.02 && peaks[1] < 0.0005 && peaks[2] > 0.02 && ok.every(Boolean) && s.missedFrames === 0 && s.state === 'playing', detail: `Loud, silent, loud: ${peaks.map((x) => x.toFixed(4)).join(', ')}. Changed live: ${ok.filter(Boolean).length} of ${ok.length}, ${s.missedFrames} missed frames` };
@@ -224,7 +228,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
   await check('Every Milli effect, and another preset without a gap', async () => {
     const id = project.tracks[0].id; let full = addTrack(project, newTrack('More', 'audio'));
     // A track holds twelve, so the others go onto the next ones.
-    UNITS.forEach((x, i) => { full = addEffect(full, [id, full.tracks[1].id, full.tracks[full.tracks.length - 1].id][Math.floor(i / 10)], x)!.project; });
+    UNITS.forEach((x, i) => { full = addEffect(full, [id, full.tracks[1].id, full.tracks[full.tracks.length - 1].id][Math.floor(i / MOST_UNITS)], x)!.project; });
     await load(full);
     await engine.play(0); await wait(900);
     const comp = UNITS.findIndex((x) => x.id === 'comp');
@@ -411,6 +415,27 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     return { pass: Math.abs(after.lufs - -11.7) < 2 && after.peakDb <= -0.99 && turned.every(Boolean) && s.missedFrames === 0 && open === 'measuring' && ear.level >= 0 && engine.status().state === 'stopped', detail: `The mix has ${before.lufs.toFixed(1)} LUFS, found in ${took.toFixed(1)} seconds. Mastered ${after.lufs.toFixed(1)} LUFS with peaks at ${after.peakDb.toFixed(1)} dB, ${s.missedFrames} missed frames, load ${percent(s.load95)}` };
   });
 
+  await check('Slices, Time Warp, chords and what a mix is made of', async () => {
+    const t = project.tracks[0], c = t.clips.find((x) => x.type === 'audio')!, a = project.assets.find((x) => c.type === 'audio' && x.id === c.asset)!, uri = assetUri(project)(a), long = Math.min(a.frames, 48000 * 8), begin = Date.now();
+    const hits = await engine.hits(uri, 0, long), cut = newAudioFile(project), bent = newAudioFile(project), half = Math.round(long / 2);
+    const s = await engine.playSlices(uri, cut.uri, 96000, false, `0,24000,0,24000,0,1,0,48,240,0,0;${half},24000,48000,24000,5,0.8,-0.5,48,240,-0.4,1;`), kinds: number[] = [];
+    for (const [i, k] of WARP_KINDS.entries()) { const f = newAudioFile(project), r = await engine.warp(uri, f.uri, 0, 48000 * 3, k, `0,0;48000,${52000 + i * 1000};144000,144000;`).catch(() => null); deleteFile(f.uri); kinds.push(r?.frames ?? 0); }
+    const chords = await engine.chords(uri, 0, 24000, 16, 4), tone = await engine.measureTone(toEngineSong(project, assetUri(project)).song), suite = setFinish(project, { on: true, lufs: -18, suite: suiteFrom(SUITES[0]) }), whole = await engine.measureTone(toEngineSong(suite, assetUri(suite)).song, true), wav = await engine.inspectWav(cut.uri);
+    [cut, bent].forEach((f) => deleteFile(f.uri));
+    return { pass: hits.length > 1 && s.frames === 96000 && wav.channels === 2 && kinds.every((x) => x === 144000) && chords.reduce((n, x) => n + x.beats, 0) === 16 && tone.lufs > -60 && whole.ok, detail: `${hits.length} hits, warped ${kinds.join(', ')}, ${chords.length} chords, low ${tone.low.toFixed(1)} and air ${tone.air.toFixed(1)} dB, in ${((Date.now() - begin) / 1000).toFixed(1)} seconds` };
+  });
+
+  await check('Instruments: a kit, a piano and a synth, in files and under the fingers', async () => {
+    const all = [readyIns('keys-grand'), readyIns('synth-super'), readyIns('bass-808'), KITS[0].ins], times: number[] = [], levels: number[] = [], none = () => undefined;
+    for (const ins of all) { const f = newAudioFile(project), begin = Date.now(), part = { ...newPart(project, ins, ins.kind === 'drums' ? beatNotes(BEATS[0], 2, 4) : [0, 1, 2, 3, 4, 5, 6, 7].flatMap((i) => [0, 4, 7].map((n) => ({ at: i, beats: 0.9, note: 48 + n, vel: 0.8 }))), 2), bpm: 120, beats: 4 }, r = await engine.renderNotes(f.uri, patchText(ins, none), '', noteText(part), partFrames(part)); times.push((Date.now() - begin) / 1000); levels.push(await engine.peakBetween(f.uri, 0, r.frames)); deleteFile(f.uri); }
+    await engine.stop(); await load(project);
+    const held = await engine.holdInstrument(patchText(all[0], none), helpText({ ...NO_HELP, chord: 'seven' }, project.key, 120), -1).then(() => true, () => false);
+    for (const n of [48, 52, 55, 60, 64, 67, 72, 76]) engine.press(n, 0.9); await wait(1500); const busy = engine.status(); engine.levels(); await wait(300); const loud = engine.levels(); engine.liftAll();
+    await engine.holdInstrument(patchText(all[3], none), '', -1); engine.loopNotes(noteText({ ...newPart(project, all[3], beatNotes(BEATS[0], 1, 4), 1), bpm: 120, beats: 4 }), 96000, 0); await wait(1200); const round = engine.loopAt(); engine.loopStop();
+    await engine.playOn(0, 0); engine.writeDown(true); await wait(600); engine.press(60, 0.7); await wait(300); engine.press(60, 0); await wait(200); const wrote = engine.playedNotes(); engine.writeDown(false); await engine.dropInstrument(); await engine.stop();
+    return { pass: held && levels.every((x) => x > 0.05 && x <= 1) && loud.left > 0.01 && busy.missedFrames === 0 && round > 0 && wrote.length === 2 && wrote[0].on && wrote[0].frame > 4800, detail: `Four seconds of each made in ${times.map((x) => x.toFixed(1)).join(', ')} seconds. Eight keys with sevenths need ${Math.round(busy.load95 * 100)}% of the time there is. Written down at ${(wrote[0]?.frame / 48).toFixed(0)} ms` };
+  });
+
   await check('Make a cover and put it inside an MP3', async () => {
     const [picture] = await BundledFile.loadAsync(require('../assets/icon-foreground.png')), at = picture.localUri ?? picture.uri;
     // In a finished app, bundled pictures are Android resources and have only a name.
@@ -462,7 +487,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   deleteProject(project.id);
   return {
-    app: '0.17.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: version, when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }

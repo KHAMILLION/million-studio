@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, useContext } from 'react';
+import { PanResponder, StyleSheet, View } from 'react-native';
 
 import { crossed, findRegion, framesPerBar, framesPerBeat, loopOf, moveRegion, moveRegionTo, moveRegions, reachOf, regions, rejoin, snapLine, splitRegion, treatmentOf, trimRegion, type Loop, type Region } from '../edit';
 import { fxOn } from '../effects';
@@ -14,6 +14,7 @@ import { engine } from '../engine';
 import { useNav } from '../nav';
 import { Finger } from '../scroll';
 import { studio, useStudio } from '../studio';
+import { assetOfClip, openPart } from '../making';
 import { Icon } from '../ui/icons';
 import { anchorAt, Bare, Button, Menu, MenuButton, Round, Tap, Txt, u, type MenuItem } from '../ui/parts';
 import { TrackIcon } from '../ui/TrackIcon';
@@ -22,6 +23,7 @@ import { CLOCK_NAMES, clockIn, CLOCKS, RATE, type ClockKind } from '../ui/time';
 import { pullMixer } from '../ui/slide';
 import { gainText } from './ClipTool';
 import { Pinch, Playhead } from '../ui/song';
+import { BelowContext, Frost, Under } from '../ui/frost';
 import * as sc from '../ui/scene';
 import { useShapes } from '../ui/shapes';
 import { SongCanvas } from '../ui/SongCanvas';
@@ -30,6 +32,7 @@ import { DotTools, LaneChip, LaneView, LANE } from './Lines';
 import { PartStrip, PartsMenu } from './SongParts';
 import { TrackMenu } from './TrackMenu';
 import { KeptScroll } from '../ui/keep';
+import { fingerX, useScreen } from '../ui/screen';
 
 // The timeline. The line in the middle stands still and the song moves under
 // it. One finger moves through the song, two fingers zoom, press and hold
@@ -60,7 +63,7 @@ function useMark(): number {
 }
 /** The numbers of the bars above the tracks, and the loop: a bar to tap on or off, move and stretch. No lines here, they stand behind the clips. */
 export function Ruler() {
-  const v = useStudio(), { width } = useWindowDimensions(), scale = v.zoom / RATE, middle = width / 2, p = v.project, back = useMark();
+  const v = useStudio(), { width } = useScreen(), scale = v.zoom / RATE, middle = width / 2, p = v.project, back = useMark();
   const [held, setHeld] = useState<Loop | null>(null), fix = v.fix, loop = held ?? (fix ? { on: true, start: fix.start, end: fix.end } : loopOf(p)), [ask, setAsk] = useState<{ fresh?: boolean } | null>(null);
   const now = useRef({ p, scale, middle }); now.current = { p, scale, middle };
   const hands = useMemo(() => {
@@ -81,7 +84,7 @@ export function Ruler() {
       onPanResponderGrant: (e) => {
         const n = now.current;
         gliding = studio().grab(); finger.reset();
-        was = marked(); mode = ''; const { pageX, pageY } = e.nativeEvent; from = studio().clock.position; at = from + (pageX - n.middle) / n.scale;
+        was = marked(); mode = ''; const { pageX, pageY } = e.nativeEvent; from = studio().clock.position; at = from + (fingerX(e) - n.middle) / n.scale;
         const long = was.end - was.start, out = REACH / n.scale, inside = Math.min(EDGE / n.scale, long / 3), mid = (was.start + was.end) / 2;
         if (was.on && studio().view.mode !== 'recording' && at > was.start - out && at < was.end + out) {
           // However small the loop is, there is room beside it to take hold of its ends.
@@ -146,8 +149,8 @@ type Box = { from: number; to: number; top: number; bottom: number };
 const onPill = (x: number, takes: number): boolean => x > 0 && x < 54 + String(takes).length * 7;
 
 export function Tracks() {
-  const v = useStudio(), nav = useNav(), { width } = useWindowDimensions(), scale = v.zoom / RATE, middle = width / 2;
-  const [held, setHeld] = useState<Held | null>(null), [box, setBox] = useState<Box | null>(null), [scroll, setScroll] = useState(0), [tall, setTall] = useState(400), [across, setAcross] = useState(false), [trackMenu, setTrackMenu] = useState('');
+  const v = useStudio(), nav = useNav(), { width } = useScreen(), scale = v.zoom / RATE, middle = width / 2;
+  const [held, setHeld] = useState<Held | null>(null), [box, setBox] = useState<Box | null>(null), [scroll, setScroll] = useState(0), [full, setTall] = useState(400), below = useContext(BelowContext), tall = full - below, [across, setAcross] = useState(false), [trackMenu, setTrackMenu] = useState('');
   // Groups and shared effects have no sound of their own, so they stand in the mixer and not here. They come last in the song, so a row is also the place of its track.
   const list = useMemo(() => soundTracks(v.project), [v.project]), rows = useMemo(() => list.map((t) => regions(v.project, t)), [v.project, list]);
   // The lines of a track stand right under it and move the next ones down.
@@ -208,7 +211,7 @@ export function Tracks() {
       onPanResponderGrant: (e) => {
         const now = act.current;
         gliding = studio().grab(); finger.reset(); last = 0; ready = false;
-        mode = ''; x0 = e.nativeEvent.pageX; y0 = e.nativeEvent.locationY; from = studio().clock.position; row = now.tops.findIndex((y, i) => y0 >= y && y0 < (now.tops[i + 1] ?? Infinity) && y0 < y + ROW); if (row < 0) row = now.list.length;
+        mode = ''; x0 = fingerX(e); y0 = e.nativeEvent.locationY; from = studio().clock.position; row = now.tops.findIndex((y, i) => y0 >= y && y0 < (now.tops[i + 1] ?? Infinity) && y0 < y + ROW); if (row < 0) row = now.list.length;
         const at = from + (x0 - now.middle) / now.scale, near = EDGE / now.scale, { pageX, pageY } = e.nativeEvent;
         region = [...(now.rows[row] ?? [])].reverse().find((r) => at >= r.start && at <= r.end) ?? null;
         // While a clip tool is open, a finger only moves the song.
@@ -269,10 +272,11 @@ export function Tracks() {
   }, []);
 
   const p = v.project, chosenRow = rows.findIndex((r) => r.some((x) => x.id === v.regionId)), chosen = chosenRow >= 0 ? rows[chosenRow].find((x) => x.id === v.regionId)! : null, many = new Set(v.many), lowest = rows.findLastIndex((r) => r.some((x) => many.has(x.id)));
-  const st = studio(), need = bottom + 130, high = Math.max(tall, need), empty = rows.every((r) => !r.length) && v.mode === 'stopped';
+  const st = studio(), need = bottom + 130, high = Math.max(full, need + below), empty = rows.every((r) => !r.length) && v.mode === 'stopped';
   // The tools stand under the chosen clip, or under the empty place where a copied clip can go.
   const toolRow = chosen ? chosenRow : many.size ? lowest : v.spot && v.copied && v.mode !== 'recording' ? list.findIndex((t) => t.id === v.trackId) : -1;
   let toolsTop = (tops[toolRow] ?? 0) + ROW - scroll + 6;
+  const low = toolsTop > tall - 104, clear = low ? { right: 66 } : undefined; // beside the round button
   if (toolsTop > tall - 50) toolsTop = (tops[toolRow] ?? 0) - scroll - 48;
   const seen = useShapes(p, p.assets.map((a) => a.id)), linesIn = list.some((t) => linesOf(t).length);
   // Everything that lies on the time of the song, from the back to the front.
@@ -291,7 +295,7 @@ export function Tracks() {
   ), [p, rows, held, box, v.trackId, v.regionId, v.many, v.tool, v.fix, v.lines, seen, high]);
   return (
     <View style={s.area} onLayout={(e) => setTall(e.nativeEvent.layout.height)}>
-      <KeptScroll id={`song/${v.project.id}/tracks/`} scrollEnabled={!held && !across && need > tall} onScroll={(e) => setScroll(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} showsVerticalScrollIndicator={false} contentContainerStyle={{ height: high }}>
+      <Under id="tracks" style={u.grow}><KeptScroll id={`song/${v.project.id}/tracks/`} scrollEnabled={!held && !across && need > tall} onScroll={(e) => setScroll(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} showsVerticalScrollIndicator={false} contentContainerStyle={{ height: high }}>
         <View style={{ height: high }} {...hands} accessible accessibilityLabel={`Timeline with ${list.length} tracks`}>
           {list.map((t, i) => <View key={t.id} pointerEvents="none" style={[s.row, { top: tops[i] }, t.id === v.trackId && { backgroundColor: tint(colorOfTrack(t), 0.13) }]} />)}
           <SongCanvas style={{ position: 'absolute', left: 0, right: 0, top: 0, height: high }} scene={look} />
@@ -301,16 +305,16 @@ export function Tracks() {
         </View>
       </KeptScroll>
       {linesIn && <SongCanvas style={StyleSheet.absoluteFill} scene={sc.glow(C.brand)} />}
-      <Playhead needed={!!chosen || !!v.tool || toolRow >= 0} />
+      <Playhead needed={!!chosen || !!v.tool || toolRow >= 0} under={p.parts?.length ? 4 : 0} /></Under>
       {empty && <View pointerEvents="box-none" style={[s.empty, { top: Math.min(tall - 170, bottom + 90) }]}><View style={u.pair}><Button label="Import a beat" icon="note" onPress={() => st.importFile()} /><Button label="Record" icon="mic" onPress={() => { if (!p.tracks.some((t) => t.role === 'voice')) st.addVoice(); st.set({ panel: 'voice' }); }} /></View></View>}
       {(chosen || many.size > 0) && !held && !box && !v.tool && (
-        <View style={[s.tools, { top: Math.max(4, toolsTop) }]}>
-          <ClipButtons chosen={chosen} />
+        <View style={[s.tools, { top: Math.max(4, toolsTop) }, clear]}>
+          <Frost of="tracks" corner={22} /><ClipButtons chosen={chosen} />
         </View>
       )}
       <DotTools top={(id, target) => { const i = list.findIndex((t) => t.id === id), k = i < 0 ? -1 : linesOf(list[i]).indexOf(target), y = (tops[i] ?? 0) + ROW + k * LANE - scroll; return k < 0 ? null : y + LANE + 50 < tall ? y + LANE + 4 : y - 48; }} />
-      {!chosen && !many.size && toolRow >= 0 && !held && !v.tool && <View style={[s.tools, { top: Math.max(4, toolsTop) }]}><Tap label="Paste at the line" onPress={st.paste} style={s.paste}><Icon name="put" color={C.brand} /><Txt style={{ fontWeight: '600', fontSize: 14 }}>Paste</Txt></Tap></View>}
-      {!empty && !v.tool && <View style={s.bring}><Round icon="note" label="Import a sound" size={46} onPress={() => st.importFile()} /></View>}
+      {!chosen && !many.size && toolRow >= 0 && !held && !v.tool && <View style={[s.tools, { top: Math.max(4, toolsTop) }, clear]}><Frost of="tracks" corner={22} /><Tap label="Paste at the line" onPress={st.paste} style={s.paste}><Icon name="put" color={C.brand} /><Txt style={{ fontWeight: '600', fontSize: 14 }}>Paste</Txt></Tap></View>}
+      {!empty && !v.tool && <View style={[s.bring, { bottom: 12 + below, borderRadius: 23 }]}><Frost of="tracks" corner={23} whole={C.glass} /><Round clear icon="note" label="Import a sound" size={46} onPress={() => st.importFile()} /></View>}
       <TrackMenu trackId={trackMenu} onClose={() => setTrackMenu('')} />
     </View>
   );
@@ -336,6 +340,7 @@ const manyMenu = (): MenuItem[] => {
 function clipMenu(p: Project, r: Region): MenuItem[] {
   const st = studio(), next = studio().nextClip(r.id), t = treatmentOf(p, r.id), g = r.group, fades = [g.fadeInFrames > 480 ? 'in' : '', g.fadeOutFrames > 480 ? 'out' : ''].filter(Boolean).join(', ');
   return [
+    ...(assetOfClip(p, r.id)?.part ? [{ label: assetOfClip(p, r.id)!.part!.ins.kind === 'drums' ? 'Open the beat' : 'Open its notes', icon: 'keys' as const, more: true, onPress: () => openPart(r.id) }, ...(assetOfClip(p, r.id)!.part!.ins.kind !== 'drums' ? [{ label: 'Open the instrument', icon: 'sine' as const, more: true, onPress: () => openPart(r.id, 'instrument') }] : [])] : []),
     ...(r.takes > 1 ? [{ label: `${r.takes} takes`, icon: 'mic' as const, more: true, onPress: () => st.set({ panel: 'takes' }) }] : []),
     ...(findRegion(p, r.id)?.track.role === 'voice' ? [{ label: 'Sing one line again', icon: 'mic' as const, onPress: () => void st.openFix(r.id) }] : []),
     { label: 'Duplicate', icon: 'dup', onPress: st.duplicateClip },
@@ -350,9 +355,9 @@ function clipMenu(p: Project, r: Region): MenuItem[] {
     { label: 'Fade', icon: 'fade', more: true, value: fades || undefined, onPress: () => st.openTool('fade') },
     { label: 'Denoise', icon: 'wand', more: true, line: true, value: t.denoise ? `${Math.round(t.denoise * 100)}%` : undefined, onPress: () => st.openTool('denoise') },
     { label: 'Reverse', icon: 'reverse', on: t.reverse, onPress: st.reverse },
-    { label: 'Play on Keys', icon: 'keys', more: true, line: true, onPress: () => st.set({ tab: 'advanced', page: 'keys' }) },
-    { label: 'Slice', icon: 'pads', later: true, onPress: () => st.set({ tab: 'advanced', page: 'slicer', regionId: '' }) },
-    { label: 'Warp', icon: 'curve', later: true, onPress: () => st.set({ tab: 'advanced', page: 'warp', regionId: '' }) },
+    { label: st.playedOn(r.id) ? 'Open it on the keys' : 'Play on Keys', icon: 'keys', more: true, line: true, onPress: () => (st.playedOn(r.id) ? st.openKeys(r.id) : st.set({ tab: 'advanced', page: 'keys' })) },
+    { label: assetOfClip(p, r.id)?.slices ? 'Open it in the Slicer' : 'Slicer', icon: 'split', more: true, onPress: () => st.set({ tab: 'advanced', page: 'slicer', regionId: r.id }) },
+    { label: 'Time Warp', icon: 'stretch', more: true, on: !!assetOfClip(p, r.id)?.warp, onPress: () => st.set({ tab: 'advanced', page: 'warp', regionId: r.id }) },
   ];
 }
 /** How a clip looks while a finger holds it. The song changes only at the end. */
@@ -374,8 +379,8 @@ export function LaneTools() {
  * finger and has ends to pull, and holding lifts any of them. What is moved
  * here is moved in the song.
  */
-export function TrackLane({ track, height, dim, paged, still }: { track: Track | undefined; height: number; dim?: boolean; /** It stands in a page that scrolls up and down. */ paged?: boolean; /** Only to look at and to move through. */ still?: boolean }) {
-  const v = useStudio(), { width } = useWindowDimensions(), scale = v.zoom / RATE, middle = width / 2, [held, setHeld] = useState<Held | null>(null), bar = height > 90 ? 19 : 14, pad = height > 90 ? 8 : 2;
+export function TrackLane({ track, height, dim, paged, still, marks }: { track: Track | undefined; height: number; dim?: boolean; /** It stands in a page that scrolls up and down. */ paged?: boolean; /** Only to look at and to move through. */ still?: boolean; /** Something drawn over it, see ui/scene.ts. */ marks?: (string | false)[] }) {
+  const v = useStudio(), { width } = useScreen(), scale = v.zoom / RATE, middle = width / 2, [held, setHeld] = useState<Held | null>(null), bar = height > 90 ? 19 : 14, pad = height > 90 ? 8 : 2;
   useShapes(v.project, v.project.assets.map((a) => a.id));
   const list = useMemo(() => (track ? regions(v.project, track) : []), [v.project, track]), chosen = v.mode === 'recording' || still ? null : list.find((r) => r.id === v.regionId) ?? null, act = useRef({ v, list, scale, middle, chosen, track, paged, still, bar, pad }); act.current = { v, list, scale, middle, chosen, track, paged, still, bar, pad };
   const hands = useMemo(() => {
@@ -385,7 +390,7 @@ export function TrackLane({ track, height, dim, paged, still }: { track: Track |
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true, onPanResponderTerminationRequest: () => mode === '', onShouldBlockNativeResponder: () => !act.current.paged,
       onPanResponderGrant: (e) => {
-        const a = act.current; mode = ''; want = ''; last = 0; now = null; gliding = studio().grab(); finger.reset(); from = studio().clock.position; x0 = e.nativeEvent.pageX; at = from + (x0 - a.middle) / a.scale; y = e.nativeEvent.locationY;
+        const a = act.current; mode = ''; want = ''; last = 0; now = null; gliding = studio().grab(); finger.reset(); from = studio().clock.position; x0 = fingerX(e); at = from + (x0 - a.middle) / a.scale; y = e.nativeEvent.locationY;
         const c = a.chosen, near = EDGE / a.scale, inner = c ? Math.min(near, (c.end - c.start) / 3.5) : 0; region = c;
         if (a.v.tool || a.v.mode === 'recording' || gliding || a.still) return;
         if (c) want = at > c.start - near && at < c.start + inner ? 'left' : at > c.end - inner && at < c.end + near ? 'right' : at >= c.start && at <= c.end ? 'move' : '';
@@ -423,7 +428,7 @@ export function TrackLane({ track, height, dim, paged, still }: { track: Track |
   const look = track ? sc.scene(
     sc.grid(v.project, 0, height), v.mode === 'recording' && v.trackId === track.id && v.panel === 'voice' ? sc.sung(pad, height - 2 * pad, colorOfTrack(track), C.ink)
       : [...list].sort((a, b) => Number(a.id === held?.id) - Number(b.id === held?.id)).map((r) => { const h = held?.id === r.id ? held : null; return sc.clip(v.project, h ? moved(r, h) : r, { y: pad, h: height - 2 * pad, bar, ...clipLook(track, !dim), chosen: !still && r.id === v.regionId, lifted: !!h, name: track.name, about: aboutClip(v.project, r) }); }),
-    chosen && !held && !v.tool && [chosen.start, chosen.end].map((f) => sc.dot(f, height / 2, 7.5, C.white)), sc.glow(C.brand),
+    chosen && !held && !v.tool && [chosen.start, chosen.end].map((f) => sc.dot(f, height / 2, 7.5, C.white)), marks, sc.glow(C.brand),
   ) : '';
   return <View style={{ height, overflow: 'hidden' }} {...hands} accessible accessibilityLabel={`${track?.name ?? 'Voice'}, ${list.length} ${list.length === 1 ? 'clip' : 'clips'}`}><SongCanvas style={StyleSheet.absoluteFill} scene={look} /></View>;
 }
@@ -447,5 +452,5 @@ const s = StyleSheet.create({
   
   add: { position: 'absolute', left: 12 }, addButton: { width: 48, height: 48, borderRadius: 14, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
   
-  tools: { position: 'absolute', right: 10, flexDirection: 'row', borderRadius: 22, backgroundColor: C.glass, paddingHorizontal: 4, height: 44, alignItems: 'center' }, toolsHere: { position: 'relative', left: 0, right: 0, top: 0, alignSelf: 'center' }, paste: { height: 44, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 }, empty: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 14 }, bring: { position: 'absolute', right: 14, bottom: 12 },
+  tools: { position: 'absolute', right: 10, flexDirection: 'row', borderRadius: 22, paddingHorizontal: 4, height: 44, alignItems: 'center' }, toolsHere: { backgroundColor: C.glass, position: 'relative', left: 0, right: 0, top: 0, alignSelf: 'center' }, paste: { height: 44, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 }, empty: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 14 }, bring: { position: 'absolute', right: 14, bottom: 12 },
 });

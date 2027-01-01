@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useMemo, useRef, useState } from 'react';
-import { PanResponder, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { PanResponder, ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { crossed, framesPerBeat, regions, snapLine, songLength } from '../edit';
@@ -28,6 +28,7 @@ import { SongCanvas } from '../ui/SongCanvas';
 import { C, colorOfTrack, tint } from '../ui/theme';
 import { RATE } from '../ui/time';
 import { LaneTools, TrackLane } from './Timeline';
+import { fingerX, useScreen } from '../ui/screen';
 
 // Time FX: tape stops, stutters and half speed. They have a row of their own
 // above the sound they play with, and lie on the song like clips: a tap chooses
@@ -43,7 +44,7 @@ const SIGN: Record<string, string> = {
 type Held = { id: string; start: number; end: number };
 type Mode = '' | 'left' | 'right' | 'move' | 'scrub' | 'pinch';
 function TimeLane({ track, held, onHeld, many, onMany, onMenu }: { track: string; held: Held | null; onHeld: (x: Held | null) => void; /** Several are being chosen. */ many: string[] | null; onMany: (ids: string[]) => void; onMenu: (id: string) => void }) {
-  const v = useStudio(), st = studio(), { width } = useWindowDimensions(), scale = v.zoom / RATE, middle = width / 2, p = v.project, shown = soundTracks(p).find((t) => t.id === track), color = shown ? colorOfTrack(shown) : C.white;
+  const v = useStudio(), st = studio(), { width } = useScreen(), scale = v.zoom / RATE, middle = width / 2, p = v.project, shown = soundTracks(p).find((t) => t.id === track), color = shown ? colorOfTrack(shown) : C.white;
   const mine = timesOf(p).filter((x) => !track || !x.track || x.track === track), act = useRef({ p, scale, middle, mine, track, chosen: v.time, many, onMany, onMenu }); act.current = { p, scale, middle, mine, track, chosen: v.time, many, onMany, onMenu };
   const hands = useMemo(() => {
     let mode: Mode = '', x: TimeFx | null = null, want: Mode = '', from = 0, begin = 0, now = { start: 0, end: 0 }, gliding = false, x0 = 0, y0 = 0, far = false, timer: ReturnType<typeof setTimeout> | null = null;
@@ -53,7 +54,7 @@ function TimeLane({ track, held, onHeld, many, onMany, onMenu }: { track: string
       onStartShouldSetPanResponder: () => true, onPanResponderTerminationRequest: () => false, onShouldBlockNativeResponder: () => false,
       onPanResponderGrant: (e) => {
         const a = act.current; mode = ''; want = ''; finger.reset(); gliding = st.grab(); from = st.clock.position; begin = 0; x0 = e.nativeEvent.pageX; y0 = e.nativeEvent.pageY; far = false;
-        const at = from + (e.nativeEvent.pageX - a.middle) / a.scale, near = END / a.scale, one = a.many ? undefined : a.mine.find((q) => q.id === a.chosen), inner = one ? Math.min(near, one.lengthFrames / 3.5) : 0;
+        const at = from + (fingerX(e) - a.middle) / a.scale, near = END / a.scale, one = a.many ? undefined : a.mine.find((q) => q.id === a.chosen), inner = one ? Math.min(near, one.lengthFrames / 3.5) : 0;
         x = one && at > one.startFrame - near && at < timeEnd(one) + near ? one : a.mine.find((q) => at >= q.startFrame && at < timeEnd(q)) ?? null;
         if (x && x === one) want = at < one.startFrame + inner ? 'left' : at > timeEnd(one) - inner ? 'right' : 'move';
         if (x && a.many?.includes(x.id)) want = 'move';
@@ -103,7 +104,7 @@ type OwnTime = Pick<TimeFx, 'kind' | 'step' | 'smooth' | 'mix'> & { beats: numbe
 /** The small sign of a kind. */
 const Sign = ({ kind, color, width = 46 }: { kind: string; color: string; width?: number }) => <Svg width={width} height={width * 0.48} viewBox="0 0 54 26"><Path d={SIGN[kind]} stroke={color} strokeWidth={2.6} fill="none" strokeLinecap="round" strokeLinejoin="round" /></Svg>;
 export function TimePage() {
-  const v = useStudio(), st = studio(), { width } = useWindowDimensions(), p = v.project, sounds = soundTracks(p), [track, setTrack] = useKept('time/track', sounds.some((t) => t.id === v.trackId) ? v.trackId : ''), on = sounds.some((t) => t.id === track) ? track : '', [held, setHeld] = useState<Held | null>(null), [menu, setMenu] = useState<'' | 'all' | 'change' | 'place'>(''), [picked, setMany] = useState<string[] | null>(null), many = picked && picked.filter((id) => timesOf(p).some((q) => q.id === id)), [live, setLive] = useState<{ smooth?: number; mix?: number }>({}), made = useRef('');
+  const v = useStudio(), st = studio(), { width } = useScreen(), p = v.project, sounds = soundTracks(p), [track, setTrack] = useKept('time/track', sounds.some((t) => t.id === v.trackId) ? v.trackId : ''), on = sounds.some((t) => t.id === track) ? track : '', [held, setHeld] = useState<Held | null>(null), [menu, setMenu] = useState<'' | 'all' | 'change' | 'place'>(''), [picked, setMany] = useState<string[] | null>(null), many = picked && picked.filter((id) => timesOf(p).some((q) => q.id === id)), [live, setLive] = useState<{ smooth?: number; mix?: number }>({}), made = useRef('');
   const x = many ? undefined : timesOf(p).find((q) => q.id === v.time), kind = x && kindOf(x.kind), shown = sounds.find((t) => t.id === (x ? x.track : on)), color = shown ? colorOfTrack(shown) : C.brand, wide = Math.floor((Math.min(width, 560) - 28 - 24) / 4), under = on ? sounds.filter((t) => t.id === on) : sounds, each = under.length > 1 ? 50 : 76;
   const ids = many ?? (x ? [x.id] : []), several = ids.length > 1, copied = st.timesCopied;
   const change = (c: Partial<TimeFx>) => { if (x) st.times(setTime(st.view.project, x.id, c), 'Changed a time effect'); };

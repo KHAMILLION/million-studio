@@ -153,6 +153,23 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 146 | 62 presets for a voice, each with a picture of its own | `effects.ts`, `art/places.py`, `art/things.py` |
 | 147 | Ready settings for Mastering, fades, Vocal Align and Play on Keys, quick steps for the gain, and four shapes of a fade | `ready.ts`, `screens/ClipTool.tsx`, `session.cpp` |
 | 148 | New songs with tracks, effects, parts and tempo ready: rap, Afrobeats, amapiano, R&B, gospel, podcast | `templates.ts`, `Create` in `screens/Home.tsx` |
+| 149 | The app turns with the phone, every screen laid out for both ways | `ui/screen.ts`, `app.json` |
+| 150 | Real glass on everything that floats, softer movement, black background as before | `Glass.kt`, `ui/frost.tsx`, `ui/come.tsx` |
+| 151 | A finger that rests on the playing song stops the sound until it lets go, and the green line begins under the song parts | `Timeline.tsx`, `ui/song.tsx` |
+| 152 | New effects and deeper main ones, true peak, recording tools (items 39 to 50) | `effects_rooms.h`, `effects_shape.h`, `Levels.tsx` |
+| 153 | Automation with pens, pieces, shapes and the whole song (51 to 55) | `lanes.ts`, `screens/Lines.tsx` |
+| 154 | Routing by dragging, ready set-ups, shares before the volume (56 to 60) | `routes.ts`, `screens/Routing.tsx` |
+| 155 | Vocal Align with pins, places left alone and one clip (61 to 64) | `align.cpp`, `align.ts` |
+| 156 | Play on Keys by mood, more chords, shape of the sound (65 to 69) | `keys.ts`, `screens/Keys.tsx` |
+| 157 | Mix Snapshots compared equally loud, Arranger with orders and structures (70 to 79) | `snapshots.ts`, `arrange.ts` |
+| 158 | Slicer (80 to 85) | `slices.cpp`, `slicer.ts`, `screens/Slicer.tsx` |
+| 159 | Time Warp (86 to 90) | `slices.cpp`, `warp.ts`, `screens/Warp.tsx` |
+| 160 | Modulators (91 to 94) | `mods.ts`, `screens/Mods.tsx` |
+| 161 | Chord Track (95 to 98) | `slices.cpp`, `chords.ts`, `screens/Chords.tsx` |
+| 162 | Mastering Suite (99 to 104) | `master.ts`, `screens/Suite.tsx` |
+| 163 | Instruments, drum machine, piano roll, arpeggio, chords and scale (105 to 109) | `instrument.cpp`, `drums.cpp`, `parts.ts`, `screens/Drums.tsx`, `Roll.tsx`, `Instrument.tsx` |
+| 164 | MIDI keyboard over USB (110) | `Midi.kt`, `screens/Midi.tsx` |
+| 165 | Sound library with own sounds (111) | `screens/Library.tsx`, `making.ts` |
 
 Also standing: everything works without internet and without an account; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 

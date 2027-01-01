@@ -3,9 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { PanResponder, StyleSheet, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
+import { version } from '../../package.json';
 import { ask } from '../ask';
 import { framesPerBar, loopOf, setBeatsPerBar, setTempo } from '../edit';
 import { unitOf } from '../effects';
@@ -14,10 +15,10 @@ import { useNav } from '../nav';
 import { gentle } from '../scroll';
 import { listVersions, sizeOf, tidyFiles } from '../storage';
 import { CLICKS, studio, useStudio, type Page } from '../studio';
-import type { LaterId } from '../later';
 import { NOTES, SCALES } from '../tune';
 import { Icon, type IconName } from '../ui/icons';
-import { AskName, Card, Later, Line, MenuButton, Radio, Row, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
+import { AskName, Card, Line, MenuButton, Radio, Row, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
+import { glassHere } from '../ui/pane';
 import { Num } from '../ui/Num';
 import { KeptScroll, useKept } from '../ui/keep';
 import { Hold } from '../ui/Hold';
@@ -27,6 +28,7 @@ import { useBelow } from './Bottom';
 import { PartsMenu } from './SongParts';
 import { FindKey } from './Pitch';
 import { INPUT_NAMES, useInputs } from './Panels';
+import { useScreen } from '../ui/screen';
 
 // Settings, on short pages where every choice is in sight. The studio shows
 // Song, Recording and Audio Engine. Outside it the last two are the same pages.
@@ -34,7 +36,7 @@ import { INPUT_NAMES, useInputs } from './Panels';
 const Block = ({ title, right, children }: { title?: string; right?: ReactNode; children?: ReactNode }) => <View style={s.block}>{title ? <View style={s.head}><Txt style={{ fontSize: 15, fontWeight: '600' }}>{title}</Txt>{right}</View> : null}{children}</View>;
 /** A few choices side by side. They can be tapped or slid along. */
 export function Choice({ items, value, onPick }: { items: [string, string][]; value: string; onPick: (id: string) => void }) {
-  const { width } = useWindowDimensions(), wide = Math.floor((Math.min(width, 560) - 28 - 32 - 6) / items.length);
+  const { width } = useScreen(), wide = Math.floor((Math.min(width, 560) - 28 - 32 - 6) / items.length);
   return <Pills style={s.choice} mark={{ top: 3, bottom: 3, borderRadius: 10 }} value={value} onPick={(id) => { engine.feel(); onPick(id); }} items={items.map(([id, label]) => ({ id, label, style: { width: wide, height: 36, alignItems: 'center', justifyContent: 'center' }, face: (on) => <Txt style={{ fontSize: 14, fontWeight: '600', color: on ? C.black : C.white }}>{label}</Txt> }))} />;
 }
 
@@ -69,7 +71,7 @@ function Tempo() {
 const SHORT: Record<string, string> = { harmonicMinor: 'Harm. minor', melodicMinor: 'Mel. minor', majorPentatonic: 'Major penta', minorPentatonic: 'Minor penta' };
 /** Every key and every scale at once. */
 function Key() {
-  const v = useStudio(), st = studio(), key = v.project.key ?? { root: 0, scale: 'chromatic' }, all = key.scale === 'chromatic', { width } = useWindowDimensions(), room = Math.min(width, 560) - 28 - 32;
+  const v = useStudio(), st = studio(), key = v.project.key ?? { root: 0, scale: 'chromatic' }, all = key.scale === 'chromatic', { width } = useScreen(), room = Math.min(width, 560) - 28 - 32;
   const set = (change: Partial<typeof key>) => { const { notes: _n, ...rest } = key; engine.feel(); st.setKey({ ...rest, ...change }); };
   const cell = (id: string, text: string, label: string, on: boolean, wide: number, go: () => void, faint = false) => <Tap key={id} label={label} on={on} onPress={go} style={[s.cell, { width: wide }, on && { backgroundColor: C.brand }]}><Txt lines={1} style={{ fontSize: 13, fontWeight: '600', color: on ? C.ink : faint ? C.soft : C.white }}>{text}</Txt></Tap>;
   const scales = [...Object.entries(SCALES).map(([id, x]) => [id, x.name] as const), ...(key.scale === 'own' ? [['own', 'Own notes'] as const] : [])];
@@ -87,11 +89,6 @@ function LoopPart() {
   const one = (name: string, value: number, step: (by: number) => void) => <View style={{ flex: 1 }}><Txt style={{ fontSize: 13, color: C.soft, textAlign: 'center' }}>{name}</Txt><View style={s.count}><Hold label={`${name} earlier`} onStep={() => step(-1)} onDone={() => {}} style={s.countStep}><Txt style={{ fontSize: 22 }}>−</Txt></Hold><Txt style={{ flex: 1, textAlign: 'center', fontSize: 18, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{value}</Txt><Hold label={`${name} later`} onStep={() => step(1)} onDone={() => {}} style={s.countStep}><Txt style={{ fontSize: 22 }}>+</Txt></Hold></View></View>;
   return <Block><View style={s.line}><Txt style={[u.grow, u.rowTitle]}>Loop</Txt><Toggle label="Loop" value={l.on} onChange={(on) => { engine.feel(); st.loop({ ...l, on }); }} /></View>
     <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>{one('First bar', from, (by) => { const n = now.current, a = Math.max(1, Math.min(n.to, n.from + by)); if (a !== n.from) set(a, n.to); })}{one('Last bar', to, (by) => { const n = now.current, b = Math.max(n.from, Math.min(999, n.to + by)); if (b !== n.to) set(n.from, b); })}</View></Block>;
-}
-/** A row for something that comes later. A tap shows how it will look. */
-function Soon({ title, note, to }: { title: string; note: string; to: LaterId }) {
-  const nav = useNav();
-  return <Tap label={title} onPress={() => { void studio().stop().then(() => nav.go({ name: 'later', id: to })); }} style={u.row}><View style={u.grow}><Txt style={u.rowTitle}>{title}</Txt><Txt style={u.note}>{note}</Txt></View><Later /></Tap>;
 }
 function SongPart() {
   const v = useStudio(), st = studio(), [naming, setNaming] = useState<string | null>(null), [parts, setParts] = useState(false), m = v.project.timeSignatures[0] ?? { numerator: 4, denominator: 4 };
@@ -120,6 +117,9 @@ function RecordingPart({ inside }: { inside: boolean }) {
       <View style={[s.line, { marginTop: 4 }]}><Txt style={{ fontSize: 14, color: C.soft }}>Volume</Txt><View style={u.grow}><Slider calm label="Metronome volume" value={volume} rest={0.5} onChange={setLive} onDone={(clickVolume) => { setLive(null); void st.changeSettings({ clickVolume }); }} /></View><Num plain name="Metronome volume" show={`${Math.round((live ?? volume) * 100)}%`} text={String(Math.round(volume * 100))} note="In percent, from 0 to 100" onSet={(n) => void st.changeSettings({ clickVolume: Math.max(0, Math.min(1, n / 100)) })} style={s.percent} /></View>
       <View style={{ marginTop: 8 }}><Choice value={v.settings.clickSound ?? 'beep'} items={CLICKS.map((x) => [x.id, x.name])} onPick={(x) => void st.setClickSound(x)} /></View></Block>
     <Block title="Count in before recording"><View style={{ marginTop: 8 }}><Choice value={String(v.settings.countInBars ?? 1)} items={[['0', 'Off'], ['1', '1 bar'], ['2', '2 bars']]} onPick={(n) => void st.changeSettings({ countInBars: Number(n) })} /></View></Block>
+    <Block title="Song starts earlier"><View style={{ marginTop: 8 }}><Choice value={String(v.settings.leadBars ?? 0)} items={[['0', 'Off'], ['1', '1 bar'], ['2', '2 bars'], ['4', '4 bars']]} onPick={(n) => void st.changeSettings({ leadBars: Number(n) })} /></View><Txt style={[u.note, { marginTop: 8 }]}>You hear the song before the place where you record, instead of the clicks.</Txt></Block>
+    <Block><View style={s.line}><View style={u.grow}><Txt style={u.rowTitle}>Hear yourself</Txt><Txt style={u.note}>While you sing, with earphones on a wire</Txt></View><Toggle label="Hear yourself" value={!!v.settings.hear} onChange={() => void st.toggleHear()} /></View>
+      {!!v.settings.hear && <><View style={[s.line, { marginTop: 4 }]}><Txt style={{ fontSize: 14, color: C.soft }}>Volume</Txt><View style={u.grow}><Slider calm label="How loud you hear yourself" value={((v.settings.hearDb ?? 0) + 24) / 36} rest={24 / 36} onChange={(x) => engine.setMouth(Math.pow(10, (x * 36 - 24) / 20), -1)} onDone={(x) => void st.changeSettings({ hearDb: Math.round((x * 36 - 24) * 2) / 2 })} /></View><Num plain name="How loud you hear yourself" show={`${(v.settings.hearDb ?? 0) > 0 ? '+' : ''}${(v.settings.hearDb ?? 0).toFixed(1)} dB`} text={String(v.settings.hearDb ?? 0)} note="In dB, from -24 to 12" onSet={(n) => void st.changeSettings({ hearDb: Math.max(-24, Math.min(12, n)) })} style={s.percent} /></View><Txt style={[u.note, { marginTop: 6 }]}>Your voice comes through the effects of its track, as late as your phone is. Under 15 ms feels natural, over 30 you hear an echo. Then one ear without the earphone is better. Your recording is never late.</Txt></>}</Block>
     {inside && <Block><View style={s.line}><Txt style={[u.grow, u.rowTitle]}>Snap to beat</Txt><Toggle label="Snap to beat" value={v.snap} onChange={(snap) => st.set({ snap })} /></View></Block>}
     <Card><Row title="Input level" note="Finds the right distance to the microphone" onPress={async () => { await st.stop(); nav.go({ name: 'inputLevel' }); }} /></Card>
   </>;
@@ -154,15 +154,16 @@ function EnginePart({ inside }: { inside: boolean }) {
   return <>
     <Block title="Your phone right now" right={<Txt style={{ fontSize: 13, fontWeight: '700', color: now.load >= 0.5 ? C.warn : C.brand }}>{word}</Txt>}><View style={{ flexDirection: 'row', marginTop: 12 }}><Gauge name="Power" share={now.load} text={`${Math.round(now.load * 100)}%`} warn={now.load >= 0.5} />{inside && <Gauge name="Tracks" share={p.tracks.length / most} text={`${p.tracks.length} of ${most}`} />}<Gauge name="Memory" share={now.memory} text={`${Math.round(now.memory * 100)}%`} warn={now.memory > 0.92} /></View></Block>
     <Card style={{ paddingTop: 12 }}><Txt style={{ fontSize: 15, fontWeight: '600', paddingHorizontal: 18, marginBottom: 2 }}>Audio performance</Txt>{(Object.keys(LEVELS) as Level[]).map((l, i) => <View key={l}>{i > 0 && <Line />}<Radio title={{ basic: 'High stability', standard: 'Balanced', fast: 'Low latency' }[l]} note={`${l === suggestedLevel(d) ? 'Best for your phone' : { basic: 'If the sound crackles', standard: 'For most phones', fast: 'For strong phones' }[l]}, ${LEVELS[l].tracks} tracks`} on={l === level} onPress={() => { engine.feel(); void st.changeSettings({ level: l }); }} /></View>)}</Card>
+    {glassHere && <Block><View style={s.line}><View style={u.grow}><Txt style={u.rowTitle}>Glass</Txt><Txt style={u.note}>See the song through menus and bars. Off is lighter for the phone</Txt></View><Toggle label="Glass" value={v.settings.glass !== false} onChange={(glass) => { engine.feel(); void st.changeSettings({ glass }); }} /></View></Block>}
     <Card>{inside && top && <><Row title="Heaviest effect" value={`${top.name}, ${Math.max(1, Math.round(top.share * 100))}%`} onPress={() => { const x = [...costs.keys()].map(unitOf).find((q) => q?.name === top.name); if (x) st.openUnit(x); }} /><Line /></>}
       {inside && kept !== null && <><Row title="Version history" value={`${kept} saved`} onPress={async () => { const gone = await st.leaving(() => nav.go({ name: 'studio' })); if (gone) nav.go(gone === 'left' ? { name: 'song', id: p.id } : { name: 'songs' }); }} /><Line /></>}
       <Row title="Storage" value={size === null ? undefined : mb(size)} onPress={tidy} /><Line /><Row title="Test the engine" onPress={async () => { if (inside) await st.stop(); nav.go({ name: 'phoneTest' }); }} /></Card>
-    <Card><Soon title="MIDI keyboard" note="Play with real keys" to="keyboard" /></Card>
+    {inside && <Card><Row title="MIDI keyboard" note="Play with real keys over USB" onPress={() => st.set({ tab: 'tracks', page: 'keyboard', panel: '', mixer: false })} /></Card>}
   </>;
 }
 function AboutPart() {
   const nav = useNav(), d = studio().phone;
-  return <Card><Row title="Million Studio" note="Test version 0.15.0. Works without internet. No adverts." /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /></Card>;
+  return <Card><Row title="Million Studio" note={`Test version ${version}. Works without internet. No adverts.`} /><Line /><Row title="Open-source licences" onPress={() => nav.go({ name: 'licences' })} /><Line /><Row title="This phone" note={`${d.maker} ${d.model}, Android ${d.android}, ${(d.memoryMb / 1024).toFixed(1)} GB memory`} /></Card>;
 }
 
 // ---- The pages ----

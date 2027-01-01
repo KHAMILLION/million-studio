@@ -193,7 +193,34 @@ def cubes():
         for j in range(-5, 6):
             c = random.choice(cs); h = random.choice((.3, .5, .8, 1.2, 1.9)) * (1.3 if c not in ('#3A3D48', '#23252E') else .7); o = slab(i * .86, j * .86, .78, .78, .08, 0, h, mat('cu' + c, c, .25, coat=.7, emit=.35 if c not in ('#3A3D48', '#23252E', '#F4F4F0') else 0), .05)
     area((-5, -3, 8), (0, 0, 0), 3, 800, '#FFFFFF'); area((5, 4, 5), (0, 0, 0), 2, 420, '#8FA8FF')
-T = dict(trophy=trophy, mug=mug, lantern=lantern, bulb=bulb, bell=bell, oranges=oranges, bongos=bongos, bulbs=bulbs, cactus=cactus, chess=chess, neon=neon, hoop=hoop, cans=cans, vases=vases, lava=lava, vinyl=vinyl, bubbles=bubbles, rocket=rocket, cherries=cherries, disco=disco, stairs=stairs, mushrooms=mushrooms, columns=columns, stones=stones, pins=pins, pingball=pingball, plane=plane_, lighthouse=lighthouse, cups=cups, ripple=ripple, dominoes=dominoes, hourglass=hourglass, planet=planet, crystals=crystals, monster=monster, cubes=cubes)
+def plates():
+    table('courtyard.exr', .7, 110, cam=(-1.0, -9, 3.4), look=(0, 0, 1.45), lens=66, top=paint('#1F4E4A', '#2F6F69')); g = mat('steelp', '#DCE2E6', .12, 1, brushed=True, bscale=30)
+    for i, (a, x) in enumerate(((-.16, -.5), (.02, 0), (.2, .55))): put(group(lambda: lathe(0, 0, [(.02, 0, 0), (.95, 0, 0), (1.1, .05, 0), (1.62, .22, 0), (1.66, .25, 0), (1.6, .25, 0), (1.06, .1, 0), (.02, .06, 0)], g, 128)), (x, .5 + .55 * i - .8, 1.62), math.pi / 2 - .16, 0, a)
+    for x in (-1.9, 1.9): box(x, 0, .12, .16, 2.4, .24, wood('#2A1208', '#5A2A14', '#8A4A26', 9))
+def organ():
+    table('interior.exr', .3, 60, cam=(0, -11, 3.2), look=(0, 0, 2.7), lens=66, sharp=(0, 0, 2.4), top=M('blk', '#15110E', .25, coat=.6)); g = mat('tin', '#D9C48A', .2, 1, brushed=True, bscale=20); w = wood('#2A1208', '#5A2A14', '#8A4A26', 9)
+    for i in range(-4, 5): h = 5.0 - .42 * abs(i); x = i * .66; lathe(x, 0, [(.08, .75, 0), (.27, 1.35, 0), (.27, h, 0), (.23, h, 0)], g, 48); slab_ = box(x, -.27, 1.62, .3, .05, .2, M('mouthp', '#120C06', .8))
+    box(0, 0, .4, 6.4, 1.3, .8, w); box(-3.3, 0, 2.0, .3, .9, 4.0, w); box(3.3, 0, 2.0, .3, .9, 4.0, w); warmrow(6, 5.2)
+def springs():
+    table('sunset.exr', .8, 150, cam=(-1.0, -9, 2.8), look=(0, 0, 1.5), lens=66, top=paint('#E8522E', '#F27A4E')); c = chrome()
+    for x, r, n, h, y in ((-1.15, .72, 7, 2.3, .2), (.55, .9, 9, 3.1, .4), (1.75, .5, 8, 1.5, -.8)): line([(x + r * math.cos(2 * math.pi * i / 36), y + r * math.sin(2 * math.pi * i / 36), .1 + h * i / (36 * n)) for i in range(36 * n + 1)], .16 * r + .05, c, round_=True)
+def kettle():
+    table('courtyard.exr', .8, 30, cam=(-1.2, -9, 3.0), look=(0, 0, 1.45), lens=68, top=rough('tiles', '#C9D6D2', '#EFF4F0', 1.5, .1)); c = M('kett', '#D93A2B', .16, coat=.9); b = black()
+    lathe(0, 0, [(1.15, 0, 0), (1.3, .1, 0), (1.34, .5, 0), (1.12, 1.25, 0), (.7, 1.62, 0), (.62, 1.68, 0)], c, 128); lathe(0, 0, [(.62, 1.68, 0), (.5, 1.84, 0), (.1, 1.94, 0), (.1, 2.04, 0), (.19, 2.14, 0), (.17, 2.28, 0), (.02, 2.32, 0)], b, 64)
+    line([(1.15, 0, .7), (1.55, 0, .95), (1.72, 0, 1.45), (1.98, 0, 1.68)], .34, c, round_=True); line([(-1.05 * math.cos(t), 0, 1.42 + 1.35 * math.sin(t)) for t in [math.pi * i / 30 for i in range(31)]], .15, b, round_=True)
+def joystick():
+    table('interior.exr', .3, 0, cam=(-1.6, -9, 4.0), look=(0, 0, 1.15), lens=68, top=M('blk', '#121016', .2, coat=.6), rim=420, back='#7A5CFF'); body = M('cab', '#2B2F8F', .35, coat=.5)
+    slab(0, 0, 4.2, 2.9, .4, 0, .9, body, .12); slab(0, 0, 3.9, 2.6, .32, .9, .95, M('paneln', '#111326', .5), .02); lathe(-.95, .1, [(.55, .95, 0), (.5, 1.05, 0), (.14, 1.12, 0)], black(), 64); line([(-.95, .1, 1.05), (-.72, .1, 2.2)], .2, chrome(), round_=True); ball((-.68, .1, 2.45), .46, M('balltop', '#F22F46', .08, coat=1))
+    for x, y, c in ((.55, -.35, '#FFD12E'), (1.35, -.2, '#66FF00'), (.65, .5, '#22C7FF'), (1.45, .62, '#FF5FA2')): lathe(x, y, [(.34, .95, 0), (.34, 1.03, 0), (.28, 1.05, 0)], black(), 64); lathe(x, y, [(.26, 1.0, 0), (.26, 1.16, 0), (.2, 1.2, 0), (.02, 1.19, 0)], mat('btn' + c, c, .15, coat=.9, emit=.5), 64)
+    bokeh([(-3, 10, 3.6, '#FF3D7F', 12), (-1.2, 12, 4.4, '#22C7FF', 10), (1.4, 11, 3.9, '#8E5BFF', 12), (3.1, 12, 4.6, '#FFB01F', 8)], .3)
+def top():
+    table('interior.exr', .5, 70, cam=(-1.0, -9, 3.0), look=(0, 0, 1.25), lens=66); cs = ('#F22F46', '#FFC21A', '#1E9E8A', '#F7F0DF', '#2B4FB8')
+    def one():
+        prof = [(.03, 0), (.3, .5), (.95, 1.15), (1.35, 1.55), (1.42, 1.75), (1.2, 1.98), (.6, 2.12), (.16, 2.16)]
+        for k in range(len(prof) - 1): (a, z), (b, y) = prof[k], prof[k + 1]; lathe(0, 0, [(a, z, 0), (b, y, 0)], mat('tp' + str(k), cs[k % 5], .18, coat=.9), 96)
+        lathe(0, 0, [(.16, 2.14, 0), (.12, 2.9, 0), (.2, 2.98, 0), (.18, 3.1, 0), (.02, 3.13, 0)], wood('#5A3A22', '#B98A5A', '#E0B880', 9), 32)
+    put(group(one), (0, 0, .02), .1, .16, 0)
+T = dict(plates=plates, organ=organ, springs=springs, kettle=kettle, joystick=joystick, top=top, trophy=trophy, mug=mug, lantern=lantern, bulb=bulb, bell=bell, oranges=oranges, bongos=bongos, bulbs=bulbs, cactus=cactus, chess=chess, neon=neon, hoop=hoop, cans=cans, vases=vases, lava=lava, vinyl=vinyl, bubbles=bubbles, rocket=rocket, cherries=cherries, disco=disco, stairs=stairs, mushrooms=mushrooms, columns=columns, stones=stones, pins=pins, pingball=pingball, plane=plane_, lighthouse=lighthouse, cups=cups, ripple=ripple, dominoes=dominoes, hourglass=hourglass, planet=planet, crystals=crystals, monster=monster, cubes=cubes)
 if __name__ == '__main__':
     for n in sys.argv[1:] or T:
         reset()

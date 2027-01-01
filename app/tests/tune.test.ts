@@ -106,3 +106,8 @@ test('a track can have a key of its own, and the key of the song brings all of t
   // The same key as the song is no key of its own.
   assert.ok(!('key' in T.setKey(own, { root: 0, scale: 'major' }, b).tracks.find((t) => t.id === b)!));
 });
+test('several notes move by the same number of steps, so a phrase keeps its shape and stays in the key', () => {
+  const c = T.SCALES.major.steps; // C major
+  assert.equal(T.stepsBetween(c, 60, 64), 2); assert.equal(T.stepsBetween(c, 64, 60), -2); assert.equal(T.stepsBetween(c, 60, 60), 0); assert.equal(T.stepsBetween(c, 60, 72), 7);
+  assert.deepEqual([60, 62, 64, 65].map((n) => T.moveSteps(c, n, 2, true)), [64, 65, 67, 69]); assert.deepEqual([60, 62, 64].map((n) => T.moveSteps(c, n, 1, false)), [61, 63, 65]); assert.deepEqual([64, 65, 67, 69].map((n) => T.moveSteps(c, n, -2, true)), [60, 62, 64, 65]); assert.equal(T.moveSteps(c, 115, 5, false), 115);
+});

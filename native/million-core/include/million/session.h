@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "million/instrument.h"
 #include "million/effects.h"
 #include "million/meter.h"
 #include "million/pitch.h"
@@ -51,7 +52,7 @@ struct LaneSpec {
 /** Reads `frame,value,hold;` rows. */
 bool parseLane(const std::string& text, std::vector<LanePoint>& out);
 
-struct SendSpec { int to = -1; float gain = 1.0f; };  // after the volume of the track
+struct SendSpec { int to = -1; float gain = 1.0f; bool before = false; };  // `before` the volume of the track, or after it
 
 // Where the sound of a track goes. A group is a track that others play into,
 // and an effect track gets a share of others, for one reverb that many use.
@@ -80,13 +81,14 @@ struct SongSpec {
   int clickSound = 0;  // 0 beep, 1 tick, 2 hi-hat, 3 cowbell
   std::vector<TrackSpec> tracks;
   std::vector<EffectSpec> master;  // on the whole song, before its volume. Rests while recording
+  std::vector<LaneSpec> masterLanes;  // its volume ("gain") and its effects, as on a track
   int64_t endFrame() const;
 };
 
 constexpr int kRate = 48000;
 constexpr int kMaxBlock = 512;
 constexpr int kMaxEffects = 16;  // on one track
-constexpr size_t kMaxParams = 8;  // of one effect
+constexpr size_t kMaxParams = 32;  // of one effect
 constexpr int kMaxSends = 8;      // of one track
 
 // ---- Live controls, shared by the screen and the audio thread. ----
@@ -108,6 +110,7 @@ struct TrackControls {
   std::atomic<float> peak{0.0f};
   std::atomic<int> out{-1}, sendTo[kMaxSends];
   std::atomic<float> send[kMaxSends];
+  std::atomic<bool> before[kMaxSends] = {};
   // The knob a finger is on, see Lane::knob. It wins over its line until it is let go.
   std::atomic<int> held{-1};
 };
@@ -118,6 +121,7 @@ struct Watch {
   static constexpr uint32_t kFrames = 4096;
   std::atomic<int> track{-2}, effect{-1};  // -1 is the whole song, -2 is nothing
   std::atomic<float> reduction{0};         // the most since the last look, dB
+  std::atomic<float> in{0}, out{0};        // the highest sample before and after it since the last look
   std::array<std::atomic<float>, kFrames * 2> sound{};
   std::atomic<uint32_t> at{0};
 };
@@ -130,6 +134,7 @@ struct MixControls {
   std::atomic<float> masterPeak{0.0f};
   std::atomic<float> click{0.0f};
   std::atomic<int> clickSound{0};
+  std::atomic<float> mouth{0};  // how loud the microphone is heard by who sings, 0 is off
   Meter meter;
   Watch watch;
 };
@@ -160,6 +165,7 @@ class Session {
  public:
   Session(const SongSpec& song, std::shared_ptr<MixControls> controls, int64_t startFrame,
           int prefetchFrames);
+  ~Session() { delete newWhole_.load(); delete oldWhole_.load(); }
 
   // Repeats one part of the song without a gap. Set before open().
   void setLoop(int64_t from, int64_t to) { if (to - from >= kMaxBlock && start_ < to) { loopFrom_ = std::max<int64_t>(0, from); loopTo_ = to; } }
@@ -198,17 +204,24 @@ class Session {
   bool rechain(size_t track, const std::vector<EffectSpec>& effects, const std::vector<LaneSpec>& lanes);
   // Gives a track other lines while it plays.
   void relane(size_t track, const std::vector<LaneSpec>& lanes);
+  void relaneWhole(const std::vector<LaneSpec>& lanes);
   // The number of a knob for TrackControls::held, or -1.
   static int knobOf(const std::string& target, const std::vector<EffectSpec>& effects);
 
   Recorder* recorder = nullptr;  // set before the session is published
   bool runPastEnd = false;       // recording continues after the last clip
+  bool silent = false;           // without the metronome
+  // The microphone is heard through the effects, the volume and the side of this track. Set before publishing.
+  void hear(int track);
+  /** What fingers play on an instrument is heard as well, through the effects of a track, -1 without any. Before it runs. */
+  void play(std::shared_ptr<Player> player, int track);
+  std::shared_ptr<Player> player;
   // Clicks heard before the song and the recording start. Set before publishing.
   void setCountIn(int64_t frames) { countIn_ = std::max<int64_t>(0, frames); position_.store(start_ - countIn_); }
 
  private:
   struct Lane {
-    int knob = -1;  // 0 gain, 1 pan, 8 + place a send, 64 + 16 * effect + setting, where setting 15 is its switch
+    int knob = -1;  // 0 gain, 1 pan, 8 + place a send, 64 + 64 * effect + setting, where setting 63 is its switch
     std::vector<LanePoint> points;
     mutable size_t at = 0;  // where it was read last, so the next look is quick
     float value(int64_t frame) const noexcept;
@@ -261,6 +274,8 @@ class Session {
   void mix(size_t track, float* out, int frames) noexcept;
   bool heard(size_t track, bool anySolo) const noexcept;
   void block(const float* in, float* out, int frames) noexcept;
+  void mouth(const float* in, float* out, int frames) noexcept;
+  void hands(float* out, int frames, int64_t at) noexcept;
   void clicks(int64_t frame, float* out, int frames, float gain) noexcept;
   bool fillAround();                                       // disk thread, while following
   void followed(float* out, int frames) noexcept;          // audio thread, while following
@@ -271,6 +286,12 @@ class Session {
   int64_t loopFrom_ = 0, loopTo_ = 0;  // loopTo_ is 0 without a loop
   std::vector<std::unique_ptr<Track>> tracks_;
   Chain whole_;  // effects on the whole song
+  std::unique_ptr<Lanes> wholeLanes_;  // audio thread, once published
+  std::atomic<Lanes*> newWhole_{nullptr}, oldWhole_{nullptr};
+  std::unique_ptr<Chain> fingers_; int handTrack_ = -1; float handLeft_ = 0, handRight_ = 0;  // what is played on an instrument, through the track it belongs to
+  std::unique_ptr<Chain> mouth_;  // those of the track that is sung on
+  int mouthTrack_ = -1;
+  float mouthLeft_ = 0, mouthRight_ = 0;
   std::vector<float> diskMix_, diskMono_;
   std::vector<float> scratch_, dry_, old_;
   float master_ = 0, fade_ = 1;

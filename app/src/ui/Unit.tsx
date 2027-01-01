@@ -6,33 +6,21 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Image, PanResponder, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
-import { placeOf, valueAt, type Knob, type Unit } from '../effects';
+import { EQ_BANDS, placeOf, valueAt, type Knob, type Unit } from '../effects';
 import { engine, type Seen } from '../engine';
 import type { Effect } from '../format';
 import { gentle } from '../scroll';
 import { useStudio } from '../studio';
-import { FADER, GLOW, HUB, PLATE, REEL, SPOTS, TALL } from './art';
+import { DRUM, FADER, GLOW, HORN, HUB, PLATE, REEL, SPOTS, TALL } from './art';
 import { Txt } from './parts';
+import { dbOf, NOTHING, useSeen } from './seen';
 import { C } from './theme';
 
 // A unit as it stands in a studio. Its knobs turn under the finger, and its
 // needles, lamps and screens show what the engine is doing to the sound.
 
 type Params = Record<string, number>;
-const NOTHING: Seen = { fresh: false, reduction: 0, peak: 0, bands: '', sides: '' };
-/** What leaves the unit that is open, about fifteen times a second while the song plays. */
-function useSeen(): Seen {
-  const playing = useStudio().mode !== 'stopped', [seen, setSeen] = useState(NOTHING);
-  useEffect(() => {
-    if (!playing) { setSeen(NOTHING); return; }
-    let quiet = 0;
-    const t = setInterval(() => { const s = engine.seen(); if (s.fresh) { quiet = 0; setSeen(s); } else if (++quiet === 6) setSeen(NOTHING); }, 66);
-    return () => clearInterval(t);
-  }, [playing]);
-  return seen;
-}
 const hex = (s: string, i: number) => parseInt(s.slice(2 * i, 2 * i + 2), 16);
-const dbOf = (v: number) => 20 * Math.log10(Math.max(1e-6, v));
 /** The loudest on each side. */
 const sidesOf = (s: Seen): [number, number] => { let l = 0, r = 0; for (let i = 0; i < s.sides.length / 4; i++) { l = Math.max(l, Math.abs(hex(s.sides, 2 * i) / 127.5 - 1)); r = Math.max(r, Math.abs(hex(s.sides, 2 * i + 1) / 127.5 - 1)); } return [l, r]; };
 
@@ -98,6 +86,31 @@ function Glow({ W, unit, value }: { W: number; unit: 'heat' | 'space'; value: nu
   return <Animated.Image source={GLOW[unit]!} fadeDuration={0} style={{ position: 'absolute', left: 0, top: 0, width: W, height: W * TALL, opacity }} />;
 }
 
+/** The horn and the drum turn against each other, and need their time to change speed. */
+function Rotors({ W, speed }: { W: number; speed: number }) {
+  const playing = useStudio().mode !== 'stopped', horn = useRef(new Animated.Value(0)).current, drum = useRef(new Animated.Value(0)).current, at = useRef([0, 0]);
+  useEffect(() => {
+    const ids = [horn, drum].map((v, i) => v.addListener(({ value }) => { at.current[i] = value; }));
+    const pace = !playing ? 0 : speed === 1 ? 6.7 : speed === 0 ? 0.83 : 0;
+    // Each turn is its own move, a little quicker or slower than the one before. At full speed it is shown at a third, which the eye follows.
+    let here = true, now = 0;
+    const turn = (v: Animated.Value, way: number, heavy: number) => { let mine = now; const step = () => { if (!here) return; mine += (pace * (pace > 2 ? 0.34 : 1) * (way < 0 ? 0.85 : 1) - mine) * heavy; if (mine < 0.02) { setTimeout(step, 200); return; } const from = at.current[way > 0 ? 0 : 1]; Animated.timing(v, { toValue: from + way * 0.25, duration: 250 / mine, easing: Easing.linear, useNativeDriver: true }).start(({ finished }) => { if (finished) step(); }); }; step(); };
+    turn(horn, 1, 0.35); turn(drum, -1, 0.18);
+    return () => { here = false; horn.stopAnimation(); drum.stopAnimation(); horn.removeListener(ids[0]); drum.removeListener(ids[1]); };
+  }, [playing, speed]);
+  return <>{SPOTS.rotary.reel!.map(({ at: [x, y], r }, i) => { const size = r * W * 2 * (3.4 / 3.24); return <Animated.Image key={x} source={i ? DRUM : HORN} fadeDuration={0} style={{ position: 'absolute', left: x * W - size / 2, top: y * W - size / 2, width: size, height: size, transform: [{ rotate: (i ? drum : horn).interpolate({ inputRange: [-1000, 1000], outputRange: ['-360000deg', '360000deg'] }) }] }} />; })}</>;
+}
+/** The sound in three colours: what each band holds on its own. */
+function Three({ W, p, seen }: { W: number; p: Params; seen: Seen }) {
+  const { at: [x, y], w, h } = SPOTS.bands.screen![0], X = (x + 0.012) * W, Y = (y + 0.012) * W, wide = (w - 0.024) * W, high = (h - 0.024) * W, rows = ['', '', ''], dim = ['', '', ''], N = 24, ROW = 15, a = Math.log(40), b = Math.log(16000);
+  for (let i = 0; i < N; i++) {
+    const v = seen.bands ? Math.max(hex(seen.bands, 2 * i), hex(seen.bands, 2 * i + 1)) / 255 : 0, hz = Math.exp(a + ((b - a) * (i + 0.5)) / N), k = hz < p.lowHz ? 0 : hz < p.highHz ? 1 : 2, lit = Math.round(Math.max(0, (v - 0.15) / 0.85) * ROW), cw = wide / N, ch = high / ROW;
+    for (let j = 0; j < ROW; j++) { const box = `M${(X + i * cw + 0.8).toFixed(1)} ${(Y + high - (j + 1) * ch + 0.8).toFixed(1)}h${(cw - 1.6).toFixed(1)}v${(ch - 1.6).toFixed(1)}h${(1.6 - cw).toFixed(1)}z`; if (j < lit) rows[k] += box; else dim[k] += box; }
+  }
+  const ink = ['#3D7BFF', '#66FF00', '#FFB01F'];
+  return <Svg width={W} height={W * TALL} style={StyleSheet.absoluteFill}>{ink.map((c, i) => [<Path key={`${c}d`} d={dim[i] || 'M0 0'} fill={c} fillOpacity={0.13} />, <Path key={c} d={rows[i] || 'M0 0'} fill={c} />])}</Svg>;
+}
+
 // ---- The equaliser draws what it does ----
 
 const LOW = 20, HIGH = 20000, REACH = 21; // dB up and down
@@ -106,15 +119,18 @@ const across = (hz: number) => Math.log(hz / LOW) / Math.log(HIGH / LOW), hzAt =
 export function eqAt(p: Params, hz: number): number {
   const rate = 48000, w = (2 * Math.PI * hz) / rate, c1 = Math.cos(w), s1 = Math.sin(w), c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
   const size = (b0: number, b1: number, b2: number, a0: number, a1: number, a2: number) => 10 * Math.log10(((b0 + b1 * c1 + b2 * c2) ** 2 + (b1 * s1 + b2 * s2) ** 2) / ((a0 + a1 * c1 + a2 * c2) ** 2 + (a1 * s1 + a2 * s2) ** 2) + 1e-12);
-  const cut = () => { const o = (2 * Math.PI * p.lowCutHz) / rate, c = Math.cos(o), al = Math.sin(o) / (2 * 0.7071); return size((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al); };
-  const peak = () => { const A = 10 ** (p.midGainDb / 40), o = (2 * Math.PI * p.midHz) / rate, c = Math.cos(o), al = Math.sin(o) / (2 * p.midQ); return size(1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A); };
-  const shelf = (at: number, db: number, high: boolean) => { const A = 10 ** (db / 40), o = (2 * Math.PI * at) / rate, c = Math.cos(o), k = 2 * Math.sqrt(A) * (Math.sin(o) / 2) * Math.SQRT2, s = high ? -1 : 1; return size(A * (A + 1 - s * (A - 1) * c + k), s * 2 * A * (A - 1 - s * (A + 1) * c), A * (A + 1 - s * (A - 1) * c - k), A + 1 + s * (A - 1) * c + k, -s * 2 * (A - 1 + s * (A + 1) * c), A + 1 + s * (A - 1) * c - k); };
-  return cut() + shelf(160, p.lowGainDb, false) + peak() + shelf(7000, p.highGainDb, true);
+  const cut = (hz0: number, q: number, high: boolean) => { const o = (2 * Math.PI * hz0) / rate, c = Math.cos(o), al = Math.sin(o) / (2 * q); return high ? size((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, -2 * c, 1 - al) : size((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al); };
+  const bell = (at: number, db: number, q: number) => { if (!db) return 0; const A = 10 ** (db / 40), o = (2 * Math.PI * at) / rate, c = Math.cos(o), al = Math.sin(o) / (2 * q); return size(1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A); };
+  const shelf = (at: number, db: number, high: boolean) => { if (!db) return 0; const A = 10 ** (db / 40), o = (2 * Math.PI * at) / rate, c = Math.cos(o), k = 2 * Math.sqrt(A) * (Math.sin(o) / 2) * Math.SQRT2, s = high ? -1 : 1; return size(A * (A + 1 - s * (A - 1) * c + k), s * 2 * A * (A - 1 - s * (A + 1) * c), A * (A + 1 - s * (A - 1) * c - k), A + 1 + s * (A - 1) * c + k, -s * 2 * (A - 1 + s * (A + 1) * c), A + 1 + s * (A - 1) * c - k); };
+  const low = p.steep >= 0.5 ? cut(p.lowCutHz, 0.5412, false) + cut(p.lowCutHz, 1.3066, false) : cut(p.lowCutHz, 0.7071, false);
+  return low + shelf(p.lowHz, p.lowGainDb, false) + bell(p.midHz, p.midGainDb, p.midQ) + shelf(p.highHz, p.highGainDb, true) + (p.highCutHz < 19900 ? cut(p.highCutHz, 0.7071, true) : 0) + bell(p.aHz, p.aDb, p.aQ) + bell(p.bHz, p.bDb, p.bQ) + bell(p.cHz, p.cDb, p.cQ);
 }
 const screen = () => { const { at: [x, y], w, h } = SPOTS.eq.screen![0]; return { x, y, w, h }; };
-/** Four places to take hold of: the cut, the low end, the middle and the top. */
-const nodesOf = (p: Params): { hz: number; db: number }[] => [{ hz: Math.max(24, p.lowCutHz), db: 0 }, { hz: 110, db: p.lowGainDb }, { hz: p.midHz, db: p.midGainDb }, { hz: 11000, db: p.highGainDb }];
-function Curve({ W, p, seen, held }: { W: number; p: Params; seen: Seen; held: number }) {
+/** Eight places to take hold of, in the order of EQ_BANDS. What does nothing waits on the middle line, small and dark. */
+const nodesOf = (p: Params): { hz: number; on: boolean }[] => EQ_BANDS.map((b) => { const at = p[b.hz], on = b.db ? p[b.db] !== 0 : b.n === 1 ? at > 21 : at < 19900; return { hz: b.n === 1 ? Math.max(24, at) : b.n === 5 ? Math.min(17500, at) : b.n === 2 ? at * 0.62 : b.n === 4 ? Math.min(16000, at * 1.5) : at, on }; });
+/** Where the handle of a band stands, as shares of the width of the picture. */
+const nodeAt = (p: Params, i: number): [number, number] => { const m = screen(), n = nodesOf(p)[i]; return [m.x + across(n.hz) * m.w, m.y + m.h / 2 - (Math.max(-REACH, Math.min(REACH, eqAt(p, n.hz))) / REACH) * (m.h / 2)]; };
+function Curve({ W, p, seen, held, band }: { W: number; p: Params; seen: Seen; held: number; /** The band whose knobs stand under the picture. */ band: number }) {
   const { x, y, w, h } = screen(), X = x * W, Y = y * W, wide = w * W, high = h * W, up = (db: number) => Y + high / 2 - (Math.max(-REACH, Math.min(REACH, db)) / REACH) * (high / 2 - 3);
   const line = useMemo(() => { let d = ''; for (let i = 0; i <= 90; i++) d += `${i ? 'L' : 'M'}${(X + (wide * i) / 90).toFixed(1)} ${up(eqAt(p, hzAt(i / 90))).toFixed(1)}`; return d; }, [p, W]);
   let bars = '';
@@ -123,7 +139,7 @@ function Curve({ W, p, seen, held }: { W: number; p: Params; seen: Seen; held: n
     <Svg width={W} height={W * TALL} style={StyleSheet.absoluteFill} pointerEvents="none">
       {bars ? <Path d={bars} fill="#2B7A12" /> : null}<Rect x={X} y={up(0) - 0.5} width={wide} height={1} fill="rgba(255,255,255,0.22)" />
       <Path d={line} stroke={C.brand} strokeWidth={2.8} strokeLinejoin="round" fill="none" />
-      {nodesOf(p).map((n, i) => { const cx = X + across(n.hz) * wide, cy = up(eqAt(p, n.hz)); return i === held ? <Circle key={i} cx={cx} cy={cy} r={11} fill={C.white} /> : <Circle key={i} cx={cx} cy={cy} r={7} fill="#0B2A03" stroke={C.white} strokeWidth={2.4} />; })}
+      {nodesOf(p).map((n, i) => { const cx = X + across(n.hz) * wide, cy = up(eqAt(p, n.hz)); return i === held ? <Circle key={i} cx={cx} cy={cy} r={11} fill={C.white} /> : i === band ? <Circle key={i} cx={cx} cy={cy} r={7.5} fill={C.white} stroke="#0B2A03" strokeWidth={2.4} /> : n.on ? <Circle key={i} cx={cx} cy={cy} r={6.5} fill="#0B2A03" stroke={C.white} strokeWidth={2.2} /> : <Circle key={i} cx={cx} cy={cy} r={4.5} fill="#0B1408" stroke="rgba(255,255,255,0.5)" strokeWidth={1.6} />; })}
     </Svg>
   );
 }
@@ -136,15 +152,15 @@ type Hold = { kind: 'knob' | 'fader'; at: number } | { kind: 'node' | 'taps'; at
  * `onTurn` gets the settings while the finger moves and once more, with `done`,
  * when it lifts. A finger beside the knobs is left to the page.
  */
-export function UnitPicture({ unit, effect, W, bpm, onTurn, onSwitch }: { unit: Unit; effect: Effect; W: number; bpm: number; onTurn: (p: Params, done: boolean) => void; onSwitch: () => void }) {
+export function UnitPicture({ unit, effect, W, bpm, band = 0, onBand, onTurn, onSwitch }: { /** The chosen band of the equaliser. */ band?: number; onBand?: (i: number) => void; unit: Unit; effect: Effect; W: number; bpm: number; onTurn: (p: Params, done: boolean) => void; onSwitch: () => void }) {
   const seen = useSeen(), spots = SPOTS[unit.id], [live, setLive] = useState<Params | null>(null), [held, setHeld] = useState<Hold | null>(null);
   const p = live ?? effect.params, on = effect.enabled, set = unit.id === 'gate' ? spots.fader! : spots.knob!;
-  const act = useRef({ p: effect.params, unit, W, onTurn, onSwitch }); act.current = { p: effect.params, unit, W, onTurn, onSwitch };
+  const act = useRef({ p: effect.params, unit, W, band, onBand, onTurn, onSwitch }); act.current = { p: effect.params, unit, W, band, onBand, onTurn, onSwitch };
   const hands = useMemo(() => {
     let hold: Hold | null = null, now: Params = {}, place = 0, tick = 0, dx = 0, dy = 0, time = 0, tapped = { at: 0, what: '' }, lamp = -1, page = { x: 0, y: 0 };
     const find = (x: number, y: number): Hold | null => {
       const { unit: q, W: w, p: v } = act.current, s = SPOTS[q.id];
-      if (q.id === 'eq') { const m = screen(); if (y < m.y + m.h + 0.02) { let best = -1, near = 0.11; nodesOf(v).forEach((n, i) => { const d = Math.hypot(m.x + across(n.hz) * m.w - x, m.y + m.h / 2 - (Math.max(-REACH, Math.min(REACH, eqAt(v, n.hz))) / REACH) * (m.h / 2) - y); if (d < near) { near = d; best = i; } }); return best < 0 ? null : { kind: 'node', at: best }; } }
+      if (q.id === 'eq') { const m = screen(); if (y < m.y + m.h + 0.02) { let best = -1, near = 0.11; nodesOf(v).forEach((n, i) => { const [nx, ny] = nodeAt(v, i), d = Math.hypot(nx - x, ny - y) * (i === act.current.band ? 0.6 : n.on ? 0.85 : 1); if (d < near) { near = d; best = i; } }); return best < 0 ? null : { kind: 'node', at: best }; } }
       if (q.id === 'taps') { const m = SPOTS.taps.screen![0]; if (y < m.at[1] + m.h + 0.01) return { kind: 'taps', at: Number(tapAt(x, y).key.slice(3)) - 1 }; }
       if (s.fader) { const i = s.fader.findIndex((f) => Math.abs(f.at[0] - x) < 0.085 && y < f.at[1] + 0.07 && y > f.at[1] - f.h - 0.07); return i < 0 ? null : { kind: 'fader', at: i }; }
       let best = -1, near = 1e9; s.knob!.forEach((n, i) => { const d = Math.hypot(n.at[0] - x, n.at[1] - y); if (d < Math.max(n.r * 1.35, 22 / w + n.r) && d / n.r < near) { near = d / n.r; best = i; } });
@@ -162,6 +178,7 @@ export function UnitPicture({ unit, effect, W, bpm, onTurn, onSwitch }: { unit: 
         now = act.current.p; dx = dy = 0; time = Date.now(); page = { x: e.nativeEvent.locationX, y: e.nativeEvent.locationY };
         if (!hold) return;
         setHeld(hold);
+        if (hold.kind === 'node') act.current.onBand?.(hold.at);
         if (hold.kind === 'taps') { engine.feel(); draw(page.x, page.y); return; }
         if (hold.kind !== 'node') { place = placeOf(knob(), now[knob().key]); tick = Math.round(place * 20); }
       },
@@ -172,7 +189,8 @@ export function UnitPicture({ unit, effect, W, bpm, onTurn, onSwitch }: { unit: 
         if (hold.kind === 'node') {
           if (Math.hypot(g.dx, g.dy) < 3) return;
           const m = screen(), x = Math.max(0, Math.min(1, ((page.x + g.dx) / w - m.x) / m.w)), db = Math.max(-18, Math.min(18, (((m.y + m.h / 2) - (page.y + g.dy) / w) / (m.h / 2)) * REACH));
-          if (hold.at === 0) change({ ...now, lowCutHz: Math.max(20, Math.min(400, hzAt(x))) }); else if (hold.at === 1) change({ ...now, lowGainDb: db }); else if (hold.at === 2) change({ ...now, midHz: Math.max(200, Math.min(8000, hzAt(x))), midGainDb: db }); else change({ ...now, highGainDb: db });
+          const b = EQ_BANDS[hold.at], n = act.current.unit.knobs.find((o) => o.key === b.hz)!, place = b.n === 2 ? hzAt(x) / 0.62 : b.n === 4 ? hzAt(x) / 1.5 : hzAt(x);
+          change({ ...now, [b.hz]: Math.max(n.min, Math.min(n.max, b.n === 5 && x > 0.97 ? n.max : place)), ...(b.db ? { [b.db]: Math.abs(db) < 0.35 ? 0 : db } : {}) });
           return;
         }
         if (Math.hypot(g.dx, g.dy) < 3) return;
@@ -191,7 +209,7 @@ export function UnitPicture({ unit, effect, W, bpm, onTurn, onSwitch }: { unit: 
         if (!twice) return;
         // Two taps put it back to where it does nothing special.
         engine.feel();
-        const all = act.current.unit.knobs, back: Params = hold.kind !== 'node' ? { [knob().key]: knob().rest } : hold.at === 0 ? { lowCutHz: 20 } : hold.at === 1 ? { lowGainDb: 0 } : hold.at === 2 ? { midGainDb: 0, midHz: all.find((n) => n.key === 'midHz')!.rest } : { highGainDb: 0 };
+        const all = act.current.unit.knobs, back: Params = hold.kind !== 'node' ? { [knob().key]: knob().rest } : Object.fromEntries([EQ_BANDS[hold.at].hz, EQ_BANDS[hold.at].db, EQ_BANDS[hold.at].q].flatMap((key) => (key ? [[key, all.find((n) => n.key === key)!.rest]] : [])));
         change({ ...now, ...back }, true);
       },
       onPanResponderTerminate: () => { setHeld(null); if (hold) change(now, true); },
@@ -219,7 +237,9 @@ export function UnitPicture({ unit, effect, W, bpm, onTurn, onSwitch }: { unit: 
         {(unit.id === 'echo' || unit.id === 'tape') && <Reels unit={unit.id} W={W} time={on ? p.timeMs : 9000} />}
         {unit.id === 'pingpong' && <Ball W={W} time={p.timeMs} on={on} />}
         {unit.id === 'taps' && <TapBars W={W} p={p} held={held?.kind === 'taps' ? held.at : -1} />}
-        {unit.id === 'eq' && <Curve W={W} p={p} seen={on ? seen : NOTHING} held={held?.kind === 'node' ? held.at : -1} />}
+        {unit.id === 'eq' && <Curve W={W} p={p} seen={on ? seen : NOTHING} held={held?.kind === 'node' ? held.at : -1} band={band} />}
+        {unit.id === 'bands' && <Three W={W} p={p} seen={on ? seen : NOTHING} />}
+        {unit.id === 'rotary' && <Rotors W={W} speed={on ? Math.round(p.speed) : 2} />}
         {spots.ring && <Rings W={W} unit={unit} p={p} on={on} />}
         {unit.id !== 'gate' && spots.knob!.map((n, i) => unit.knobs[i] && <Pointer key={i} W={W} n={n} at={placeOf(unit.knobs[i], p[unit.knobs[i].key])} />)}
         {spots.fader?.map((f, i) => { const w = 0.136 * W, h = w * (1.8 / 1.4); return <Image key={i} source={FADER} fadeDuration={0} style={{ position: 'absolute', left: f.at[0] * W - w / 2, top: (f.at[1] - f.h * placeOf(unit.knobs[i], p[unit.knobs[i].key])) * W - h / 2, width: w, height: h }} />; })}

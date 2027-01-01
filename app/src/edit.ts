@@ -201,6 +201,9 @@ function edit(p: Project, id: string, f: (g: TakeGroup) => TakeGroup[]): Project
   return mapTrack(p, found.track.id, (t) => f(found.region.group).reduce((x, g) => write(p, x, g), erase(t, id)));
 }
 
+/** Another inside for a clip, in the same place. */
+export const putGroup = (p: Project, id: string, g: TakeGroup): Project => edit(p, id, () => [g]);
+
 const EDGE = 240; // 5 ms, so a cut never clicks
 /** What of a clip lies between two places, with a soft edge where it was cut. Nothing when that is too short to be heard. */
 function piece(g: TakeGroup, from: number, to: number, id = g.id): TakeGroup[] {
@@ -222,6 +225,13 @@ export function layPieces(p: Project, blocks: { from: number; to: number; at: nu
     const groups = blocks.flatMap((b) => all.flatMap((g) => piece(g, b.from, b.to)).map((g) => { const id = used.has(g.id) ? newId('c') : g.id; used.add(id); return slide({ ...g, id }, b.at - b.from); }));
     return groups.reduce((x, g) => write(p, x, g), { ...t, clips: t.clips.filter((c) => c.type !== 'audio'), takeGroups: [] } as Track);
   }) };
+}
+/** Another version of the same sound in the place of a clip. One that was not cut becomes as long as the new one. */
+export function swapSound(p: Project, id: string, asset: Asset): Project {
+  const f = findRegion(p, id);
+  if (!f) return p;
+  const old = p.assets.find((a) => a.id === f.region.clips.find((c) => c.type === 'audio')?.asset), q = { ...p, assets: [...p.assets, asset] };
+  return edit(q, id, (g) => { const whole = !!old && g.lengthFrames >= old.frames - 480 && g.takes.length === 1, length = whole ? asset.frames : Math.min(g.lengthFrames, Math.max(480, g.takes[0].atFrame + asset.frames - g.startFrame)); return [{ ...g, lengthFrames: length, takes: g.takes.map((k) => (k.asset === old?.id ? { ...k, asset: asset.id } : k)) }]; });
 }
 /** Puts other sounds in the place of the takes of a clip. Where it lies and what is heard of it stays. */
 export const setTakes = (p: Project, id: string, f: (k: Take) => Take): Project => edit(p, id, (g) => [{ ...g, takes: g.takes.map(f) }]);
@@ -325,7 +335,8 @@ export const deleteRegions = (p: Project, ids: string[]): Project => ids.reduce(
 export interface Merge { trackId: string; start: number; end: number; ids: string[]; song: Project; mono: boolean; joined?: Project }
 export function mergePlan(p: Project, ids: string[]): Merge | null {
   const found = ids.map((id) => findRegion(p, id)).filter((f) => !!f), track = found[0]?.track;
-  if (found.length < 2 || !track || found.some((f) => f.track !== track)) return null;
+  // One clip is enough when it is put together from several takes.
+  if ((found.length < 2 && (found[0]?.region.clips.length ?? 0) < 2) || !track || found.some((f) => f.track !== track)) return null;
   const list = found.map((f) => f.region).sort((a, b) => a.start - b.start), start = list[0].start, end = Math.max(...list.map((r) => r.end)), keep = new Set(list.map((r) => r.id));
   const only: Track = { ...track, gainDb: 0, pan: 0, mute: false, solo: false, effects: [], automation: [], clips: track.clips.filter((c) => c.type === 'audio' && keep.has(c.group ?? c.id)), takeGroups: track.takeGroups.filter((g) => keep.has(g.id)) };
   delete only.tune; delete only.out; delete only.sends;
@@ -443,12 +454,14 @@ export function treatRegion(p: Project, id: string, want: Treatment, fileFor: (i
   return { project: cutUnder(edit({ ...p, assets }, id, (x) => [{ ...x, lengthFrames: long, fadeInFrames: fades[0], fadeOutFrames: fades[1], ...(flip ? { fadeInShape: x.fadeOutShape, fadeOutShape: x.fadeInShape } : {}), takes, parts }]), [id]), renders };
 }
 /** Made sounds that no clip uses. They can be made again at any time. */
+/** Sounds worked out from others, which can be made again. */
+export const isMade = (a: Asset): boolean => !!(a.origin || a.aligned || a.keys || a.slices || a.warp || a.part);
 export function unusedSounds(p: Project, others: Project[] = []): Asset[] {
-  const used = new Set([p, ...others].flatMap((x) => x.tracks.flatMap((t) => [...t.clips.map((c) => (c.type === 'audio' ? c.asset : '')), ...t.takeGroups.flatMap((g) => g.takes.map((k) => k.asset))])));
-  // What an aligned voice was made from is kept with it, so it can always go back.
-  for (const x of [p, ...others]) for (const a of x.assets) if (a.aligned && used.has(a.id)) used.add(a.aligned.asset);
-  for (const x of [p, ...others]) for (const a of x.assets) if (a.origin && used.has(a.id)) { used.add(a.origin.asset); const b = x.assets.find((y) => y.id === a.origin!.asset); if (b?.aligned) used.add(b.aligned.asset); }
-  return p.assets.filter((a) => (a.origin || a.aligned) && !used.has(a.id));
+  const used = new Set([p, ...others].flatMap((x) => [...x.tracks, ...(x.orders ?? []).flatMap((o) => o.held?.tracks ?? [])].flatMap((t) => [...t.clips.map((c) => (c.type === 'audio' ? c.asset : '')), ...t.takeGroups.flatMap((g) => g.takes.map((k) => k.asset))])));
+  // What a sound was made from is kept with it, so it can always go back or be opened again. And what that was made from.
+  const from = (a: Asset): string[] => [a.aligned?.asset, a.origin?.asset, a.keys?.piece?.asset, a.slices?.piece.asset, a.warp?.asset, ...(a.part?.ins.zones ?? []).map((z) => z.asset)].filter((x): x is string => !!x), by = new Map([p, ...others].flatMap((x) => x.assets.map((a) => [a.id, a] as const)));
+  for (const open = [...used]; open.length;) for (const x of from(by.get(open.pop()!) ?? ({} as Asset))) if (!used.has(x)) { used.add(x); open.push(x); }
+  return p.assets.filter((a) => isMade(a) && !used.has(a.id));
 }
 /** Moves a clip by a few samples. At the start of the song there is nothing before it, so its sound slides under its edge. */
 export const nudgeRegion = (p: Project, id: string, frames: number): Project => edit(p, id, (g) => {

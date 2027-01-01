@@ -99,6 +99,17 @@ bool parseEdits(const std::string& text, std::vector<NoteEdit>& out) {
   return true;
 }
 
+bool parseChords(const std::string& text, std::vector<TuneChord>& out) {
+  out.clear();
+  for (const char* c = text.c_str(); *c;) {
+    double v[3];
+    for (double& x : v) { char* stop = nullptr; x = std::strtod(c, &stop); if (stop == c || !std::isfinite(x)) return false; c = *stop ? stop + 1 : stop; }
+    if (!out.empty() && int64_t(v[0]) <= out.back().frame) return false;
+    const auto some = [](double x) { const unsigned m = unsigned(std::clamp(x, 0.0, 4095.0)); return m ? m : 0xFFFu; };
+    out.push_back({int64_t(v[0]), some(v[1]), some(v[2])});
+  }
+  return true;
+}
 bool parseMoves(const std::string& text, std::vector<TuneMove>& out) {
   out.clear();
   const char* c = text.c_str();
@@ -112,8 +123,17 @@ bool parseMoves(const std::string& text, std::vector<TuneMove>& out) {
   return true;
 }
 
-TunePlan::TunePlan(std::shared_ptr<const PitchTrack> pitch, const TuneSettings& s, std::vector<NoteEdit> edits, const std::vector<TuneMove>& moves) : pitch_(std::move(pitch)) {
+TunePlan::TunePlan(std::shared_ptr<const PitchTrack> pitch, const TuneSettings& s, std::vector<NoteEdit> edits, const std::vector<TuneMove>& moves, const std::vector<TuneChord>& chords) : pitch_(std::move(pitch)) {
   const size_t looks = pitch_->hz.size();
+  // The notes that are allowed at each look: the same ones all the way, or those of the chord that sounds.
+  std::vector<uint16_t> own, rest_;
+  if (!chords.empty()) {
+    own.assign(looks, uint16_t(s.notes)); rest_ = own;
+    size_t k = 0;
+    for (size_t h = 0; h < looks; ++h) { const int64_t f = int64_t(h) * kHop; while (k < chords.size() && chords[k].frame <= f) ++k; if (k) { own[h] = uint16_t(chords[k - 1].lead); rest_[h] = uint16_t(chords[k - 1].others); } }
+  }
+  const auto ownAt = [&](size_t h) { return own.empty() ? s.notes : unsigned(own[h]); };
+  const auto restAt = [&](size_t h) { return rest_.empty() ? s.notes : unsigned(rest_[h]); };
   const float off = s.cents / 100;
   in_.assign(looks, 0); out_.assign(looks, 0);
   double tone = std::pow(2.0, double(s.tone) / 12);
@@ -159,15 +179,16 @@ TunePlan::TunePlan(std::shared_ptr<const PitchTrack> pitch, const TuneSettings& 
     const int first = std::max(0, int(under) - 12), kNotes = std::min(127, int(over) + 12) - first + 1;
     back.assign((e - h) * size_t(kNotes), 0);
     next.assign(size_t(kNotes), 0); cost.assign(size_t(kNotes), 0);
-    for (int m = 0; m < kNotes; ++m) if (!allowed(s.notes, first + m)) cost[size_t(m)] = 1e9f;
+    for (int m = 0; m < kNotes; ++m) if (!allowed(ownAt(h), first + m)) cost[size_t(m)] = 1e9f;
     for (size_t k = h; k < e; ++k) {
       const float kLeave = 3.5f + 7.5f * easy(k);
+      const unsigned mask = ownAt(k);
       const int cheap = int(std::min_element(cost.begin(), cost.end()) - cost.begin());
       for (int m = 0; m < kNotes; ++m) {
         const bool stay = cost[size_t(m)] <= cost[size_t(cheap)] + kLeave;
         back[(k - h) * size_t(kNotes) + size_t(m)] = int16_t(stay ? m : cheap);
         const float far = weight[k] ? std::min(4.0f, std::fabs(calm[k] - off - float(first + m))) : 0;
-        next[size_t(m)] = !allowed(s.notes, first + m) ? 1e9f : (stay ? cost[size_t(m)] : cost[size_t(cheap)] + kLeave) + far;
+        next[size_t(m)] = !allowed(mask, first + m) ? 1e9f : (stay ? cost[size_t(m)] : cost[size_t(cheap)] + kLeave) + far;
       }
       cost.swap(next);
     }
@@ -254,7 +275,7 @@ TunePlan::TunePlan(std::shared_ptr<const PitchTrack> pitch, const TuneSettings& 
     std::vector<float> to(looks, 0.0f), midi(looks, 0.0f);
     for (size_t h = 0; h < looks; ++h) if (weight[h]) {
       const float from = still[h] ? std::round(in_[h] - off) : goal[h];
-      to[h] = std::fabs(v.interval) < 0.5f || std::fabs(std::fmod(v.interval, 12.0f)) < 0.01f ? from + v.interval : float(nearest(s.notes, from + v.interval - 0.01));
+      to[h] = std::fabs(v.interval) < 0.5f || std::fabs(std::fmod(v.interval, 12.0f)) < 0.01f ? from + v.interval : float(nearest(restAt(h), from + v.interval - 0.01));
     }
     std::vector<float> c(looks, 0.0f);
     for (size_t h = 0; h < looks; ++h) if (weight[h]) c[h] = to[h] + off - in_[h];
@@ -406,9 +427,11 @@ std::shared_ptr<const TunePlan> planFor(const std::string& pitch, const std::str
   }
   if (!track) track = loadPitch(pitch);
   TuneSettings s; std::vector<NoteEdit> e; std::vector<TuneMove> m;
-  const size_t bar = std::min(edits.find('|'), edits.size());
-  if (!track || !parseTune(tune, s) || !parseEdits(edits.substr(0, bar), e) || !parseMoves(bar < edits.size() ? edits.substr(bar + 1) : "", m)) return nullptr;
-  auto plan = std::make_shared<const TunePlan>(track, s, std::move(e), m);
+  // Notes placed by hand | knobs that move | chords that change.
+  std::vector<TuneChord> c;
+  const size_t bar = std::min(edits.find('|'), edits.size()), bar2 = bar < edits.size() ? std::min(edits.find('|', bar + 1), edits.size()) : edits.size();
+  if (!track || !parseTune(tune, s) || !parseEdits(edits.substr(0, bar), e) || !parseMoves(bar < edits.size() ? edits.substr(bar + 1, bar2 - bar - 1) : "", m) || !parseChords(bar2 < edits.size() ? edits.substr(bar2 + 1) : "", c)) return nullptr;
+  auto plan = std::make_shared<const TunePlan>(track, s, std::move(e), m, c);
   std::lock_guard<std::mutex> lock(mutex);
   if (kept.size() >= 24) kept.erase(kept.begin());
   kept.push_back({pitch, name, track, plan});
