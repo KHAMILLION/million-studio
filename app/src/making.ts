@@ -308,10 +308,12 @@ export const putDrum = (id: string): Promise<string> => putMade({ name: drumName
 /** What somebody took out of the library for a pad or for the sampler. */
 export interface Picked { name: string; drum?: string; asset?: string }
 export const picking: { title: string; take: ((x: Picked) => void) | null } = { title: '', take: null };
-export function pickSound(title: string, take: (x: Picked) => void): void { picking.title = title; picking.take = take; studio().set({ tab: 'tracks', page: 'library' }); }
+export function pickSound(title: string, take: (x: Picked) => void): void { picking.title = title; picking.take = take; studio().set({ tab: 'tracks', page: 'library', inner: 'pick' }); } // a place of its own, so Back leads to the page that asks
 export async function pickBrought(x: Brought): Promise<void> {
   const st = studio(), take = picking.take; if (!take) return;
-  await st.run('', async () => { const a = await intoSong(x); if (!song().assets.some((y) => y.id === a.id)) st.edit({ ...song(), assets: [...song().assets, a] }, '', { sound: false, undo: false }); picking.take = null; st.hushSound(); st.back(); setTimeout(() => take({ name: x.name, asset: a.id }), 0); });
+  await st.run('', async () => { const a = await intoSong(x); if (!song().assets.some((y) => y.id === a.id)) st.edit({ ...song(), assets: [...song().assets, a] }, '', { sound: false, undo: false }); picking.take = null; st.hushSound();
+    // It is put where it belongs first. The page that asked reads it when it comes back.
+    take({ name: x.name, asset: a.id }); st.back(); });
 }
 /** The chosen clip as a sound of an instrument: its file as it is, and where in it the clip begins and ends. */
 export function soundOfClip(id: string): { asset: Asset; start: number; end: number; name: string } | null { const f = E.findRegion(song(), id), c = f?.region.clips.find((x) => x.type === 'audio'), a = assetOfClip(song(), id); return f && a && c?.type === 'audio' ? { asset: a, start: c.sourceStartFrame / a.frames, end: Math.min(1, (c.sourceStartFrame + c.lengthFrames) / a.frames), name: f.track.name } : null; }

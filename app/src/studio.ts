@@ -44,7 +44,7 @@ export type Rack = '' | 'chain' | 'add';
 export interface Fix { trackId: string; start: number; end: number; /** Two places set by hand, not a line that was found. */ punch?: boolean }
 /** The end of a recording that goes on until it is stopped. */
 const OPEN_END = 1e12;
-export type Inner = '' | 'advanced' | 'notes'; // how deep in pitch correction
+export type Inner = '' | 'advanced' | 'notes' | 'pick'; // how deep in pitch correction
 export type Panel = '' | 'sounds' | 'voice' | 'effects' | 'pitch' | 'takes' | 'master' | 'tuner';
 export type Mode = 'stopped' | 'playing' | 'recording';
 /** What can be turned on one clip. While one is open, its sliders stand where the record button was. */
@@ -165,7 +165,7 @@ export class Studio {
     // A tapped empty place is forgotten as soon as anything else is chosen.
     if ('tab' in change && !('page' in change)) change = { ...change, page: '' };
     if (('tab' in change || 'panel' in change || ('trackId' in change && change.trackId !== this.view.trackId)) && !('rack' in change)) change = { ...change, rack: '', unit: '' };
-    if (('tab' in change || 'panel' in change || ('trackId' in change && change.trackId !== this.view.trackId)) && !('inner' in change)) change = { ...change, inner: '' };
+    if (('tab' in change || 'page' in change || 'panel' in change || ('trackId' in change && change.trackId !== this.view.trackId)) && !('inner' in change)) change = { ...change, inner: '' };
     if (change.rack && !this.view.rack) { const t = this.view.project.tracks.find((x) => x.id === (change.trackId ?? this.view.trackId)); this.entry = t ? { id: t.id, track: t } : null; }
     const from = placeOf(this.view);
     if (this.view.strip && !('strip' in change)) { const n = { ...this.view, ...change }; if (n.mixer || (n.tab === 'tracks' && !['voice', 'effects', 'pitch'].includes(n.panel))) change = { ...change, strip: false }; }
