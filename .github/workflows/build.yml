@@ -61,7 +61,7 @@ jobs:
       - name: Vendored code is untouched
         run: python3 tools/verify_vendored.py
       - name: Project rules
-        run: python3 tools/check_rules.py
+        run: python3 tools/check_rules.py && python3 tools/check_hooks.py
       - name: Google Drive code against a stand-in
         run: python3 tools/drive_test.py
       - name: Licence audit

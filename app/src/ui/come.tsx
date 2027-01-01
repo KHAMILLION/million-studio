@@ -28,7 +28,7 @@ export function Come({ children, from, ms, style }: { children: ReactNode; from?
 }
 /** The dark behind something that lies over the screen. */
 export function Shade({ dark }: { dark: number }) {
-  const x = useRef(new Animated.Value(0)).current, clear = useGlass() && useContext(DepthContext) === 0;
+  const x = useRef(new Animated.Value(0)).current, glass = useGlass(), clear = useContext(DepthContext) === 0 && glass;
   useEffect(() => { Animated.timing(x, { toValue: 1, duration: 180, easing: SOFT, useNativeDriver: true }).start(); }, [x]);
   // Behind glass it is only a little darker, or there would be nothing to see through it.
   return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(0,0,0,${clear ? dark * 0.45 : dark})`, opacity: x }]} />;
