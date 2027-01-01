@@ -130,7 +130,7 @@ Result Engine::setSong(const SongSpec& song) {
   return {};
 }
 
-Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int countInBars, bool rounds, bool alone) {
+Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int countInBars, bool rounds, bool alone, bool past) {
   if (ear_) stopLocked();
   trying_ = false;
   prepared_.reset();
@@ -169,6 +169,7 @@ Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int count
     recorder_ = std::move(recorder);
   }
   if (alone) session->runPastEnd = session->silent = true;
+  if (past) { session->runPastEnd = true; session->setCountIn(int64_t(countInBars * std::max(1, song_.beatsPerBar) * kRate * 60.0 / std::clamp(song_.bpm, 20.0, 400.0))); }
   publish(std::move(session));
   return r;
 }
@@ -225,6 +226,13 @@ Result Engine::play(int64_t from) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (recorder_) return Result::fail("Stop recording first");
   return start(from, nullptr);
+}
+
+Result Engine::playOn(int64_t from, int countInBars) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (recorder_) return Result::fail("Stop recording first");
+  if (open_) stopLocked();
+  return start(from, nullptr, std::clamp(countInBars, 0, 4), false, false, true);
 }
 
 void Engine::scrubReady(int64_t from) {

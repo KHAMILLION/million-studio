@@ -1572,6 +1572,24 @@ export class Studio {
     this.begin('playing');
     this.tick({ position: from, mark: from });
   });
+  /** For playing an instrument into the song: counts in from the start of a bar, and goes on behind the end. */
+  playAlong = async (): Promise<number> => {
+    let begun = -1;
+    await this.run('', async () => {
+      if (this.view.mode !== 'stopped') await this.stop();
+      this.settle(); this.hushSound();
+      const one = E.framesPerBar(this.view.project), from = Math.floor(this.clock.position / one + 0.02) * one;
+      engine.setLoop(0, 0);
+      await this.load();
+      // With nothing to play along to, the metronome keeps the time.
+      if (!E.songLength(this.view.project) && !this.view.click) engine.setClick(0.4);
+      await engine.playOn(from, this.view.settings.countInBars ?? 1);
+      this.begin('playing');
+      this.tick({ position: from, mark: from });
+      begun = from;
+    });
+    return begun;
+  };
   /** The marked part repeats, or without one the whole song. */
   private sendLoop(): void { const p = this.view.project, l = E.loopOf(p); engine.setLoop(l.on ? l.start : 0, l.on ? l.end : E.songLength(p)); }
   private first = (): number => { const l = E.loopOf(this.view.project); return l.on ? l.start : 0; };

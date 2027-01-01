@@ -6,19 +6,18 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { engine } from '../engine';
-import { comingOf, PRO, type Coming } from '../later';
+import { PRO, type Coming } from '../later';
 import { soundTracks } from '../routes';
 import { studio, useStudio } from '../studio';
 import { keyName } from '../tune';
 import { Icon } from '../ui/icons';
 import { KeptScroll } from '../ui/keep';
-import { Later, Tap, Txt } from '../ui/parts';
+import { Tap, Txt } from '../ui/parts';
 import { C } from '../ui/theme';
 import { TONE, Works } from '../ui/Works';
 import { AlignPage } from './Align';
 import { ArrangerPage } from './Arranger';
 import { ChordsPage } from './Chords';
-import { LaterPage } from './Later';
 import { KeysPage } from './Keys';
 import { AutomationPage } from './Lines';
 import { MixesPage } from './Mixes';
@@ -47,15 +46,14 @@ function Tool({ x, wide }: { x: Coming; wide: number }) {
   return (
     <Tap label={x.name} onPress={() => { engine.feel(); studio().set({ page: x.id }); }} style={[s.tool, { width: wide }]}>
       <View style={s.screen}><Works id={x.id} width={wide - 16} height={((wide - 16) * 96) / 320} /></View>
-      <View style={s.under}><View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: x.ready ? tone : '#3A403A' }} /><View style={{ flex: 1 }}><Txt lines={1} style={{ fontSize: 16, fontWeight: '800' }}>{x.name}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft, marginTop: 1 }}>{x.note}</Txt></View>{!x.ready && <Later />}<Icon name="right" size={17} color={C.soft} /></View>
+      <View style={s.under}><View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: tone }} /><View style={{ flex: 1 }}><Txt lines={1} style={{ fontSize: 16, fontWeight: '800' }}>{x.name}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft, marginTop: 1 }}>{x.note}</Txt></View><Icon name="right" size={17} color={C.soft} /></View>
     </Tap>
   );
 }
 export function Advanced() {
-  const v = useStudio(), st = studio(), { width, wide: flat } = useScreen(), open = comingOf(v.page);
+  const v = useStudio(), { width, wide: flat } = useScreen();
   const Page = PAGES[v.page];
   if (Page) return <Page />;
-  if (open) return <LaterPage id={open.id} onBack={st.back} />;
   return (
     <KeptScroll id={'studio/advanced//////'} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 4, paddingBottom: 24, gap: 10 }}>
       <Desk />

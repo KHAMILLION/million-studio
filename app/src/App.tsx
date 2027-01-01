@@ -14,7 +14,6 @@ import { player, usePlayer } from './player';
 import { Bottom, FullPlayer, HOME } from './screens/Bottom';
 import { Account } from './screens/Account';
 import { Create, Home, NewTrack, SongPage, Songs } from './screens/Home';
-import { LaterScreen } from './screens/Later';
 import { InputLevel, LevelHistory } from './screens/Levels';
 import { Export, Guide, Licences, PhoneTest } from './screens/More';
 import { Received } from './screens/Project';
@@ -95,7 +94,7 @@ export default function App() {
           <View style={{ flex: 1 }}>
           <Under id="app" style={{ flex: 1 }}>
           {!top ? null : place >= 0 ? <Pages at={place} count={HOME.length} onGo={(i) => nav.go({ name: HOME[i] })}>{top.name === 'home' ? <Home /> : top.name === 'create' ? <Create /> : top.name === 'songs' ? <Songs /> : top.name === 'account' ? <Account /> : <Settings onEdge={() => nav.go({ name: 'account' })} />}</Pages> : top.name === 'studio' || top.name === 'newTrack' ? <Come key="studio" style={{ flex: 1 }}><StudioScreen /></Come>
-            : <Come key={screenName(top)} style={{ flex: 1 }}>{top.name === 'song' ? <SongPage id={top.id} /> : top.name === 'export' ? <Export parts={top.name === 'export' ? top.parts : undefined} /> : top.name === 'phoneTest' ? <PhoneTest /> : top.name === 'levels' ? <LevelHistory /> : top.name === 'inputLevel' ? <InputLevel /> : top.name === 'welcome' ? <Welcome again={!!st0.me?.name} onDone={() => nav.close('welcome')} /> : top.name === 'guide' ? <Guide kind={top.kind} /> : top.name === 'later' ? <LaterScreen key={top.id} id={top.id} /> : <Licences />}</Come>}
+            : <Come key={screenName(top)} style={{ flex: 1 }}>{top.name === 'song' ? <SongPage id={top.id} /> : top.name === 'export' ? <Export parts={top.name === 'export' ? top.parts : undefined} /> : top.name === 'phoneTest' ? <PhoneTest /> : top.name === 'levels' ? <LevelHistory /> : top.name === 'inputLevel' ? <InputLevel /> : top.name === 'welcome' ? <Welcome again={!!st0.me?.name} onDone={() => nav.close('welcome')} /> : top.name === 'guide' ? <Guide kind={top.kind} /> : <Licences />}</Come>}
           {top?.name === 'newTrack' && <NewTrack />}
           </Under>
           {home && !keys && <Bottom on={top.name} />}

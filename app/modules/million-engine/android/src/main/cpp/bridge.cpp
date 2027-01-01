@@ -405,6 +405,7 @@ FN(jstring, craft)(JNIEnv* env, jobject, jstring kind, jstring source, jstring t
   return Json().add("ok", error.empty()).add("error", error).add("list", out).done(env);
 }
 // Instruments under the fingers. A key goes straight into the audio callback, from the screen and from a MIDI keyboard alike.
+FN(jstring, playOn)(JNIEnv* env, jobject, jlong from, jint bars) { return result(env, engine().playOn(from, bars)); }
 FN(jstring, holdInstrument)(JNIEnv* env, jobject, jstring patch, jstring help, jint track) { return result(env, engine().holdInstrument(text(env, patch), text(env, help), track)); }
 FN(void, dropInstrument)(JNIEnv*, jobject) { engine().dropInstrument(); }
 FN(void, press)(JNIEnv*, jobject, jint note, jfloat velocity) { if (velocity > 0) engine().player().press(note, velocity); else engine().player().lift(note); }

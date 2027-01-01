@@ -15,10 +15,9 @@ import { useNav } from '../nav';
 import { gentle } from '../scroll';
 import { listVersions, sizeOf, tidyFiles } from '../storage';
 import { CLICKS, studio, useStudio, type Page } from '../studio';
-import type { LaterId } from '../later';
 import { NOTES, SCALES } from '../tune';
 import { Icon, type IconName } from '../ui/icons';
-import { AskName, Card, Later, Line, MenuButton, Radio, Row, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
+import { AskName, Card, Line, MenuButton, Radio, Row, Slider, Tap, Toggle, Txt, u } from '../ui/parts';
 import { glassHere } from '../ui/pane';
 import { Num } from '../ui/Num';
 import { KeptScroll, useKept } from '../ui/keep';
@@ -91,11 +90,6 @@ function LoopPart() {
   return <Block><View style={s.line}><Txt style={[u.grow, u.rowTitle]}>Loop</Txt><Toggle label="Loop" value={l.on} onChange={(on) => { engine.feel(); st.loop({ ...l, on }); }} /></View>
     <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>{one('First bar', from, (by) => { const n = now.current, a = Math.max(1, Math.min(n.to, n.from + by)); if (a !== n.from) set(a, n.to); })}{one('Last bar', to, (by) => { const n = now.current, b = Math.max(n.from, Math.min(999, n.to + by)); if (b !== n.to) set(n.from, b); })}</View></Block>;
 }
-/** A row for something that comes later. A tap shows how it will look. */
-function Soon({ title, note, to }: { title: string; note: string; to: LaterId }) {
-  const nav = useNav();
-  return <Tap label={title} onPress={() => { void studio().stop().then(() => nav.go({ name: 'later', id: to })); }} style={u.row}><View style={u.grow}><Txt style={u.rowTitle}>{title}</Txt><Txt style={u.note}>{note}</Txt></View><Later /></Tap>;
-}
 function SongPart() {
   const v = useStudio(), st = studio(), [naming, setNaming] = useState<string | null>(null), [parts, setParts] = useState(false), m = v.project.timeSignatures[0] ?? { numerator: 4, denominator: 4 };
   return <><Tempo /><Block title="Time signature"><View style={{ marginTop: 8 }}><Choice value={`${m.numerator}/${m.denominator}`} items={['4/4', '3/4', '2/4', '6/8'].map((x) => [x, x])} onPick={(x) => { const [a, b] = x.split('/').map(Number); st.edit(setBeatsPerBar(st.view.project, a, b), 'Changed the time signature'); }} /></View></Block><Key /><LoopPart />
@@ -164,7 +158,7 @@ function EnginePart({ inside }: { inside: boolean }) {
     <Card>{inside && top && <><Row title="Heaviest effect" value={`${top.name}, ${Math.max(1, Math.round(top.share * 100))}%`} onPress={() => { const x = [...costs.keys()].map(unitOf).find((q) => q?.name === top.name); if (x) st.openUnit(x); }} /><Line /></>}
       {inside && kept !== null && <><Row title="Version history" value={`${kept} saved`} onPress={async () => { const gone = await st.leaving(() => nav.go({ name: 'studio' })); if (gone) nav.go(gone === 'left' ? { name: 'song', id: p.id } : { name: 'songs' }); }} /><Line /></>}
       <Row title="Storage" value={size === null ? undefined : mb(size)} onPress={tidy} /><Line /><Row title="Test the engine" onPress={async () => { if (inside) await st.stop(); nav.go({ name: 'phoneTest' }); }} /></Card>
-    <Card><Soon title="MIDI keyboard" note="Play with real keys" to="keyboard" /></Card>
+    {inside && <Card><Row title="MIDI keyboard" note="Play with real keys over USB" onPress={() => st.set({ tab: 'tracks', page: 'keyboard', panel: '', mixer: false })} /></Card>}
   </>;
 }
 function AboutPart() {

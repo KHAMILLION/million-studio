@@ -70,6 +70,8 @@ class Engine : private AudioCallback {
   Result setPerformance(const Performance& p);  // only while stopped
   Result setSong(const SongSpec& song);         // only while stopped
   Result play(int64_t fromFrame);               // while playing, this seeks
+  /** Counts in and goes on behind the end of the song, for somebody who plays an instrument into it. */
+  Result playOn(int64_t from, int countInBars);
   // While playing, repeats this part of the song. 0, 0 is off. Used from the
   // next play() on. Recording only loops when it is asked for rounds.
   void setLoop(int64_t from, int64_t to);
@@ -161,7 +163,7 @@ class Engine : private AudioCallback {
   void process(const float* in, float* out, int frames) noexcept override;
   void deviceLost() noexcept override { lost_.store(true); }
   void diskLoop();
-  Result start(int64_t fromFrame, std::unique_ptr<Recorder> recorder, int countInBars = 0, bool rounds = false, bool alone = false);
+  Result start(int64_t fromFrame, std::unique_ptr<Recorder> recorder, int countInBars = 0, bool rounds = false, bool alone = false, bool past = false);
   void publish(std::unique_ptr<Session> session);
   void retireOld();
   void resetMeters();

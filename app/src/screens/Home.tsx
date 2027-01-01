@@ -11,7 +11,6 @@ import { songLength } from '../edit';
 import type { Project } from '../format';
 import { greeting, ofTheDay, type Hello } from '../greeting';
 import { PROMPTS, SECTIONS } from '../guide';
-import type { LaterId } from '../later';
 import { useNav } from '../nav';
 import { player, usePlayer } from '../player';
 import * as S from '../storage';
@@ -97,7 +96,7 @@ export function Home() {
             {[...SECTIONS.filter((x) => ['Chorus', 'Verse', 'Bridge', 'Hook'].includes(x.kind)).reverse().map((x) => [x.kind, `Write a ${x.kind.toLowerCase()}`, x.job]), ['Shapes', 'Song shapes that work', 'The order big songs follow']].map(([kind, title, job]) => <Tap key={kind} label={title} onPress={() => nav.go({ name: 'guide', kind })} style={s.learn}><Txt style={{ fontSize: 16, fontWeight: '800' }}>{title}</Txt><Txt lines={3} style={{ fontSize: 13, lineHeight: 18, color: C.soft, marginTop: 6 }}>{job}</Txt></Tap>)}
           </KeptScroll></Sideways></View>
         <View style={s.pad}><Heading>On the way</Heading><View style={u.pair}>
-          {([['Sound packs', 'folder', () => nav.go({ name: 'later', id: 'library' })], ['Friends', 'user', () => studio().say('Making songs with friends comes later')]] as const).map(([label, icon, go]) => <Tap key={label} label={label} onPress={go} style={s.soon}><Icon name={icon} size={22} color={C.soft} /><Txt lines={1} style={{ fontWeight: '700', color: C.soft }}>{label}</Txt><Later style={{ position: 'absolute', right: 10, top: 10 }} /></Tap>)}
+          {([['Sound packs', 'folder', () => studio().say('Sound packs come later. Your own sounds are in the library of every song')], ['Friends', 'user', () => studio().say('Making songs with friends comes later')]] as const).map(([label, icon, go]) => <Tap key={label} label={label} onPress={go} style={s.soon}><Icon name={icon} size={22} color={C.soft} /><Txt lines={1} style={{ fontWeight: '700', color: C.soft }}>{label}</Txt><Later style={{ position: 'absolute', right: 10, top: 10 }} /></Tap>)}
         </View></View>
       </KeptScroll>
       {naming.dialog}{held.menu}
@@ -119,7 +118,7 @@ export function Create() {
           <View style={s.ways}>
             {way('Record audio', 'mic', () => start(() => { studio().addVoice(); studio().set({ panel: 'voice' }); }))}{way('Import file', 'note', () => start(() => studio().importFile()))}
             {way('Lyrics', 'pen', () => start(() => studio().set({ tab: 'lyrics' })))}{way('Sound from a video', 'image', () => start(() => studio().importFile()))}
-            {way('Drum machine', 'pads', () => nav.go({ name: 'later', id: 'drums' }), true)}{way('Instrument', 'keys', () => nav.go({ name: 'later', id: 'instrument' }), true)}
+            {way('Drum machine', 'pads', () => start(() => studio().set({ tab: 'tracks', page: 'drums', panel: '', mixer: false })))}{way('Instrument', 'keys', () => start(() => studio().set({ tab: 'tracks', page: 'instrument', panel: '', mixer: false })))}
             {way('Open a .million file', 'folder', () => void pickProject(nav))}
           </View>
         </View>
@@ -273,14 +272,14 @@ export function NewTrack() {
       <View style={[s.kindIcon, look === 'main' && { backgroundColor: C.brand }]}><Icon name={icon} size={20} color={look === 'main' ? C.ink : look ? C.soft : C.white} /></View><Txt style={[u.grow, { fontSize: 16, fontWeight: '600', color: look === 'later' ? C.soft : C.white }]}>{title}</Txt>{look === 'later' && <Later />}
     </Pressable>
   );
-  const bring = (role: 'beat' | 'other') => () => { shut(); void studio().importFile(role); }, soon = (id: LaterId) => () => nav.go({ name: 'later', id });
+  const bring = (role: 'beat' | 'other') => () => { shut(); void studio().importFile(role); }, room = (page: 'drums' | 'instrument' | 'roll' | 'library') => () => { shut(); studio().set({ tab: 'tracks', page, panel: '', mixer: false }); };
   const voice = () => { studio().addVoice(); shut(); };
   const effect = () => { const st = studio(); if (!st.track()) { st.addVoice(); } shut(); st.set({ tab: 'tracks', panel: 'effects', rack: 'add', mixer: false }); };
   return (
     <Sheet title="New track" close onClose={shut}>
       <View style={{ paddingHorizontal: 22 }}>
           {item('mic', 'Record vocals', voice, 'main')}{item('note', 'Import audio', bring('beat'))}{item('image', 'Sound from a video', bring('beat'))}{item('folder', 'Milli Sounds', () => { shut(); studio().set({ tab: 'tracks', panel: 'sounds', mixer: false }); })}{item('keys', 'Play a sound on keys', () => { shut(); studio().set({ tab: 'advanced', page: 'keys', panel: '', mixer: false }); })}{item('tune', 'Effect for this track', effect)}
-          {item('pads', 'Drum machine', soon('drums'), 'later')}{item('keys', 'Instrument', soon('instrument'), 'later')}{item('folder', 'Sound library', soon('library'), 'later')}
+          {item('pads', 'Drum machine', room('drums'))}{item('keys', 'Instrument', room('instrument'))}{item('note', 'Write notes', room('roll'))}{item('folder', 'Sound library', room('library'))}
       </View>
     </Sheet>
   );

@@ -14,7 +14,7 @@ import { engine } from '../engine';
 import { useNav } from '../nav';
 import { Finger } from '../scroll';
 import { studio, useStudio } from '../studio';
-import { assetOfClip } from '../making';
+import { assetOfClip, openPart } from '../making';
 import { Icon } from '../ui/icons';
 import { anchorAt, Bare, Button, Menu, MenuButton, Round, Tap, Txt, u, type MenuItem } from '../ui/parts';
 import { TrackIcon } from '../ui/TrackIcon';
@@ -340,6 +340,7 @@ const manyMenu = (): MenuItem[] => {
 function clipMenu(p: Project, r: Region): MenuItem[] {
   const st = studio(), next = studio().nextClip(r.id), t = treatmentOf(p, r.id), g = r.group, fades = [g.fadeInFrames > 480 ? 'in' : '', g.fadeOutFrames > 480 ? 'out' : ''].filter(Boolean).join(', ');
   return [
+    ...(assetOfClip(p, r.id)?.part ? [{ label: assetOfClip(p, r.id)!.part!.ins.kind === 'drums' ? 'Open the beat' : 'Open its notes', icon: 'keys' as const, more: true, onPress: () => openPart(r.id) }, ...(assetOfClip(p, r.id)!.part!.ins.kind !== 'drums' ? [{ label: 'Open the instrument', icon: 'sine' as const, more: true, onPress: () => openPart(r.id, 'instrument') }] : [])] : []),
     ...(r.takes > 1 ? [{ label: `${r.takes} takes`, icon: 'mic' as const, more: true, onPress: () => st.set({ panel: 'takes' }) }] : []),
     ...(findRegion(p, r.id)?.track.role === 'voice' ? [{ label: 'Sing one line again', icon: 'mic' as const, onPress: () => void st.openFix(r.id) }] : []),
     { label: 'Duplicate', icon: 'dup', onPress: st.duplicateClip },

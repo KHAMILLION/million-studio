@@ -57,6 +57,7 @@ internal object Native {
   external fun measureTone(song: Long, whole: Boolean): String
   external fun holdInstrument(patch: String, help: String, track: Int): String
   external fun dropInstrument()
+  external fun playOn(from: Long, bars: Int): String
   external fun press(note: Int, velocity: Float)
   external fun liftAll()
   external fun loopNotes(notes: String, frames: Long, origin: Long): Boolean

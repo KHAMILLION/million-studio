@@ -8,16 +8,16 @@ import { Animated, Easing, Image, PanResponder, ScrollView, StyleSheet, View, ty
 
 import { blendOf, changeEffect, clearEffects, EQ_BANDS, wholeParams, fxOn, GROUPS, MOST_UNITS, moveEffect, noteName, paramsFor, placeOf, PRESETS, setBlend, settingOf, TABS, readyOf, unitOf, UNITS, USES, valueAt, type Knob, type Preset, type Unit, typed, typedIn } from '../effects';
 import { engine } from '../engine';
+import { INSTRUMENTS, newPart, readyIns } from '../parts';
 import type { Effect, Track } from '../format';
 import type { LaterId } from '../later';
-import { useNav } from '../nav';
 import { backupFile, packSongs } from '../storage';
 import { studio, useStudio } from '../studio';
-import { placeName } from '../trail';
+import { keep, placeName } from '../trail';
 import { coverOf, FACE, TALL } from '../ui/art';
 import { UnitHelp } from '../ui/HelpMark';
 import { Icon, type IconName } from '../ui/icons';
-import { anchorAt, AskName, Bare, Dots, Later, Menu, MenuButton, Slider, Tap, Toggle, Txt, u, type MenuItem } from '../ui/parts';
+import { anchorAt, AskName, Bare, Dots, Menu, MenuButton, Slider, Tap, Toggle, Txt, u, type MenuItem } from '../ui/parts';
 import { KeptScroll, useKept } from '../ui/keep';
 import { Ready } from '../ui/Ready';
 import { SearchField } from '../ui/SearchField';
@@ -62,7 +62,7 @@ function usePresetMenu(saved?: () => void) {
     if (open === 'chain') return [
       { label: 'Save as my preset', icon: 'plus', onPress: () => setName({ text: st.presetById(track?.preset?.id)?.name ?? 'My chain', id: '' }) },
       { label: track && fxOn(track) ? 'Turn off' : 'Turn on', icon: 'gain', onPress: () => track && st.switchFx(track.id, !fxOn(track)) },
-      { label: 'Macros', icon: 'sine', later: true, line: true, onPress: () => st.set({ tab: 'advanced', page: 'modulators' }) },
+      { label: 'Modulators', icon: 'sine', more: true, line: true, onPress: () => st.set({ tab: 'advanced', page: 'modulators' }) },
       { label: 'Remove all effects', icon: 'trash', danger: true, line: true, onPress: () => { if (track) { st.fx(clearEffects(v.project, track.id), 'Removed the effects'); st.set({ rack: '', unit: '' }); } } },
     ];
     const loved = st.loves(open.id);
@@ -285,18 +285,20 @@ export function TuneCard() {
 const NOTES: { name: string; kind: string; about: string; group: 'Instruments' | 'MIDI'; icon: IconName; to: LaterId; words: string }[] = [
   { name: 'Milli Synth', kind: 'Synthesizer', about: 'Leads, pads and plucks', group: 'Instruments', icon: 'sine', to: 'instrument', words: 'synth lead pad pluck' }, { name: 'Milli Keys', kind: 'Piano and organ', about: 'Piano, electric piano, organ', group: 'Instruments', icon: 'keys', to: 'instrument', words: 'piano rhodes organ' },
   { name: 'Milli Bass', kind: 'Bass', about: 'Log drum, 808 and sub', group: 'Instruments', icon: 'curve', to: 'instrument', words: '808 sub log drum amapiano' }, { name: 'Milli Sampler', kind: 'Sampler', about: 'Play your own sounds', group: 'Instruments', icon: 'pads', to: 'instrument', words: 'sample own sounds' }, { name: 'Milli Drums', kind: 'Drum machine', about: 'Pads and steps', group: 'Instruments', icon: 'pads', to: 'drums', words: 'drum beat pads kick snare' },
-  { name: 'Milli Arp', kind: 'Arpeggiator', about: 'Chords become patterns', group: 'MIDI', icon: 'tracks', to: 'roll', words: 'arp pattern' }, { name: 'Milli Chords', kind: 'Chord maker', about: 'One key, a whole chord', group: 'MIDI', icon: 'keys', to: 'roll', words: 'chord' }, { name: 'Milli Scale', kind: 'Scale', about: 'No wrong notes', group: 'MIDI', icon: 'note', to: 'roll', words: 'key scale notes' },
+  { name: 'Milli Arp', kind: 'Arpeggiator', about: 'Chords become patterns', group: 'MIDI', icon: 'tracks', to: 'instrument', words: 'arp pattern' }, { name: 'Milli Chords', kind: 'Chord maker', about: 'One key, a whole chord', group: 'MIDI', icon: 'keys', to: 'instrument', words: 'chord' }, { name: 'Milli Scale', kind: 'Scale', about: 'No wrong notes', group: 'MIDI', icon: 'note', to: 'instrument', words: 'key scale notes' },
 ];
+/** Opens an instrument. The ones that help the fingers are in every instrument. */
+function openNotes(name: string): void { const st = studio(), kind = ({ 'Milli Synth': 'synth', 'Milli Bass': 'bass', 'Milli Keys': 'keys' } as Record<string, string>)[name], x = kind && INSTRUMENTS.find((i) => i.ins.kind === kind); engine.feel(); if (x) keep('part/now', { clip: '', part: newPart(st.view.project, readyIns(x.id)) }); st.set({ tab: 'tracks', page: name === 'Milli Drums' ? 'drums' : 'instrument', panel: '', rack: '', mixer: false }); }
 const ALL = ['star', 'All', ...GROUPS, 'Instruments', 'MIDI'];
 /** All units, by group. The same list opens from the chain, from a track and from Advanced. */
 export function UnitList({ onPick, find }: { onPick: (x: Unit) => void; find: string }) {
-  const v = useStudio(), nav = useNav(), here = placeName(v), [group, setGroup] = useKept(`${here}group`, 'All'), strip = useRef<ScrollViewInstance>(null), places = useRef(new Map<string, number>()), loved = v.settings.loved ?? [];
+  const v = useStudio(), here = placeName(v), [group, setGroup] = useKept(`${here}group`, 'All'), strip = useRef<ScrollViewInstance>(null), places = useRef(new Map<string, number>()), loved = v.settings.loved ?? [];
   useEffect(() => { const x = places.current.get(group); if (x !== undefined) strip.current?.scrollTo({ x: Math.max(0, x - 70), animated: true }); }, [group]);
   const tune = find ? find.toLowerCase().split(/\s+/).filter(Boolean).every((w) => 'milli tune pitch correction autotune auto-tune autopitch vocal'.includes(w)) : group === 'All' || group === 'Vocal', list = find ? findUnits(find) : group === 'All' ? UNITS : group === 'star' ? UNITS.filter((x) => loved.includes(x.id)) : UNITS.filter((x) => x.group === group);
   const notes = NOTES.filter((x) => (find ? find.toLowerCase().split(/\s+/).filter(Boolean).every((w) => `${x.name} ${x.kind} ${x.about} ${x.group} ${x.words}`.toLowerCase().includes(w)) : group === 'All' || group === x.group));
   return <>
     {!find && <Sideways><ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 7, paddingHorizontal: 14, paddingBottom: 12 }}>{ALL.map((x) => <View key={x} onLayout={(e) => { places.current.set(x, e.nativeEvent.layout.x); }}><Tap label={x === 'star' ? 'Favourites' : x} on={group === x} onPress={() => { engine.feel(); setGroup(x); }} style={[s.group, group === x && { backgroundColor: C.white }]}>{x === 'star' ? <Icon name={group === x ? 'starred' : 'star'} size={17} color={group === x ? C.black : C.white} /> : <Txt style={{ fontSize: 14, fontWeight: '600', color: group === x ? C.black : C.white }}>{x}</Txt>}</Tap></View>)}</ScrollView></Sideways>}
-    <Pages at={find ? 0 : ALL.indexOf(group)} count={find ? 1 : ALL.length} onGo={(i) => setGroup(ALL[i])}><KeptScroll key={group} id={`${here}${group}`} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 20, gap: 8 }}>{tune && <TuneCard />}{list.length || tune || notes.length ? list.map((x) => <UnitCard key={x.id} unit={x} onPress={() => onPick(x)} />) : <Txt style={s.empty}>{find ? 'Nothing found' : 'No favourites yet'}</Txt>}{notes.map((x) => <Tap key={x.name} label={x.name} onPress={() => { void studio().stop().then(() => nav.go({ name: 'later', id: x.to })); }} style={[s.card, { gap: 14, paddingLeft: 12 }]}><View style={s.soon}><Icon name={x.icon} size={26} color={C.soft} /></View><View style={u.grow}><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{x.kind}</Txt><Txt style={{ fontSize: 16, fontWeight: '700', marginTop: 1 }}>{x.name}</Txt><Txt lines={1} style={{ fontSize: 13, color: C.soft, marginTop: 3 }}>{x.about}</Txt></View><Later style={{ marginRight: 14 }} /></Tap>)}</KeptScroll></Pages>
+    <Pages at={find ? 0 : ALL.indexOf(group)} count={find ? 1 : ALL.length} onGo={(i) => setGroup(ALL[i])}><KeptScroll key={group} id={`${here}${group}`} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 20, gap: 8 }}>{tune && <TuneCard />}{list.length || tune || notes.length ? list.map((x) => <UnitCard key={x.id} unit={x} onPress={() => onPick(x)} />) : <Txt style={s.empty}>{find ? 'Nothing found' : 'No favourites yet'}</Txt>}{notes.map((x) => <Tap key={x.name} label={x.name} onPress={() => openNotes(x.name)} style={[s.card, { gap: 14, paddingLeft: 12 }]}><View style={s.soon}><Icon name={x.icon} size={26} /></View><View style={u.grow}><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{x.kind}</Txt><Txt style={{ fontSize: 16, fontWeight: '700', marginTop: 1 }}>{x.name}</Txt><Txt lines={1} style={{ fontSize: 13, color: C.soft, marginTop: 3 }}>{x.about}</Txt></View><Icon name="right" size={17} color={C.soft} /><View style={{ width: 10 }} /></Tap>)}</KeptScroll></Pages>
   </>;
 }
 function AddEffect() {

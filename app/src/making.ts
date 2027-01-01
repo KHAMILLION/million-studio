@@ -12,12 +12,14 @@ import { barsFor, chordsIn, notesIn, putChords, withChords } from './chords';
 import * as E from './edit';
 import { suggest, suiteOf, targetOf, type ToneWish } from './master';
 import { engine, type HitAt, type WarpKind } from './engine';
-import { beatsPerBar, tempoOf, type Asset, type Project, type SongChord } from './format';
+import { beatsPerBar, newId, tempoOf, type Asset, type Project, type SongChord } from './format';
 import { closeChords, hitText, middleNote, type Hit } from './keys';
+import { layPart } from './partclip';
+import { drumName, helpText, noteText, PAD0, padZone, partFrames, patchText, type Part } from './parts';
 import { padRow, rowsOf, rowText, type SlicePlan, type SlicesMade, type Step } from './slicer';
 import { phraseNote, putSound as placeSound, SOUNDS } from './sounds';
 import * as S from './storage';
-import { studio } from './studio';
+import { studio, type View } from './studio';
 import * as W from './warp';
 
 const song = (): Project => studio().view.project;
@@ -143,7 +145,8 @@ export function followTempo(was: number): void {
   wait = setTimeout(async () => {
     wait = null;
     const st = studio();
-    if (!W.behindTempo(song()).length) return;
+    const parts = () => song().tracks.flatMap((t) => E.regions(song(), t).flatMap((r) => { const a = assetOfClip(song(), r.id); return a?.part && Math.abs(a.part.bpm - tempoOf(song())) > 0.005 ? [{ region: r.id, part: a.part, start: r.start }] : []; }));
+    if (!W.behindTempo(song()).length && !parts().length) return;
     if (st.view.mode === 'recording' || st.busyNow()) { followTempo(before); return; }
     await st.run('Following the tempo', async () => {
       let p = song(); const bpm = tempoOf(p);
@@ -154,6 +157,8 @@ export function followTempo(was: number): void {
         p = W.layWarp(p, x.region, a);
         p = E.moveRegion(p, x.region, Math.round((x.start * x.w.bpm) / bpm));
       }
+      // Notes are played again in the new tempo, and stay in their bar.
+      for (const x of parts()) { const a = await partFile(x.part, S.newAudioFile(p)); if (a) { p = layPart(p, x.region, a); p = E.moveRegion(p, x.region, Math.round((x.start * x.part.bpm) / bpm)); } }
       if (tempoOf(song()) === bpm) st.edit(p, '', { undo: false });
     });
   }, 500);
@@ -235,3 +240,75 @@ export const hearReleased = (): Promise<void> => hear('released', async () => {
   await studio().hearFile(S.releasedFile(x.file), x.frames, Math.min(1.4, 10 ** ((mine - x.lufs) / 20)), from);
   return 'played';
 });
+
+// ---- Instruments ----
+export const uriOfId = (id: string): string | undefined => { const a = song().assets.find((x) => x.id === id); return a && uriOf(a); };
+async function partFile(part: Part, f: { id: string; file: string; uri: string }): Promise<Asset | null> {
+  const p = song(), now: Part = { ...part, bpm: tempoOf(p), beats: part.beats || beatsPerBar(p), ...(p.key ? { key: p.key } : {}) };
+  if (!now.notes.some((n) => n.at < now.bars * now.beats)) { studio().say('There are no notes yet'); return null; }
+  const r = await engine.renderNotes(f.uri, patchText(now.ins, uriOfId), helpText(now.fingers, now.key, now.bpm), noteText(now), partFrames(now));
+  return { id: f.id, file: f.file, kind: 'import', name: now.ins.name, channels: 2, frames: r.frames, sampleRate: 48000, part: now };
+}
+/** Plays the notes into a clip: at the start of the bar where the line is, or into the place of one that was opened. */
+export async function putPart(part: Part, into = '', at?: number): Promise<string> {
+  const st = studio(); let clip = '';
+  await st.run('Playing it into the song', async () => {
+    const p = song(), old = into ? E.findRegion(p, into) : null, name = part.ins.name;
+    if (st.view.mode === 'recording' || (!old && !p.tracks.some((t) => t.name === name) && st.full())) return;
+    const a = await partFile(part, S.newAudioFile(p));
+    if (!a) return;
+    engine.feel('press');
+    if (old) { st.edit(layPart(song(), into, a), `Changed ${name}`); st.set({ trackId: old.track.id, regionId: into }); st.say('Changed in the song', showSong, true); clip = into; return; }
+    const long = bar(), where = Math.round(at ?? Math.floor(st.clock.position / long + 0.02) * long), laid = placeSound(song(), a, name, where), t = laid.project.tracks.find((y) => y.id === laid.track), r = t && E.regions(laid.project, t).find((y) => y.clips.some((c) => c.type === 'audio' && c.asset === a.id));
+    clip = r?.id ?? '';
+    st.edit(r ? E.trimRegion(laid.project, r.id, r.start, r.start + partFrames(a.part!)) : laid.project, `Played ${name}`);
+    st.set({ trackId: laid.track, regionId: clip });
+    st.say(`${name} is in bar ${Math.round(where / long) + 1}`, showSong);
+  });
+  return clip;
+}
+/** Opens a part that is in the song where it was made. */
+export function openPart(id: string, page: View['page'] = ''): void { const p = assetOfClip(song(), id)?.part, st = studio(); if (!p) return; opened.id = id; st.hushSound(); st.set({ tab: 'tracks', panel: '', mixer: false, regionId: id, page: page || (p.ins.kind === 'drums' ? 'drums' : 'roll') }); }
+/** Which clip a page should open, once. */
+export const opened: { id: string } = { id: '' };
+
+// ---- Sound library ----
+/** A sound somebody brought along, kept on this phone for every song. */
+export interface Brought { id: string; name: string; file: string; frames: number; channels: number; bpm?: number; group?: string }
+export const broughtOf = (): Brought[] => studio().view.settings.brought ?? [];
+const keepBrought = (list: Brought[]): Promise<void> => studio().changeSettings({ brought: list });
+export const bringSounds = (): Promise<boolean> => studio().run('', async () => {
+  const st = studio(), picked = await DocumentPicker.getDocumentAsync({ type: ['audio/*', 'video/*'], copyToCacheDirectory: false, multiple: true });
+  if (picked.canceled) return;
+  const made: Brought[] = []; let bad = 0;
+  for (const [i, f] of picked.assets.entries()) {
+    st.set({ busy: picked.assets.length > 1 ? `Bringing ${i + 1} of ${picked.assets.length}` : 'Bringing it in' });
+    const id = newId('b'), file = `${id}.wav`, uri = S.libraryFile(file);
+    try { const r = await engine.importAudio(f.uri, uri), t = r.frames > 48000 * 2 ? await engine.tempo(uri).catch(() => null) : null; made.push({ id, name: f.name.replace(/\.[^.]+$/, '').slice(0, 60), file, frames: r.frames, channels: r.channels, ...(t && t.bpm > 0 && t.clarity > 0.3 ? { bpm: Math.round(t.bpm * 10) / 10 } : {}) }); } catch { bad++; }
+  }
+  await keepBrought([...made, ...broughtOf()]);
+  st.say(bad ? `${made.length} brought in, ${bad} could not be read` : made.length === 1 ? `${made[0].name} is in your library` : `${made.length} sounds are in your library`);
+});
+export const renameBrought = (id: string, name: string): Promise<void> => keepBrought(broughtOf().map((x) => (x.id === id ? { ...x, name: name.trim().slice(0, 60) || x.name } : x)));
+export async function dropBrought(id: string): Promise<void> { const x = broughtOf().find((y) => y.id === id); studio().hushSound(); await keepBrought(broughtOf().filter((y) => y.id !== id)); if (x) S.forgetLibrary(x.file); }
+export const hearBrought = (x: Brought): Promise<void> => hear(x.id, async () => ({ uri: S.libraryFile(x.file), frames: x.frames }));
+export const hearDrum = (id: string): Promise<void> => hear(`drum/${id}`, (uri) => engine.renderNotes(uri, patchText({ kind: 'drums', preset: '', name: '', knobs: { kit: 1, touch: 0 }, zones: [padZone(0, id)] }, uriOfId), '', `0,100,${PAD0},1;`, 24000));
+/** A sound of the library becomes one of this song: its file is copied, so the song stays whole without the library. */
+async function intoSong(x: Brought): Promise<Asset> {
+  const old = song().assets.find((a) => a.name === x.name && a.frames === x.frames && a.kind === 'import' && !a.part);
+  if (old) return old;
+  const f = S.newAudioFile(song()); await S.copyFile(S.libraryFile(x.file), f.uri);
+  return { id: f.id, file: f.file, kind: 'import', name: x.name, channels: x.channels, frames: x.frames, sampleRate: 48000, ...(x.bpm ? { bpm: x.bpm } : {}) };
+}
+export const putBrought = (x: Brought): Promise<string> => putMade({ name: x.name, busy: '', what: `Added ${x.name}` }, () => intoSong(x));
+export const putDrum = (id: string): Promise<string> => putMade({ name: drumName(id), busy: '', what: `Added ${drumName(id)}` }, async (f) => { const r = await engine.renderNotes(f.uri, patchText({ kind: 'drums', preset: '', name: '', knobs: { kit: 1, touch: 0 }, zones: [padZone(0, id)] }, uriOfId), '', `0,100,${PAD0},1;`, 24000); return { id: f.id, file: f.file, kind: 'import', name: drumName(id), channels: 2, frames: r.frames, sampleRate: 48000 }; });
+/** What somebody took out of the library for a pad or for the sampler. */
+export interface Picked { name: string; drum?: string; asset?: string }
+export const picking: { title: string; take: ((x: Picked) => void) | null } = { title: '', take: null };
+export function pickSound(title: string, take: (x: Picked) => void): void { picking.title = title; picking.take = take; studio().set({ tab: 'tracks', page: 'library' }); }
+export async function pickBrought(x: Brought): Promise<void> {
+  const st = studio(), take = picking.take; if (!take) return;
+  await st.run('', async () => { const a = await intoSong(x); if (!song().assets.some((y) => y.id === a.id)) st.edit({ ...song(), assets: [...song().assets, a] }, '', { sound: false, undo: false }); picking.take = null; st.hushSound(); st.back(); setTimeout(() => take({ name: x.name, asset: a.id }), 0); });
+}
+/** The chosen clip as a sound of an instrument: its file as it is, and where in it the clip begins and ends. */
+export function soundOfClip(id: string): { asset: Asset; start: number; end: number; name: string } | null { const f = E.findRegion(song(), id), c = f?.region.clips.find((x) => x.type === 'audio'), a = assetOfClip(song(), id); return f && a && c?.type === 'audio' ? { asset: a, start: c.sourceStartFrame / a.frames, end: Math.min(1, (c.sourceStartFrame + c.lengthFrames) / a.frames), name: f.track.name } : null; }

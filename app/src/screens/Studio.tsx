@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BackHandler, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -23,6 +23,11 @@ import { useKeyboard } from '../ui/keyboard';
 import { Come } from '../ui/come';
 import { BelowContext, Frost, Under } from '../ui/frost';
 import { closeMixer, SlideMixer, SlidePanel } from '../ui/slide';
+import { DrumsPage } from './Drums';
+import { InstrumentPage } from './Instrument';
+import { LibraryPage } from './Library';
+import { MidiPage } from './Midi';
+import { RollPage } from './Roll';
 import { Advanced } from './Advanced';
 import { MasteringPanel, TunerPanel } from './Master';
 import { ClipTool } from './ClipTool';
@@ -71,31 +76,34 @@ export function StudioScreen() {
   // The effects of a track, one by one, have the whole screen. The controls stay where the thumb is.
   if (v.tab === 'tracks' && v.panel === 'effects' && v.rack) return flat ? <Come key="rack" from={60} style={u.grow}><View style={[u.grow, { flexDirection: 'row' }]}><View style={[u.grow, { overflow: 'hidden' }]}><View style={[u.grow, v.strip && { marginLeft: STANDING }]}><Rack /></View>{!keys && v.writing && <Writing />}{v.strip && <TrackStrip standing />}</View>{!keys && <Transport side />}</View></Come> : <Come key="rack" from={60} style={u.grow}><View style={[u.grow, { paddingTop: edge.top ? 0 : 6, paddingBottom: edge.bottom || keys ? 0 : 6 }]}><View style={[u.grow, { overflow: 'hidden' }]}><Rack /></View>{!keys && v.writing && <Writing />}{!keys && v.strip && <TrackStrip standing={false} />}{!keys && <Transport />}</View></Come>;
   const standing = stands(v) || (flat && v.strip && v.tab === 'tracks' && !v.mixer);
-  const tabs = <Pills style={s.tabs} mark={{ borderRadius: 18, backgroundColor: C.brand }} value={v.tab} onPick={(name) => { engine.feel(); st.closeTool(); st.set({ tab: name as Tab, regionId: '' }); }} items={TABS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: flat ? (room.width < 760 ? s.smaller : s.small) : s.tab, face: (on) => <Icon name={icon} size={flat ? 19 : undefined} color={on ? C.ink : C.white} /> }))} />;
+  const tabs = <Pills style={s.tabs} mark={{ borderRadius: 18, backgroundColor: C.brand }} value={v.tab} again={v.tab === 'tracks' && !!ROOMS[v.page]} onPick={(name) => { engine.feel(); st.closeTool(); st.set({ tab: name as Tab, page: '', regionId: '' }); }} items={TABS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: flat ? (room.width < 760 ? s.smaller : s.small) : s.tab, face: (on) => <Icon name={icon} size={flat ? 19 : undefined} color={on ? C.ink : C.white} /> }))} />;
+  // Drums, instruments, notes and sounds belong to the tracks, and take the whole room while they are open.
+  const Room = v.tab === 'tracks' ? ROOMS[v.page] : undefined;
   // The song goes on under the bars, which are glass. A page that has its own end stays above them.
-  const floats = !flat && v.tab === 'tracks' && !v.panel && !v.tool && !v.fix, below = floats ? stack : 0;
+  const floats = !flat && !Room && v.tab === 'tracks' && !v.panel && !v.tool && !v.fix, below = floats ? stack : 0;
   const pills = <View style={!flat && floats && s.pillsBox}>{!flat && floats && <Frost of="song" corner={22} whole={C.glass} />}<Pills style={[s.pills, !flat && floats && { backgroundColor: 'transparent' }]} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: flat ? (room.width < 760 ? s.smaller : s.small) : s.pill, face: (on) => <><Icon name={icon} size={flat ? 19 : 21} color={on ? C.black : C.white} />{active[id] && <View style={[s.pillDot, flat && { right: 6, top: 5 }, { backgroundColor: on ? C.black : track ? colorOfTrack(track) : C.brand }]} />}</> }))} /></View>;
   const exit = <Round icon="back" label="Leave the studio" onPress={leave} />, out = <Round icon="share" label="Export" disabled={recording} onPress={async () => { await st.stop(); nav.go({ name: 'export' }); }} />;
   const ears = !recording && track?.role !== 'beat' && <HearButton />;
   return (
     <View style={[u.grow, { paddingTop: edge.top ? 0 : flat ? 4 : 8, paddingBottom: edge.bottom || keys || flat ? 0 : 6 }]}>
       {/* Sideways there is little height, so everything around the song fits in one row. While typing, the words need all of it. */}
-      {!flat ? <View style={s.head}>{exit}{tabs}{out}</View> : !keys && <View style={[s.flat, room.width < 760 && { gap: 4, paddingHorizontal: 4 }]}>{exit}{tabs}{v.tab === 'tracks' && !v.fix && pills}<View style={u.grow} />{v.tab === 'tracks' && room.width > 850 && ears}<Transport />{out}</View>}
-      {!(flat && (keys || (v.tab === 'tracks' && (v.mixer || (v.panel && v.panel !== 'voice'))))) && (v.tab === 'tracks' || v.tab === 'lyrics' || (v.tab === 'advanced' && v.page === 'automation')) && <Ruler />}
+      {!flat ? <View style={s.head}>{exit}{tabs}{out}</View> : !keys && <View style={[s.flat, room.width < 760 && { gap: 4, paddingHorizontal: 4 }]}>{exit}{tabs}{v.tab === 'tracks' && !Room && !v.fix && pills}<View style={u.grow} />{v.tab === 'tracks' && !Room && room.width > 850 && ears}<Transport />{out}</View>}
+      {!Room && !(flat && (keys || (v.tab === 'tracks' && (v.mixer || (v.panel && v.panel !== 'voice'))))) && (v.tab === 'tracks' || v.tab === 'lyrics' || (v.tab === 'advanced' && v.page === 'automation')) && <Ruler />}
       <View style={[u.grow, { overflow: 'hidden', marginBottom: -below }]}><BelowContext.Provider value={below}><Under id="song" style={u.grow}>
-        {v.tab !== 'tracks' ? <Come key={v.tab} from={26} style={u.grow}>{v.tab === 'lyrics' ? <Lyrics /> : v.tab === 'settings' ? <StudioSettings /> : <Advanced />}</Come>
+        {Room ? <Come key={v.page} from={26} style={u.grow}><Room /></Come> : v.tab !== 'tracks' ? <Come key={v.tab} from={26} style={u.grow}>{v.tab === 'lyrics' ? <Lyrics /> : v.tab === 'settings' ? <StudioSettings /> : <Advanced />}</Come>
           : v.panel ? <SlidePanel under={<Tracks />}><View style={u.grow}>{v.panel === 'voice' ? <VoicePanel /> : v.panel === 'effects' ? <EffectsPanel /> : v.panel === 'pitch' ? <PitchPanel /> : v.panel === 'master' ? <MasteringPanel /> : v.panel === 'tuner' ? <TunerPanel /> : v.panel === 'sounds' ? <SoundsPanel /> : <TakesPanel />}</View></SlidePanel>
           : <><Tracks />{v.mixer && <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { bottom: below }]}><SlideMixer><Mixer /></SlideMixer></View>}</>}
         {standing && <TrackStrip standing />}
       </Under></BelowContext.Provider></View>
       <View pointerEvents="box-none" onLayout={(e) => setStack(Math.round(e.nativeEvent.layout.height))}>
-      {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{!keys && !!v.pen && v.tab === 'tracks' && <Penning />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && !flat && <View pointerEvents="box-none" style={s.voice}>{pills}<View style={u.grow} />{ears && (floats ? <View style={s.earsBox}><Frost of="song" corner={22} />{ears}</View> : ears)}</View>}
+      {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{!keys && !!v.pen && v.tab === 'tracks' && <Penning />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && !Room && !flat && <View pointerEvents="box-none" style={s.voice}>{pills}<View style={u.grow} />{ears && (floats ? <View style={s.earsBox}><Frost of="song" corner={22} />{ears}</View> : ears)}</View>}
       {!keys && v.strip && !standing && <TrackStrip standing={false} />}
       {!keys && !flat && <Transport floats={floats} />}</>}
       </View>
     </View>
   );
 }
+const ROOMS: Record<string, (() => ReactNode) | undefined> = { drums: DrumsPage, instrument: InstrumentPage, roll: RollPage, library: LibraryPage, keyboard: MidiPage };
 const TABS: [Tab, string, IconName][] = [['tracks', 'Tracks', 'arrange'], ['lyrics', 'Lyrics', 'book'], ['advanced', 'Advanced', 'rack'], ['settings', 'Settings', 'gear']];
 const PANELS: [Panel, string, IconName][] = [['voice', 'Voice', 'mic'], ['effects', 'Effects', 'fx'], ['pitch', 'Pitch', 'voices']];
 

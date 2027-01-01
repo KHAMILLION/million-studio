@@ -69,6 +69,8 @@ const read = async <T extends Reply>(reply: Promise<string>): Promise<T> => {
 
 const laneText = (lanes: EngineLane[]): string => lanes.map((l) => `${l.target} ${l.points}\n`).join('');
 
+/** A key that went down or up, in frames of the song. */
+export interface PlayedKey { on: boolean; note: number; vel: number; frame: number }
 const craft = <T extends Reply>(kind: string, source: string, target: string, numbers: number[], list = '', step = 0) => read<T>(native.craft(kind, source, target, JSON.stringify({ numbers: numbers.map(Math.round), step, list })));
 
 let writes: Promise<unknown> = Promise.resolve();
@@ -201,6 +203,30 @@ export const engine = {
   warp: (source: string, target: string, from: number, length: number, kind: WarpKind, pins: string) => craft<Reply & { frames: number }>('warp', source, target, [from, length, WARP_KINDS.indexOf(kind)], pins),
   /** The chords of a beat. `from` is where beat one lies in the file. */
   chords: async (source: string, from: number, framesPerBeat: number, beats: number, beatsPerBar: number): Promise<ChordHeard[]> => (await craft<Reply & { list: string }>('chords', source, '', [from, beats, beatsPerBar], '', framesPerBeat)).list.split(';').filter(Boolean).map((x) => { const [beat, long, root, kind, sure] = x.split(',') as [string, string, string, string, string]; return { beat: Number(beat), beats: Number(long), root: Number(root), kind, sure: Number(sure) }; }),
+  // ---- Instruments ----
+  /** An instrument under the fingers, see patchText, through the effects of a track, -1 without any. */
+  holdInstrument: (patch: string, help: string, track: number) => read<Reply>(native.holdInstrument(patch, help, track)),
+  dropInstrument: (): Promise<void> => native.dropInstrument(),
+  /** Down with a velocity from 0 to 1, up with 0. It goes straight into the audio callback. */
+  press: (note: number, velocity: number): void => native.press(Math.round(note), velocity),
+  liftAll: (): void => native.liftAll(),
+  handGain: (gain: number): void => native.handGain(gain),
+  /** Notes that go round inside the engine, `origin` is where the round begins in the song. New ones come in at once. */
+  loopNotes: (rows: string, frames: number, origin: number): boolean => native.loopNotes(rows, Math.round(frames), Math.round(origin)),
+  loopStop: (): void => native.loopStop(),
+  loopAt: (): number => native.loopAt(),
+  /** Counts in, and goes on behind the end of the song. */
+  playOn: (from: number, bars: number) => read<Reply>(native.playOn(Math.round(from), bars)),
+  /** Writes down what is played from now on, with the place in the song. */
+  writeDown: (on: boolean): void => native.writeDown(on),
+  playedNotes: (): PlayedKey[] => String(native.playedNotes()).split(';').filter(Boolean).map((x) => { const [on, note, vel, frame] = x.split(',').map(Number) as [number, number, number, number]; return { on: on > 0, note, vel, frame }; }),
+  /** Notes on an instrument, worked out into one new file. */
+  renderNotes: (target: string, patch: string, help: string, notes: string, frames: number) => craft<Reply & { frames: number }>('notes', '', target, [frames], `${patch}\n\u0001${help}\u0001${notes}`),
+  midiStart: (): void => native.midiStart(),
+  midiStop: (): void => native.midiStop(),
+  midiShift: (by: number): void => native.midiShift(by),
+  onMidi: (f: (note: number, velocity: number) => void): (() => void) => { const x = native.addListener('onMidi', (e: { note: number; velocity: number }) => f(e.note, e.velocity)); return () => x.remove(); },
+  onMidiKeys: (f: (names: string[]) => void): (() => void) => { const x = native.addListener('onMidiKeys', (e: { names: string }) => f(e.names.split('\n').filter(Boolean))); return () => x.remove(); },
   measureTone: (s: EngineSong, whole = false) => read<ToneFound>(native.measureTone(JSON.stringify(s), whole)),
   /** One of our own sounds, worked out for the tempo and the note of the song. */
   makeSound: (name: string, target: string, bpm: number, beatsPerBar: number, note: number) => read<Reply & { frames: number }>(native.makeSound(name, target, bpm, beatsPerBar, note)),

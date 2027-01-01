@@ -287,6 +287,10 @@ export interface Session { projectId: string; position: number; tab: string; pan
 /** Where the released song to compare with is kept. Only on this phone, and never in a song or a backup. */
 export function releasedFile(name = `${Date.now().toString(36)}.wav`): string { const d = ensure(new Directory(Paths.document, 'released')); return new File(d, name).uri; }
 export function forgetReleased(keep = ''): void { const d = new Directory(Paths.document, 'released'); if (d.exists) for (const f of d.list()) if (f instanceof File && f.name !== keep) f.delete(); }
+/** The user's own sounds, for every song on this phone. */
+export const libraryFile = (name: string): string => new File(ensure(new Directory(Paths.document, 'library')), name).uri;
+export function forgetLibrary(name: string): void { const f = new File(libraryFile(name)); if (f.exists) f.delete(); }
+export async function copyFile(from: string, to: string): Promise<void> { await new File(from).copy(new File(to)); }
 const sessionFile = () => new File(Paths.document, 'session.json');
 export const saveSession = (s: Omit<Session, 'at'> & { at?: string }): Promise<void> => engine.writeTextSafely(sessionFile().uri, JSON.stringify({ ...s, at: new Date().toISOString() }));
 export function clearSession(): void {
@@ -434,6 +438,7 @@ export interface PhoneSettings {
   me?: Artist; // only on this phone
   seen?: string; // the greetings that were seen, see greeting.ts
   released?: { name: string; file: string; frames: number; lufs: number; tone: { low: number; body: number; clear: number; air: number; sides: number; punch: number } }; // a song somebody else released, to compare with
+  brought?: { id: string; name: string; file: string; frames: number; channels: number; bpm?: number; group?: string }[]; // the sound library: what somebody brought along
   clock?: string; // how the studio's clock counts
   cloud?: { account: string; mobile?: boolean; at?: string; base: Record<string, string>; gone: string[]; face?: string }; // the user's own Google Drive, once signed in
 }

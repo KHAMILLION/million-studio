@@ -18,9 +18,9 @@ export interface Pill { id: string; label: string; disabled?: boolean; face: (on
  * A row of choices. Tap one, or put the finger anywhere on the row and slide:
  * the mark follows, ticks at each choice and stays where the finger lets go.
  */
-export function Pills({ items, value, onPick, style, mark, line }: { items: Pill[]; value: string; onPick: (id: string) => void; style?: StyleProp<ViewStyle>; mark?: StyleProp<ViewStyle>; /** A line under the choice in place of a filled shape. */ line?: boolean }) {
+export function Pills({ items, value, onPick, style, mark, line, again }: { /** A tap on the chosen one counts as well. */ again?: boolean; items: Pill[]; value: string; onPick: (id: string) => void; style?: StyleProp<ViewStyle>; mark?: StyleProp<ViewStyle>; /** A line under the choice in place of a filled shape. */ line?: boolean }) {
   const places = useRef(new Map<string, [number, number]>()), box = useRef<ViewInstance>(null), left = useRef(0), x = useRef(new Animated.Value(0)).current, w = useRef(new Animated.Value(0)).current, shown = useRef(''), [over, setOver] = useState('');
-  const act = useRef({ items, value, onPick }); act.current = { items, value, onPick };
+  const act = useRef({ items, value, onPick, again }); act.current = { items, value, onPick, again };
   const go = (id: string, time = 170) => {
     const at = places.current.get(id);
     if (!at) return;
@@ -43,7 +43,7 @@ export function Pills({ items, value, onPick, style, mark, line }: { items: Pill
       onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 7 && Math.abs(g.dx) > Math.abs(g.dy), onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (_, g) => { last = act.current.value; box.current?.measureInWindow((at) => { left.current = at; }); slide(g.moveX || g.x0); },
       onPanResponderMove: (_, g) => slide(g.moveX),
-      onPanResponderRelease: () => { setOver(''); if (last && last !== act.current.value) act.current.onPick(last); else if (act.current.value) go(act.current.value); else shown.current = ''; },
+      onPanResponderRelease: () => { setOver(''); if (last && (last !== act.current.value || act.current.again)) act.current.onPick(last); else if (act.current.value) go(act.current.value); else shown.current = ''; },
       onPanResponderTerminate: () => { setOver(''); if (act.current.value) go(act.current.value); },
     }).panHandlers;
   }, []);

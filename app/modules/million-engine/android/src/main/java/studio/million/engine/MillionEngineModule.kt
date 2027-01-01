@@ -177,6 +177,9 @@ class MillionEngineModule : Module() {
     AsyncFunction("holdInstrument") Coroutine { patch: String, help: String, track: Int ->
       withContext(Dispatchers.IO) { begin(); Native.holdInstrument(withPaths(patch), help, track) }
     }
+    AsyncFunction("playOn") Coroutine { from: Double, bars: Int ->
+      withContext(Dispatchers.IO) { begin(); Native.playOn(from.toLong(), bars) }
+    }
     AsyncFunction("dropInstrument") Coroutine { ->
       withContext(Dispatchers.IO) { Native.dropInstrument() }
     }
