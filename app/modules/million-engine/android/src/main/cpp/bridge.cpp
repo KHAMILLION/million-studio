@@ -107,8 +107,8 @@ FN(void, songTrack)(JNIEnv*, jobject, jlong p, jfloat gain, jfloat pan, jboolean
 // `kind`: 0 sound, 1 a group, 2 a shared effect. `lanes` as in setLanes.
 FN(void, songRoute)(JNIEnv* env, jobject, jlong p, jint kind, jint out, jstring sends, jstring lanes);
 FN(void, songClip)(JNIEnv* env, jobject, jlong p, jstring path, jlong start, jlong sourceStart, jlong length,
-                   jfloat gain, jlong fadeIn, jlong fadeOut) {
-  song(p)->tracks.back().clips.push_back({text(env, path), start, sourceStart, length, gain, fadeIn, fadeOut});
+                   jfloat gain, jlong fadeIn, jlong fadeOut, jint inShape, jint outShape) {
+  song(p)->tracks.back().clips.push_back({text(env, path), start, sourceStart, length, gain, fadeIn, fadeOut, {}, {}, inShape, outShape});
 }
 FN(void, songEffect)(JNIEnv* env, jobject, jlong p, jstring type, jboolean enabled, jint key) {
   EffectSpec e; e.type = text(env, type); e.enabled = enabled; e.key = key;

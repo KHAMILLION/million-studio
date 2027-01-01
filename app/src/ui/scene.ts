@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { framesPerBar, gridLevels, type Region } from '../edit';
-import type { Project } from '../format';
+import { shapeNumber, type Project } from '../format';
 import { knownShape } from './shapes';
 
 // What lies on the time of the song, written down for the picture that draws
@@ -30,7 +30,7 @@ export const piece = (x: { from: number; to: number; y: number; h: number; round
 /** `bar`: the strip with the name on top. `stick`: how far from the left edge the name stays when the clip begins outside. */
 export function clip(p: Project, r: Region, x: { y: number; h: number; bar: number; color: string; body: string; ink: string; wave: string; chosen?: boolean; lifted?: boolean; name: string; about?: string; stick?: number }): string {
   const waves = r.clips.flatMap((c) => { const file = knownShape(p, c.asset); return file ? [file, c.sourceStartFrame, c.startFrame, c.lengthFrames, Math.pow(10, c.gainDb / 20)] : []; });
-  return put('clip', r.start, r.end, x.y, x.h, x.bar, x.body, x.color, x.ink, x.wave, !!x.chosen, !!x.lifted, r.takes > 1 ? `${r.takes} takes` : '', x.name, x.about, r.group.fadeInFrames, r.group.fadeOutFrames, x.stick ?? 6, ...waves);
+  return put('clip', r.start, r.end, x.y, x.h, x.bar, x.body, x.color, x.ink, x.wave, !!x.chosen, !!x.lifted, r.takes > 1 ? `${r.takes} takes` : '', x.name, x.about, r.group.fadeInFrames, r.group.fadeOutFrames, x.stick ?? 6, `${shapeNumber(r.group.fadeInShape)},${shapeNumber(r.group.fadeOutShape)}`, ...waves);
 }
 /** `points`: frame, height, and 1 when it stays there until the next one. It goes on to both sides. */
 export const line = (points: [number, number, number][], color: string, thick: number): string => put('line', points.map(([f, y, hold]) => `${Math.round(f)},${Math.round(y * 10) / 10},${hold}`).join(), color, thick, false);

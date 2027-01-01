@@ -2,15 +2,17 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { alignedTo, leadOf, SHARES, voices, type Shares } from '../align';
 import { regions } from '../edit';
 import { engine } from '../engine';
+import { ALIGNS } from '../ready';
 import { studio, useStudio } from '../studio';
 import { placeName } from '../trail';
 import { HelpMark } from '../ui/HelpMark';
+import { Ready } from '../ui/Ready';
 import { Icon } from '../ui/icons';
 import { Num } from '../ui/Num';
 import { KeptScroll, useKept } from '../ui/keep';
@@ -29,7 +31,7 @@ function useShare(): number {
   return share;
 }
 export function AlignPage() {
-  const v = useStudio(), st = studio(), p = v.project, all = voices(p), [leadId, setLead] = useKept('align/lead', leadOf(p)?.id ?? ''), lead = all.find((t) => t.id === leadId) ?? leadOf(p), [off, setOff] = useKept<string[]>('align/off', []), share = useShare(), [menu, setMenu] = useState('');
+  const v = useStudio(), st = studio(), p = v.project, all = voices(p), [leadId, setLead] = useKept('align/lead', leadOf(p)?.id ?? ''), lead = all.find((t) => t.id === leadId) ?? leadOf(p), [off, setOff] = useKept<string[]>('align/off', []), share = useShare(), [menu, setMenu] = useState(''), before = useRef<Shares | null>(null);
   const known = all.map((t) => (t.id === lead?.id ? undefined : alignedTo(p, t))).find(Boolean), [shares, setShares] = useKept<Shares>('align/shares', known ? { timing: known.timing, pitch: known.pitch, loudness: known.loudness } : SHARES), [live, setLive] = useState<Partial<Shares>>({});
   // The voices are looked at, so the line goes to them when it stands somewhere else.
   useEffect(() => { const spots = lead ? regions(p, lead) : [], at = st.clock.position; if (spots.length && st.view.mode === 'stopped' && !spots.some((r) => at >= r.start && at < r.end)) st.seek(spots[0].start + Math.min(spots[0].end - spots[0].start, 2 * RATE) / 2); }, []);
@@ -38,7 +40,8 @@ export function AlignPage() {
   if (!lead || !others.length) return <View style={u.grow}><Head /><View style={s.empty}><Icon name="align" size={34} color={C.faint} /><Txt style={{ color: C.soft, textAlign: 'center', lineHeight: 22 }}>{lead ? 'Sing a double on another track' : 'There is no voice in this song yet'}</Txt><Button label="Record" icon="mic" onPress={() => st.set({ tab: 'tracks', panel: 'voice' })} /></View></View>;
   return (
     <View style={u.grow}>
-      <Head />
+      <Head><Ready kind="align" title="Vocal Align" items={ALIGNS} groups={['Doubles', 'Harmonies', 'Rap']} now={ALIGNS.find((x) => JSON.stringify(x.shares) === JSON.stringify(shares))?.id} disabled={busy} begin={() => { before.current = shares; }} run={(x) => setShares(x.shares)} drop={() => { if (before.current) setShares(before.current); }}
+          own={(o) => ({ id: o.id, name: o.name, note: '', group: 'Mine', own: true, shares: o.data as Shares })} mine={() => shares} /></Head>
       <KeptScroll id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 16 }}>
         <View>
           {[lead, ...others].map((t) => { const first = t === lead, lit = first || on.includes(t), a = first ? undefined : alignedTo(p, t), color = colorOfTrack(t); return <View key={t.id} style={{ marginBottom: 8 }}>
@@ -67,7 +70,7 @@ export function AlignPage() {
     </View>
   );
 }
-const Head = () => <View style={s.top}><Bare icon="back" label="Back" onPress={studio().back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Vocal Align</Txt><HelpMark id="align" /></View>;
+const Head = ({ children }: { children?: ReactNode }) => <View style={s.top}><Bare icon="back" label="Back" onPress={studio().back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Vocal Align</Txt><HelpMark id="align" />{children}</View>;
 
 const s = StyleSheet.create({
   top: { height: 48, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center' }, head: { height: 40, paddingLeft: 14, paddingRight: 6, flexDirection: 'row', alignItems: 'center' }, name: { flex: 1, height: 40, flexDirection: 'row', alignItems: 'center', gap: 10 }, box: { width: 24, height: 24, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },

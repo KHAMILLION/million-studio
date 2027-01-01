@@ -4,9 +4,9 @@
 
 import * as Sharing from 'expo-sharing';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, Image, PanResponder, ScrollView, StyleSheet, TextInput, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { Animated, Image, PanResponder, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 
-import { blendOf, changeEffect, clearEffects, fxOn, GROUPS, MOST_UNITS, moveEffect, noteName, paramsFor, placeOf, PRESETS, setBlend, settingOf, TABS, unitOf, UNITS, valueAt, type Knob, type Preset, type Unit, typed, typedIn } from '../effects';
+import { blendOf, changeEffect, clearEffects, fxOn, GROUPS, MOST_UNITS, moveEffect, noteName, paramsFor, placeOf, PRESETS, setBlend, settingOf, TABS, readyOf, unitOf, UNITS, USES, valueAt, type Knob, type Preset, type Unit, typed, typedIn } from '../effects';
 import { engine } from '../engine';
 import type { Effect, Track } from '../format';
 import type { LaterId } from '../later';
@@ -19,6 +19,8 @@ import { UnitHelp } from '../ui/HelpMark';
 import { Icon, type IconName } from '../ui/icons';
 import { anchorAt, AskName, Bare, Dots, Later, Menu, MenuButton, Slider, Tap, Toggle, Txt, u, type MenuItem } from '../ui/parts';
 import { KeptScroll, useKept } from '../ui/keep';
+import { Ready } from '../ui/Ready';
+import { SearchField } from '../ui/SearchField';
 import { Pages, Pills, Sideways } from '../ui/swipe';
 import { C, colorOfTrack } from '../ui/theme';
 import { canListen, isSound } from '../routes';
@@ -123,10 +125,6 @@ export function EffectsPanel() {
   );
 }
 
-export function SearchField({ value, onChange, hint, onClose, auto = true }: { value: string; onChange: (t: string) => void; hint: string; onClose?: () => void; auto?: boolean }) {
-  return <View style={s.search}><Icon name="search" size={18} color={C.soft} /><TextInput value={value} onChangeText={onChange} autoFocus={auto} placeholder={hint} placeholderTextColor={C.soft} selectionColor={C.brand} accessibilityLabel={hint} style={s.input} returnKeyType="search" />{onClose && (value !== '' || auto) && <Bare icon="x" size={16} label="Close search" onPress={onClose} />}</View>;
-}
-
 // ---- The chain, over the whole screen ----
 
 /** The units of a track in their order. Hold one, it gets smaller, and slide it to another place. */
@@ -191,7 +189,7 @@ export function Rack() {
     if (rest || done && !Object.keys(all).some((key) => all[key] !== lined[key])) st.fx(changeEffect(v.project, track.id, e.id, { params, enabled: true }), done ? 'Changed effects' : '', !done); };
   const step = (by: number) => { const n = (settingOf(e, bpm) + by + unit.settings.length + (settingOf(e, bpm) < 0 && by < 0 ? 1 : 0)) % unit.settings.length; engine.feel(); turn({ ...lined, ...paramsFor(unit.settings[n], bpm) }, true); };
   const which = settingOf(e, bpm);
-  const text = (n: Knob) => (x: number) => { const beat = n.key === 'timeMs' ? noteName(bpm, x) : ''; return beat || n.show(x); };
+  const text = (n: Knob) => (x: number) => { const beat = n.key.startsWith('time') ? noteName(bpm, x) : ''; return beat || n.show(x); };
   return (
     <View style={u.grow}>
       <View style={s.top}><Bare icon="back" label="Back" onPress={out} /><PresetCover name={chosen?.cover ?? 'lead'} size={30} radius={9} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 16, fontWeight: '700' }}>{`${chosen?.name ?? 'My chain'}${track.preset?.edited ? ', edited' : ''}`}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{track.name}</Txt></View><Tap label="Save as my preset" onPress={() => { after.current = false; menu.save(); }} style={s.chip}><Txt style={s.chipText}>Save</Txt></Tap><View style={{ marginRight: -8 }}><Dots label="Options for these effects" onPress={() => menu.show('chain')} /></View></View>
@@ -203,6 +201,9 @@ export function Rack() {
             <UnitHelp unit={unit} /><Star id={unit.id} name={unit.name} color={colorOfTrack(track)} /><Bare icon="trash" label={`Remove ${unit.name}`} onPress={() => st.removeUnit(e.id)} /></View>
           <View style={[{ alignItems: 'center', marginTop: 2 }, (!e.enabled || !!track.effectsOff) && { opacity: 0.55 }]}><UnitPicture key={unit.id} unit={unit} effect={{ ...e, params: now, enabled: e.enabled && !track.effectsOff }} W={W} bpm={bpm} onTurn={turn} onSwitch={() => st.fx(changeEffect(v.project, track.id, e.id, { enabled: !e.enabled }), 'Changed effects')} /></View>
           <View style={s.bar}>
+            <Ready key={e.id} kind={`fx/${unit.id}`} title={unit.name} color={colorOfTrack(track)} items={readyOf(unit, bpm)} groups={USES} now={which < 0 ? '' : unit.settings[which].name} what="Changed effects" disabled={v.mode === 'recording'}
+              put={(q, x) => changeEffect(q, track.id, e.id, { params: { ...e.params, ...('setting' in x && x.setting ? paramsFor(x.setting, bpm) : {}) }, enabled: true })}
+              own={(o) => ({ id: o.id, name: o.name, note: '', group: 'Mine', words: '', own: true, setting: { name: o.name, use: 'Ideas' as const, params: o.data as Effect['params'] } })} mine={() => ({ ...e.params })} />
             <View style={s.steps}><Bare icon="back" size={16} label="Setting before" onPress={() => step(-1)} /><Txt lines={1} style={{ fontSize: 14, fontWeight: '600' }}>{which < 0 ? 'Your own' : unit.settings[which].name}</Txt><Bare icon="right" size={16} label="Next setting" onPress={() => step(1)} /></View>
           </View>
           {canListen(e.type) && <Listens track={track} effect={e} />}
@@ -270,10 +271,9 @@ const s = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 11, rowGap: 13, paddingHorizontal: 14, paddingBottom: 12 }, ring: { position: 'absolute', left: 0, top: 0, borderRadius: 16, borderWidth: 3, borderColor: C.white }, loved: { position: 'absolute', right: 7, top: 7, width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.6)' }, own: { borderRadius: 16, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' }, tileName: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.86)', marginTop: 7 },
   now: { marginHorizontal: 10, marginBottom: 6, padding: 13, paddingBottom: 6, borderRadius: 22, backgroundColor: C.card }, edit: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#2C302C', alignItems: 'center', justifyContent: 'center' }, plus: { width: 50, height: 40, marginLeft: 7, borderRadius: 9, backgroundColor: '#2C302C', alignItems: 'center', justifyContent: 'center' },
   blend: { flexDirection: 'row', alignItems: 'center', gap: 12 }, percent: { width: 44, textAlign: 'right', fontSize: 14, fontVariant: ['tabular-nums'] },
-  search: { height: 44, borderRadius: 22, backgroundColor: C.glass, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 16 }, input: { flex: 1, color: C.white, fontSize: 15, padding: 0, height: 44 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 9, height: 50, paddingLeft: 4, paddingRight: 12 }, chip: { height: 34, borderRadius: 17, paddingHorizontal: 15, backgroundColor: C.glass, justifyContent: 'center' }, chipText: { fontSize: 14, fontWeight: '600' },
   small: { position: 'absolute', top: 1, width: 68, height: 58, borderRadius: 13, borderWidth: 2, alignItems: 'center', justifyContent: 'center' }, add: { width: 50, height: 48, borderRadius: 11, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' },
-  name: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 48, paddingLeft: 16, paddingRight: 6 }, bar: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginTop: 10 }, steps: { flex: 1, height: 42, borderRadius: 21, backgroundColor: C.glass, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  name: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 48, paddingLeft: 16, paddingRight: 6 }, bar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, marginTop: 10 }, steps: { flex: 1, height: 42, borderRadius: 21, backgroundColor: C.glass, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   kinds: { flexDirection: 'row', marginHorizontal: 16, marginTop: 8, padding: 3, borderRadius: 13, backgroundColor: C.card },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, marginTop: 8 }, tile: { borderRadius: 14, backgroundColor: C.card, paddingHorizontal: 13, paddingTop: 12, paddingBottom: 4 }, tileTitle: { fontSize: 13, fontWeight: '600' }, tileValue: { fontSize: 13, color: C.soft, fontVariant: ['tabular-nums'] }, moreTile: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 58, paddingTop: 0, paddingBottom: 0 },
   soon: { width: 88, height: 58, borderRadius: 12, backgroundColor: '#1C1F1C', alignItems: 'center', justifyContent: 'center' }, card: { height: 88, borderRadius: 18, backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', paddingRight: 4 }, cardMain: { flex: 1, height: 88, flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 12 }, group: { height: 36, borderRadius: 18, paddingHorizontal: 15, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' },

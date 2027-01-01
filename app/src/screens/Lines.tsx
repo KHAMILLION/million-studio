@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { PanResponder, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { CURVES, curveKey, setCurve, spread, TIMES } from '../curves';
 import { snapLine } from '../edit';
@@ -11,8 +11,11 @@ import { engine } from '../engine';
 import type { AutomationPoint, Track } from '../format';
 import { addPoint, drawnOn, lineFor, movePoint, pointsOf, targetOf, targetsOf, thin, type Target } from '../lanes';
 import { Finger } from '../scroll';
+import { keepMoves, MOVE_GROUPS, MOVES, putMoves, type OwnMove, type Voice } from '../ready';
 import { studio, useStudio } from '../studio';
 import { HelpMark } from '../ui/HelpMark';
+import { Ready } from '../ui/Ready';
+import { Sideways } from '../ui/swipe';
 import { Icon, type IconName } from '../ui/icons';
 import { AskName, Bare, Menu, MenuButton, Tap, Txt, u, type MenuItem } from '../ui/parts';
 import * as sc from '../ui/scene';
@@ -173,12 +176,19 @@ export function DotTools({ top }: { top: (trackId: string, target: string) => nu
 
 const HEAD = 26, GAP = 10;
 export function AutomationPage() {
-  const v = useStudio(), st = studio(), scale = v.zoom / RATE, [busy, setBusy] = useState(false), [adding, setAdding] = useState(false), [on, setOn] = useState(''), [knobs, setKnobs] = useState(false), [scroll, setScroll] = useState(0), [tall, setTall] = useState(400), p = v.project;
+  const v = useStudio(), st = studio(), scale = v.zoom / RATE, [busy, setBusy] = useState(false), [adding, setAdding] = useState(false), [on, setOn] = useState(''), [knobs, setKnobs] = useState(false), [scroll, setScroll] = useState(0), [tall, setTall] = useState(400), p = v.project, [forId, setFor] = useState(v.trackId), forTrack = p.tracks.find((t) => t.id === forId) ?? p.tracks[0], sung = useRef(new Map<string, Voice>());
+  // Where somebody sings is looked for before a move asks for it.
+  useEffect(() => { if (forTrack) void st.voice(forTrack.id).then((x) => sung.current.set(forTrack.id, x)); }, [forTrack?.id, forTrack?.clips]);
   const rows = p.tracks.flatMap((t) => { const ids = new Set([...t.automation.filter((l) => l.points.length).map((l) => l.target), ...(v.lines[t.id] ?? [])]); return targetsOf(p, t).filter((g) => ids.has(g.id)).map((g) => ({ t, g })); }), chosen = p.tracks.find((t) => t.id === on);
   const under = (id: string, target: string) => { const i = rows.findIndex((r) => r.t.id === id && r.g.id === target); if (i < 0) return null; const y = i * (HEAD + LANE + GAP) + HEAD - scroll; return y + LANE + 48 < tall ? y + LANE + 3 : y - 47; };
   return (
     <View style={u.grow}>
-      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Automation</Txt><HelpMark id="automation" /><MenuButton label="Add a line" onPress={() => setAdding(true)} style={u.bare}><Icon name="plus" /></MenuButton></View>
+      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Automation</Txt><HelpMark id="automation" />
+        {forTrack && <Ready kind="moves" title={`Moves for ${forTrack.name}`} color={colorOfTrack(forTrack)} items={MOVES} groups={MOVE_GROUPS} what="Chose a move" disabled={v.mode === 'recording'}
+          above={<Sideways><ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 7, paddingHorizontal: 12, paddingBottom: 10 }}>{p.tracks.map((t) => { const lit = t.id === forTrack.id; return <Tap key={t.id} label={`Moves for ${t.name}`} on={lit} onPress={() => { engine.feel(); setFor(t.id); }} style={[s.pill, lit && { backgroundColor: colorOfTrack(t) }]}><Txt lines={1} style={{ fontSize: 13, fontWeight: '600', color: lit ? C.ink : C.white }}>{t.name}</Txt></Tap>; })}</ScrollView></Sideways>}
+          put={(q, x) => { const t = q.tracks.find((o) => o.id === forTrack.id); if (!t) return q; if (x.data) return putMoves(q, t.id, x.data); return x.make({ p: q, t, at: st.clock.position, voice: sung.current.get(t.id) ?? { lines: [] } }); }}
+          own={(o) => ({ ...MOVES[0], id: o.id, name: o.name, note: '', group: 'Mine', own: true, data: o.data as OwnMove })} mine={() => keepMoves(st.view.project, st.view.project.tracks.find((t) => t.id === forTrack.id)!)} />}
+        <MenuButton label="Add a line" onPress={() => setAdding(true)} style={u.bare}><Icon name="plus" /></MenuButton></View>
       <View style={u.grow} onLayout={(e) => setTall(e.nativeEvent.layout.height)}>
         <KeptScroll id={placeName(v)} scrollEnabled={!busy} onScroll={(e) => setScroll(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 60 }}>
           {rows.map(({ t, g }) => <View key={`${t.id}/${g.id}`} style={{ marginBottom: GAP }}>
@@ -198,7 +208,7 @@ export function AutomationPage() {
 }
 
 const s = StyleSheet.create({
-  lane: { position: 'absolute', left: 0, right: 0, height: LANE - 1, overflow: 'hidden' }, chip: { position: 'absolute', left: 4 }, chipIn: { minWidth: 60, height: 38, borderRadius: 10, paddingHorizontal: 8, justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.78)' },
+  pill: { height: 32, maxWidth: 150, borderRadius: 16, paddingHorizontal: 13, justifyContent: 'center', backgroundColor: C.chip }, lane: { position: 'absolute', left: 0, right: 0, height: LANE - 1, overflow: 'hidden' }, chip: { position: 'absolute', left: 4 }, chipIn: { minWidth: 60, height: 38, borderRadius: 10, paddingHorizontal: 8, justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.78)' },
   top: { height: 48, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center' }, head: { height: HEAD, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 8 }, none: { color: C.faint, textAlign: 'center', marginTop: 60 },
   tools: { position: 'absolute', right: 10, flexDirection: 'row', borderRadius: 22, backgroundColor: C.glass, paddingHorizontal: 4, height: 44, alignItems: 'center' }, value: { height: 32, minWidth: 54, borderRadius: 16, paddingHorizontal: 11, marginHorizontal: 3, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip },
   write: { height: 44, borderRadius: 22, marginHorizontal: 14, marginTop: 6, marginBottom: 8, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: C.glass },

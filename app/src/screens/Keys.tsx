@@ -9,11 +9,13 @@ import { findRegion } from '../edit';
 import { engine } from '../engine';
 import { beatsPerBar } from '../format';
 import { chordName, chordsOf, LENGTHS, MOST_BARS, NEW_KEYS, PATTERNS, STEPS, toggleKey, type KeysPlan } from '../keys';
+import { PHRASES, phrase } from '../ready';
 import { SOUNDS } from '../sounds';
 import { studio, useStudio } from '../studio';
 import { midiName, NOTES } from '../tune';
 import { placeName } from '../trail';
 import { HelpMark } from '../ui/HelpMark';
+import { Ready } from '../ui/Ready';
 import { Icon } from '../ui/icons';
 import { KeptScroll, useKept } from '../ui/keep';
 import { Num } from '../ui/Num';
@@ -48,7 +50,7 @@ function Choice<T extends string | number>({ name, items, value, onPick }: { nam
 }
 export function KeysPage() {
   const v = useStudio(), st = studio(), p = v.project, f = findRegion(p, v.regionId), clip = f?.region.id ?? '', playable = SOUNDS.filter((x) => x.midi);
-  const [plan, setPlan] = useKept<KeysPlan>('keys/plan', { ...NEW_KEYS, chords: [chordsOf(p.key)[0].notes] }), [at, setAt] = useKept<number>('keys/at', 0), [source, setSource] = useKept<string>('keys/source', clip ? 'clip' : 'flute'), [roots, setRoots] = useKept<Record<string, number>>('keys/roots', {}), [seeking, setSeeking] = useState(false);
+  const [plan, setPlan] = useKept<KeysPlan>('keys/plan', { ...NEW_KEYS, chords: [chordsOf(p.key)[0].notes] }), [at, setAt] = useKept<number>('keys/at', 0), [source, setSource] = useKept<string>('keys/source', clip ? 'clip' : 'flute'), [roots, setRoots] = useKept<Record<string, number>>('keys/roots', {}), [seeking, setSeeking] = useState(false), old = useRef<KeysPlan | null>(null);
   const sound = source === 'clip' && clip ? undefined : playable.find((x) => x.id === source) ?? playable.find((x) => x.id === 'flute')!, root = sound ? 0 : roots[clip] || 60, now = Math.min(at, plan.chords.length - 1), chord = plan.chords[now] ?? [], color = sound ? C.brand : colorOfTrack(f!.track), [look, setLook] = useState(0), change = (x: Partial<KeysPlan>) => setPlan({ ...plan, ...x }), setChord = (notes: number[]) => change({ chords: plan.chords.map((c, i) => (i === now ? notes : c)) });
   // The note of a clip is looked for once, when it is first used here.
   useEffect(() => { if (sound || !clip || roots[clip] !== undefined || seeking) return; setSeeking(true); void st.noteOf(clip).then((n) => { setRoots({ ...roots, [clip]: n ? Math.max(24, Math.min(96, Math.round(n))) : 0 }); setSeeking(false); }); }, [clip, sound?.id]);
@@ -56,7 +58,9 @@ export function KeysPage() {
   const from = { sound, region: clip, root }, busy = v.mode === 'recording' || !!v.busy, chords = chordsOf(p.key);
   return (
     <View style={u.grow}>
-      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Play on Keys</Txt><HelpMark id="keys" />{plan.pattern === 'random' && <Bare icon="loop" label="Throw the dice again" onPress={() => { engine.feel(); change({ dice: plan.dice + 1 }); }} />}</View>
+      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Play on Keys</Txt><HelpMark id="keys" /><Ready kind="keys" play={{ on: v.heard === 'keys', toggle: () => (v.heard === 'keys' ? st.hushSound() : void st.playKeys(plan, from, false)) }} title="Play on Keys" color={color} items={PHRASES} groups={['Chords', 'Runs', 'Bass']} disabled={busy}
+            begin={() => { old.current = plan; }} run={(x) => { setPlan(x.plan ?? phrase(x, p.key, plan.dice)); setAt(0); setLook(look + 1); }} drop={() => { if (old.current) setPlan(old.current); }}
+            own={(o) => ({ ...PHRASES[0], id: o.id, name: o.name, note: '', group: 'Mine', own: true, plan: o.data as KeysPlan })} mine={() => plan} />{plan.pattern === 'random' && <Bare icon="loop" label="Throw the dice again" onPress={() => { engine.feel(); change({ dice: plan.dice + 1 }); }} />}</View>
       <KeptScroll id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 4, paddingBottom: 18, gap: 18 }}>
         <View style={{ gap: 8 }}><Txt style={[s.head, s.side]}>Sound</Txt>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, gap: 6 }}>

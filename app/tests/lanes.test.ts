@@ -20,7 +20,7 @@ const pt = (frame: number, value: number, curve: AutomationPoint['curve'] = 'lin
 const again = (p: Project) => { assert.deepEqual({ ...parseProject(serialiseProject(p)).project, modifiedAt: '' }, { ...JSON.parse(JSON.stringify(p)), modifiedAt: '' }); };
 
 test('every knob of a track can have a line, and says its value on both ways', () => {
-  for (const some of [UNITS.slice(0, 10), UNITS.slice(10)]) {
+  for (const some of [UNITS.slice(0, 10), UNITS.slice(10, 20), UNITS.slice(20)]) {
     let p = song(); const id = voice(p).id;
     for (const u of some) p = addEffect(p, id, u)!.project;
     p = changeTune(p, id, { style: 'duet' });

@@ -8,12 +8,14 @@ import Svg, { Path } from 'react-native-svg';
 
 import { songLength } from '../edit';
 import { engine } from '../engine';
-import { colorOf, COLORS, FIRST_AMOUNT, loudWord } from '../master';
+import { colorOf, COLORS, FIRST_AMOUNT, loudWord, setFinish } from '../master';
+import { MASTERS } from '../ready';
 import { studio, useStudio } from '../studio';
 import { NOTES } from '../tune';
 import { BigKnob } from '../ui/Knob';
 import { Tap, Toggle, Txt, u } from '../ui/parts';
 import { HelpMark } from '../ui/HelpMark';
+import { Ready } from '../ui/Ready';
 import { C, colorOfTrack } from '../ui/theme';
 import { PanelTop } from './Panels';
 
@@ -32,10 +34,13 @@ export function MasteringPanel() {
     <View style={u.grow}>
       <PanelTop icon="wand" title="Mastering" right={<><HelpMark id="master" /><Toggle label="Mastering" value={on} onChange={(x) => { if (empty) st.say('Record or import something first'); else st.mastering({ on: x }); }} /></>} />
       <ScrollView onLayout={(e) => setTall(Math.round(e.nativeEvent.layout.height))} contentContainerStyle={{ flexGrow: 1, justifyContent: 'space-evenly', gap: 18, paddingVertical: 12 }}>
-        {tall > 0 && <BigKnob label="Loudness" word={loudWord} rest={FIRST_AMOUNT} size={Math.max(140, Math.min(230, tall - 220))} value={f?.amount ?? FIRST_AMOUNT} on={on} onChange={(amount) => { if (on) st.mastering({ amount }, true); }} onDone={(amount) => { if (!empty) st.mastering({ on: true, amount }); }} />}
+        {tall > 0 && <BigKnob label="Loudness" word={loudWord} rest={FIRST_AMOUNT} size={Math.max(140, Math.min(230, tall - 268))} value={f?.amount ?? FIRST_AMOUNT} on={on} onChange={(amount) => { if (on) st.mastering({ amount }, true); }} onDone={(amount) => { if (!empty) st.mastering({ on: true, amount }); }} />}
         <View style={{ flexDirection: 'row', justifyContent: 'space-evenly', paddingHorizontal: 8 }}>
           {COLORS.map((x) => { const active = on && x.id === color.id; return <Tap key={x.id} label={x.name} on={active} disabled={empty} onPress={() => { engine.feel(); st.mastering(active ? { on: false } : { on: true, color: x.id }); }} style={{ width: 78, alignItems: 'center' }}><View style={[s.disc, active && { backgroundColor: C.brand }]}><Svg width={36} height={36}><Path d={PICTURES[x.id]} stroke={active ? C.ink : C.white} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" fill="none" /></Svg></View><Txt style={[s.name, active && { color: C.white }]}>{x.name}</Txt></Tap>; })}
         </View>
+        <View style={{ alignItems: 'center' }}><Ready kind="master" title="Mastering" items={MASTERS} groups={['Release', 'Kind of song', 'Just listening']} now={on ? MASTERS.find((x) => x.color === color.id && Math.abs(x.amount - (f?.amount ?? 0)) < 0.005)?.id : ''} what="Mastered the song" disabled={empty || v.mode === 'recording'}
+          put={(p, x) => setFinish(p, { on: true, color: x.color, amount: x.amount })} after={() => void st.matchMaster()}
+          own={(o) => ({ id: o.id, name: o.name, note: '', group: 'Mine', own: true, ...(o.data as { color: string; amount: number }) })} mine={() => (on ? { color: color.id, amount: f?.amount ?? FIRST_AMOUNT } : null)} /></View>
         <Txt style={s.about}>{empty ? 'Record or import something first' : on ? color.about : 'Off. You hear your mix as it is'}</Txt>
       </ScrollView>
     </View>

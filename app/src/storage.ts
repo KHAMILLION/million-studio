@@ -9,6 +9,7 @@ import { addFix, addRounds, addTake, songLength, unusedSounds } from './edit';
 import { signOf, type Local, type Phone } from './cloud';
 import { afterWrites, engine, type InputKind, type Level } from './engine';
 import { newId, parseProject, serialiseProject, type Asset, type Project } from './format';
+import type { Own } from './ready';
 import { soundTracks } from './routes';
 import { sungUri, toListenTo } from './tune';
 
@@ -411,6 +412,7 @@ export interface PhoneSettings {
   clickVolume?: number; // 0 to 1
   clickSound?: string; // the metronome, see CLICKS in studio.ts
   chains?: Preset[]; // effect chains of one's own
+  own?: Record<string, Own[]>; // ready settings of one's own, by tool
   loved?: string[]; // starred units and presets
   recent?: string[]; // units, the last one first
   me?: Artist; // only on this phone

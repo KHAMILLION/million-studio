@@ -13,7 +13,7 @@ internal object Native {
   external fun songNew(masterGain: Float, bpm: Double, beatsPerBar: Int, click: Float): Long
   external fun songFree(song: Long)
   external fun songTrack(song: Long, gain: Float, pan: Float, mute: Boolean, solo: Boolean)
-  external fun songClip(song: Long, path: String, start: Long, sourceStart: Long, length: Long, gain: Float, fadeIn: Long, fadeOut: Long)
+  external fun songClip(song: Long, path: String, start: Long, sourceStart: Long, length: Long, gain: Float, fadeIn: Long, fadeOut: Long, inShape: Int, outShape: Int)
   external fun songTune(song: Long, tune: String)
   external fun songSung(song: Long, pitch: String, edits: String)
   external fun songRoute(song: Long, kind: Int, out: Int, sends: String, lanes: String)
@@ -123,7 +123,7 @@ internal object Native {
         for (k in 0 until clips.length()) {
           val c = clips.getJSONObject(k)
           songClip(song, Files.path(c.getString("uri")), c.getLong("start"), c.getLong("sourceStart"), c.getLong("length"),
-            c.getDouble("gain").toFloat(), c.getLong("fadeIn"), c.getLong("fadeOut"))
+            c.getDouble("gain").toFloat(), c.getLong("fadeIn"), c.getLong("fadeOut"), c.optInt("inShape"), c.optInt("outShape"))
           val sung = c.optString("sung")
           if (sung.isNotEmpty()) songSung(song, Files.path(sung), c.optString("edits"))
         }

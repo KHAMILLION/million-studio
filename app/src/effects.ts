@@ -4,12 +4,14 @@
 
 import type { Effect, Project, Track } from './format.ts';
 import { newId } from './format.ts';
+import { READY, USES, type Setting } from './readyfx.ts';
+export { USES };
 
 // Every effect of the app, what can be turned on it, and the ready-made chains.
 // Kept apart from the screen so it can be tested alone.
 
 type Params = Record<string, number>;
-export type UnitId = 'eq' | 'comp' | 'deess' | 'gate' | 'limit' | 'space' | 'echo' | 'motion' | 'dirt' | 'heat' | 'wide' | 'voice' | 'muffle' | 'smash' | 'shimmer' | 'stack' | 'rattle' | 'chop' | 'backwards' | 'lofi';
+export type UnitId = 'eq' | 'comp' | 'deess' | 'gate' | 'limit' | 'space' | 'echo' | 'motion' | 'dirt' | 'heat' | 'wide' | 'voice' | 'muffle' | 'smash' | 'shimmer' | 'stack' | 'rattle' | 'chop' | 'backwards' | 'lofi' | 'pingpong' | 'tape' | 'slap' | 'twin' | 'taps' | 'drift';
 export interface Knob {
   key: string; name: string; min: number; max: number; rest: number;
   /** Shown when the "i" is tapped, and never by itself. */
@@ -20,12 +22,12 @@ export interface Knob {
 export interface Unit {
   id: UnitId; type: string; name: string; kind: string; about: string; group: Group;
   knobs: Knob[]; // the first ones stand on its picture, in the same order
-  settings: { name: string; params: Params; beats?: number }[]; // `beats`: its time follows the tempo
+  settings: Setting[];
   words: string; // what else people call it, for the search
   /** A choice between a few ways to work, shown as buttons under the picture. */
   ways?: { key: string; rest: number; names: string[]; help: string };
 }
-export const GROUPS = ['Vocal', 'EQ', 'Dynamics', 'Space', 'Modulation', 'Distortion'] as const;
+export const GROUPS = ['Vocal', 'EQ', 'Dynamics', 'Delay', 'Reverb', 'Modulation', 'Distortion'] as const;
 export type Group = (typeof GROUPS)[number];
 /** More than this on one track helps nobody, and a phone has its limits. */
 export const MOST_UNITS = 12;
@@ -35,69 +37,91 @@ const k = (key: string, name: string, min: number, max: number, rest: number, sh
 const half = (n: number) => (Math.abs(n) < 0.05 ? '0' : `${n > 0 ? '+' : ''}${n.toFixed(1)}`);
 const mix = (rest: number, name = 'Amount') => k('mix', name, 0, 1, rest, pc, 'How much of the effect is heard beside the untouched voice.');
 
+/** Every delay has these two behind its own knobs. */
+const GUARDS: Knob[] = [k('duck', 'Wait for voice', 0, 1, 0, pc, 'Keeps the repeats low while somebody sings, and lets them out when the word is over.'), k('send', 'Goes in', 0, 1, 1, pc, 'How much goes into the echo. Turned down, nothing new is repeated, and what is inside still rings out. Draw it with Automation to send a single word.')];
+const time = (rest: number, name = 'Time', help = 'The time between two repeats.') => k('timeMs', name, 20, 1500, rest, ms, help, { log: true }), again = (rest: number, max = 0.9) => k('feedback', 'Repeats', 0, max, rest, pc, 'How many times it comes back.');
+
 export const UNITS: Unit[] = [
   { id: 'eq', type: 'million.eq', name: 'Milli EQ', kind: 'Equaliser', about: 'Draw the tone with your finger', group: 'EQ', words: 'equalizer tone bass treble frequency low cut high pass muddy bright brighten',
     knobs: [k('lowCutHz', 'Low cut', 20, 400, 20, hz, 'Everything below this is taken away: rumble, wind and handling noise.', { log: true }), k('lowGainDb', 'Low', -18, 18, 0, db, 'The body of the voice. Less of it clears up a muddy sound.'), k('midGainDb', 'Mid', -18, 18, 0, db, 'The part that carries the words. The place is set with Mid at.'), k('highGainDb', 'High', -18, 18, 0, db, 'Air and sparkle on top.'), k('midHz', 'Mid at', 200, 8000, 2500, hz, 'Where the Mid knob works.', { log: true }), k('midQ', 'Mid width', 0.3, 6, 1, (n) => n.toFixed(1), 'Small numbers reach far to both sides, large ones touch only one spot.', { log: true, more: true })],
-    settings: [{ name: 'Flat', params: { lowCutHz: 20, lowGainDb: 0, midHz: 2500, midGainDb: 0, midQ: 1, highGainDb: 0 } }, { name: 'Vocal air', params: { lowCutHz: 96, lowGainDb: -3, midHz: 3200, midGainDb: 3, midQ: 0.9, highGainDb: 4 } }, { name: 'Less mud', params: { lowCutHz: 110, lowGainDb: -4, midHz: 350, midGainDb: -4, midQ: 1.2, highGainDb: 1 } }, { name: 'Full voice', params: { lowCutHz: 70, lowGainDb: 3, midHz: 2200, midGainDb: 1.5, midQ: 0.8, highGainDb: -1 } }, { name: 'Small speaker', params: { lowCutHz: 400, lowGainDb: -12, midHz: 1700, midGainDb: 8, midQ: 0.8, highGainDb: -12 } }] },
+    settings: READY.eq },
   { id: 'comp', type: 'million.compressor', name: 'Milli Comp', kind: 'Compressor', about: 'Keeps every word level', group: 'Dynamics', words: 'compression compress loud even level squeeze punch dynamics',
     knobs: [k('thresholdDb', 'Threshold', -60, 0, -18, db, 'Whatever is louder than this gets turned down.'), k('makeupDb', 'Gain', 0, 24, 3, db, 'Brings the whole voice back up afterwards.'), k('attackMs', 'Attack', 0.1, 200, 10, ms, 'How quickly it turns down. Slow lets the start of a word through.', { log: true }), k('releaseMs', 'Release', 10, 2000, 120, ms, 'How quickly it lets go again.', { log: true }), k('ratio', 'Ratio', 1, 20, 3, (n) => `${n.toFixed(1)} : 1`, 'How strongly it turns down.', { log: true }), k('mix', 'Mix', 0, 1, 1, pc, 'Blends the untouched voice back in.'), k('kneeDb', 'Knee', 0, 24, 6, db, 'How gently it begins around the threshold.', { more: true })],
-    settings: [{ name: 'Smooth vocal', params: { thresholdDb: -20, ratio: 3, attackMs: 8, releaseMs: 120, makeupDb: 4, kneeDb: 6, mix: 1 } }, { name: 'Up front', params: { thresholdDb: -26, ratio: 5, attackMs: 3, releaseMs: 80, makeupDb: 7, kneeDb: 4, mix: 1 } }, { name: 'Gentle', params: { thresholdDb: -18, ratio: 2, attackMs: 20, releaseMs: 200, makeupDb: 2, kneeDb: 12, mix: 1 } }, { name: 'Side by side', params: { thresholdDb: -38, ratio: 8, attackMs: 1, releaseMs: 90, makeupDb: 14, kneeDb: 6, mix: 0.4 } }] },
+    settings: READY.comp },
   { id: 'deess', type: 'million.deesser', name: 'Milli De-ess', kind: 'De-esser', about: 'Softens sharp S sounds', group: 'Vocal', words: 'deesser de esser sibilance s sharp harsh hiss',
     knobs: [k('amount', 'Amount', 0, 1, 0.5, pc, 'How early it reacts to a sharp S.'), k('freqHz', 'Frequency', 3000, 10000, 6500, hz, 'Where the sharp sound lies. Deeper voices need less.', { log: true }), k('rangeDb', 'Range', 0, 24, 10, (n) => `${n.toFixed(1)} dB`, 'The most it will turn an S down.')],
-    settings: [{ name: 'Soft S', params: { amount: 0.5, freqHz: 6500, rangeDb: 8 } }, { name: 'Strong', params: { amount: 0.75, freqHz: 6000, rangeDb: 14 } }, { name: 'Bright voice', params: { amount: 0.6, freqHz: 8000, rangeDb: 10 } }] },
+    settings: READY.deess },
   { id: 'gate', type: 'million.gate', name: 'Milli Gate', kind: 'Noise gate', about: 'Cuts noise between the words', group: 'Dynamics', words: 'noise gate silence background room fan expander',
     knobs: [k('thresholdDb', 'Threshold', -80, 0, -45, db, 'Sound quieter than this is shut out.'), k('holdMs', 'Hold', 0, 1000, 120, ms, 'How long it stays open after a word.'), k('releaseMs', 'Release', 10, 2000, 200, ms, 'How slowly it closes.', { log: true }), k('rangeDb', 'Range', 0, 80, 40, (n) => `${n.toFixed(1)} dB`, 'How far it turns down when it is closed.')],
-    settings: [{ name: 'Quiet room', params: { thresholdDb: -48, holdMs: 150, releaseMs: 250, rangeDb: 24 } }, { name: 'Noisy room', params: { thresholdDb: -38, holdMs: 120, releaseMs: 160, rangeDb: 40 } }, { name: 'Tight', params: { thresholdDb: -34, holdMs: 40, releaseMs: 60, rangeDb: 70 } }] },
+    settings: READY.gate },
   { id: 'limit', type: 'million.limiter', name: 'Milli Limit', kind: 'Limiter', about: 'Louder, and never over the top', group: 'Dynamics', words: 'limiter loud peak ceiling maximizer clipping',
     knobs: [k('gainDb', 'Drive', -12, 24, 0, db, 'Pushes the sound into the ceiling. More is louder and denser.'), k('ceilingDb', 'Ceiling', -12, 0, -1, db, 'Nothing gets louder than this.'), k('releaseMs', 'Release', 10, 1000, 150, ms, 'How quickly it lets go after a peak.', { log: true })],
-    settings: [{ name: 'Safety', params: { gainDb: 0, ceilingDb: -1, releaseMs: 150 } }, { name: 'Louder', params: { gainDb: 5, ceilingDb: -1, releaseMs: 120 } }, { name: 'Dense', params: { gainDb: 10, ceilingDb: -1, releaseMs: 60 } }] },
-  { id: 'space', type: 'million.reverb', name: 'Milli Space', kind: 'Reverb', about: 'Springs, rooms and long halls', group: 'Space', words: 'reverb room hall plate echo ambience wet church',
+    settings: READY.limit },
+  { id: 'space', type: 'million.reverb', name: 'Milli Space', kind: 'Reverb', about: 'Springs, rooms and long halls', group: 'Reverb', words: 'reverb room hall plate echo ambience wet church space',
     knobs: [k('decaySec', 'Size', 0.2, 8, 1.6, (n) => `${n.toFixed(1)} s`, 'How long the room goes on sounding.', { log: true }), k('damping', 'Damping', 0, 1, 0.4, pc, 'Makes the room darker and softer.'), mix(0.2)],
-    settings: [{ name: 'Small room', params: { decaySec: 0.6, damping: 0.5, mix: 0.16 } }, { name: 'Vocal plate', params: { decaySec: 1.8, damping: 0.25, mix: 0.2 } }, { name: 'Dark hall', params: { decaySec: 3.4, damping: 0.75, mix: 0.3 } }, { name: 'Cathedral', params: { decaySec: 6.5, damping: 0.4, mix: 0.36 } }] },
-  { id: 'echo', type: 'million.delay', name: 'Milli Echo', kind: 'Delay', about: 'Repeats in time with the song', group: 'Space', words: 'delay echo repeat slapback tape ping throw',
-    knobs: [k('timeMs', 'Time', 20, 1500, 320, ms, 'The time between two repeats.', { log: true }), k('feedback', 'Repeats', 0, 0.9, 0.3, pc, 'How many times it comes back.'), mix(0.2)],
-    settings: [{ name: 'Quarter note', beats: 1, params: { timeMs: 500, feedback: 0.35, mix: 0.24 } }, { name: 'Eighth note', beats: 0.5, params: { timeMs: 250, feedback: 0.35, mix: 0.22 } }, { name: 'Dotted eighth', beats: 0.75, params: { timeMs: 375, feedback: 0.4, mix: 0.24 } }, { name: 'Half note', beats: 2, params: { timeMs: 1000, feedback: 0.3, mix: 0.24 } }, { name: 'Slap', params: { timeMs: 110, feedback: 0.05, mix: 0.3 } }] },
+    settings: READY.space },
+  { id: 'echo', type: 'million.delay', name: 'Milli Echo', kind: 'Delay', about: 'Repeats in time with the song', group: 'Delay', words: 'delay echo repeat throw duck ducking space',
+    knobs: [k('timeMs', 'Time', 20, 1500, 320, ms, 'The time between two repeats.', { log: true }), k('feedback', 'Repeats', 0, 0.9, 0.3, pc, 'How many times it comes back.'), mix(0.2), ...GUARDS],
+    settings: READY.echo },
+  { id: 'pingpong', type: 'million.pingpong', name: 'Milli Ping Pong', kind: 'Ping pong delay', about: 'Repeats jump left and right', group: 'Delay', words: 'delay echo stereo bounce left right space pingpong',
+    knobs: [time(320), again(0.45), k('width', 'Width', 0, 1, 1, pc, 'How far to the sides the repeats jump.'), mix(0.3), ...GUARDS],
+    settings: READY.pingpong },
+  { id: 'tape', type: 'million.tape', name: 'Milli Tape', kind: 'Tape delay', about: 'Warm repeats that wear out', group: 'Delay', words: 'delay echo analog analogue dub warm wobble vintage space cassette',
+    knobs: [time(380), again(0.45, 0.95), k('wobble', 'Wobble', 0, 1, 0.3, pc, 'The pitch of the repeats drifts like a worn tape.'), mix(0.3), k('warmth', 'Warmth', 0, 1, 0.5, pc, 'Each repeat gets darker and thicker than the one before.'), ...GUARDS],
+    settings: READY.tape },
+  { id: 'slap', type: 'million.slap', name: 'Milli Slap', kind: 'Slapback', about: 'One quick repeat, close behind', group: 'Delay', words: 'delay echo slapback slap back short double doubler thicken space',
+    knobs: [k('timeMs', 'Time', 30, 250, 110, ms, 'How close behind the voice it comes. Very short sounds like a second voice.', { log: true }), k('thick', 'Thick', 0, 1, 0.4, pc, 'Adds a second repeat right beside the first.'), k('tone', 'Tone', 0, 1, 0.5, pc, 'To the left darker, to the right brighter.'), mix(0.35), ...GUARDS.map((x) => ({ ...x, more: true }))],
+    settings: READY.slap },
+  { id: 'twin', type: 'million.twin', name: 'Milli Twin', kind: 'Two delays', about: 'One time left, another right', group: 'Delay', words: 'delay echo dual stereo left right two polyrhythm space',
+    knobs: [time(320, 'Left', 'The time of the repeats on the left.'), k('time2Ms', 'Right', 20, 1500, 480, ms, 'The time of the repeats on the right.', { log: true }), again(0.3), mix(0.3), ...GUARDS],
+    settings: READY.twin },
+  { id: 'taps', type: 'million.taps', name: 'Milli Taps', kind: 'Rhythm delay', about: 'You draw when it repeats', group: 'Delay', words: 'delay echo multitap multi tap rhythm pattern draw steps space',
+    knobs: [k('timeMs', 'Step', 30, 750, 144, ms, 'The time from one bar of the picture to the next.', { log: true }), k('width', 'Width', 0, 1, 0.6, pc, 'Every second repeat goes to the other side.'), mix(0.4), again(0), ...GUARDS, ...Array.from({ length: 8 }, (_, i) => k(`tap${i + 1}`, `Repeat ${i + 1}`, 0, 1, [0, 0, 0.9, 0, 0, 0.6, 0, 0.4][i], pc, `How loud repeat ${i + 1} is. Draw it in the picture.`, { more: true }))],
+    settings: READY.taps },
+  { id: 'drift', type: 'million.drift', name: 'Milli Drift', kind: 'Filter delay', about: 'The repeats open and close', group: 'Delay', words: 'delay echo filter sweep wah moving ambient dub space',
+    knobs: [time(320), again(0.6, 0.95), k('depth', 'Depth', 0, 1, 0.7, pc, 'How far the repeats open and close.'), mix(0.4), k('rateHz', 'Speed', 0.05, 4, 0.3, (n) => `${n.toFixed(2)} Hz`, 'How fast they do it.', { log: true }), ...GUARDS],
+    settings: READY.drift },
   { id: 'motion', type: 'million.motion', name: 'Milli Motion', kind: 'Chorus, flanger, phaser', about: 'Movement and width', group: 'Modulation', words: 'chorus flanger phaser modulation movement double swirl', ways: { key: 'kind', rest: 0, names: ['Chorus', 'Flanger', 'Phaser'], help: 'Chorus sounds like several voices, Flanger like a jet passing by, Phaser like a slow swirl.' },
     knobs: [k('rateHz', 'Speed', 0.05, 8, 0.7, (n) => `${n.toFixed(2)} Hz`, 'How fast it moves.', { log: true }), k('depth', 'Depth', 0, 1, 0.5, pc, 'How far it moves.'), mix(0.4)],
-    settings: [{ name: 'Soft chorus', params: { kind: 0, rateHz: 0.6, depth: 0.4, mix: 0.35 } }, { name: 'Wide chorus', params: { kind: 0, rateHz: 0.9, depth: 0.8, mix: 0.6 } }, { name: 'Jet', params: { kind: 1, rateHz: 0.2, depth: 0.8, mix: 0.6 } }, { name: 'Slow phaser', params: { kind: 2, rateHz: 0.3, depth: 0.8, mix: 0.8 } }] },
+    settings: READY.motion },
   { id: 'dirt', type: 'million.drive', name: 'Milli Dirt', kind: 'Distortion', about: 'From crunch to broken speaker', group: 'Distortion', words: 'distortion overdrive fuzz crunch grit scream lofi',
     knobs: [k('drive', 'Drive', 0, 1, 0.5, pc, 'From a little crunch to a broken speaker.'), k('tone', 'Tone', 0, 1, 0.5, pc, 'Opens the top.'), k('levelDb', 'Level', -24, 12, 0, db, 'How loud it comes out.'), k('mix', 'Mix', 0, 1, 1, pc, 'Blends the clean voice back in.')],
-    settings: [{ name: 'Crunch', params: { drive: 0.25, tone: 0.6, levelDb: 0, mix: 0.6 } }, { name: 'Scream', params: { drive: 0.75, tone: 0.7, levelDb: -2, mix: 1 } }, { name: 'Broken speaker', params: { drive: 1, tone: 0.2, levelDb: 0, mix: 1 } }] },
+    settings: READY.dirt },
   { id: 'heat', type: 'million.heat', name: 'Milli Heat', kind: 'Saturation', about: 'Warm tube colour', group: 'Distortion', words: 'saturation tube warm warmth tape analog colour color analogue',
     knobs: [k('drive', 'Heat', 0, 1, 0.4, pc, 'How hot the tubes run.'), k('tone', 'Tone', -1, 1, 0, (n) => (Math.abs(n) < 0.02 ? 'Even' : `${Math.round(Math.abs(n) * 100)}% ${n < 0 ? 'darker' : 'brighter'}`), 'To the left darker and fuller, to the right brighter.'), mix(0.6)],
-    settings: [{ name: 'Tube glow', params: { drive: 0.45, tone: -0.1, mix: 0.6 } }, { name: 'Old tape', params: { drive: 0.55, tone: -0.6, mix: 0.9 } }, { name: 'Hot', params: { drive: 0.9, tone: 0.1, mix: 0.8 } }] },
+    settings: READY.heat },
   { id: 'wide', type: 'million.wide', name: 'Milli Wide', kind: 'Stereo width', about: 'Spreads the sound left and right', group: 'Modulation', words: 'stereo width wide wider spread imager double sides',
     knobs: [k('width', 'Width', 0, 2, 1, pc, 'Below 100% it moves to the middle, above it spreads out. On one speaker the voice stays whole.'), k('bassHz', 'Bass mono', 20, 400, 120, hz, 'What lies below stays in the middle, so the low end keeps its weight.', { log: true })],
-    settings: [{ name: 'Wide', params: { width: 1.4, bassHz: 150 } }, { name: 'Very wide', params: { width: 1.9, bassHz: 180 } }, { name: 'Middle', params: { width: 0, bassHz: 20 } }] },
+    settings: READY.wide },
   { id: 'voice', type: 'million.voice', name: 'Milli Voice', kind: 'Voice changer', about: 'Higher, deeper, or a robot', group: 'Vocal', words: 'pitch shift formant throat gender robot helium chipmunk deep monster octave harmony vocoder change',
     ways: { key: 'mode', rest: 0, names: ['Free', 'In tune', 'Robot'], help: 'Free moves the voice as it was sung. In tune puts every note on the nearest half tone first. Robot holds one single note, C, moved by Pitch.' },
     knobs: [k('pitch', 'Pitch', -12, 12, 0, half, 'Moves the notes up or down, in half tones. 12 is an octave.'), k('formant', 'Throat', -12, 12, 0, half, 'The size of the throat, without changing the notes. Left sounds bigger and deeper, right smaller and younger.'), k('drive', 'Drive', 0, 1, 0, pc, 'Heats the changed voice.'), mix(1)],
-    settings: [{ name: 'Untouched', params: { mode: 0, pitch: 0, formant: 0, drive: 0, mix: 1 } }, { name: 'Small voice', params: { mode: 0, pitch: 5, formant: 5, drive: 0, mix: 1 } }, { name: 'Deep voice', params: { mode: 0, pitch: -5, formant: -4, drive: 0.1, mix: 1 } }, { name: 'Octave below', params: { mode: 0, pitch: -12, formant: -2, drive: 0.15, mix: 0.45 } }, { name: 'Octave above', params: { mode: 0, pitch: 12, formant: 2, drive: 0, mix: 0.35 } }, { name: 'Fifth above', params: { mode: 1, pitch: 7, formant: 0, drive: 0, mix: 0.4 } }, { name: 'Robot', params: { mode: 2, pitch: 0, formant: 0, drive: 0.25, mix: 1 } }, { name: 'Other singer', params: { mode: 0, pitch: 0, formant: 3.5, drive: 0, mix: 1 } }] },
+    settings: READY.voice },
   { id: 'stack', type: 'million.stack', name: 'Milli Stack', kind: 'Many voices', about: 'One take becomes a group', group: 'Vocal', words: 'double doubler doubles layers unison choir crowd gang harmonies whisper wide',
     knobs: [k('voices', 'Voices', 2, 16, 6, (n) => String(Math.round(n)), 'How many singers are added.'), k('loose', 'Loose', 0, 1, 0.4, pc, 'How far apart they sing. A little is tight, a lot is a crowd.'), k('width', 'Width', 0, 1, 0.9, pc, 'From all in the middle to hard left and right.'), mix(0.6)],
-    settings: [{ name: 'Small group', params: { voices: 6, loose: 0.4, width: 0.9, mix: 0.6 } }, { name: 'Tight double', params: { voices: 2, loose: 0.15, width: 1, mix: 0.5 } }, { name: 'Choir', params: { voices: 16, loose: 0.7, width: 1, mix: 0.9 } }, { name: 'Whisper bed', params: { voices: 12, loose: 0.5, width: 1, mix: 1 } }] },
+    settings: READY.stack },
   { id: 'muffle', type: 'million.muffle', name: 'Milli Muffle', kind: 'Filter', about: 'From under a blanket to a tiny speaker', group: 'EQ', words: 'filter low pass high pass sweep muffled blanket next door thin wash build up drop intro',
     knobs: [k('sweep', 'Sweep', -1, 1, -0.5, (n) => (Math.abs(n) < 0.02 ? 'Open' : `${Math.round(Math.abs(n) * 100)}% ${n < 0 ? 'darker' : 'thinner'}`), 'Left closes the top, as if it played next door. Right takes the bottom away. The middle is open. Move it with Automation for an intro that opens up.'), k('edge', 'Edge', 0, 1, 0.15, pc, 'A ring at the place where it cuts.'), mix(1)],
-    settings: [{ name: 'Next door', params: { sweep: -0.65, edge: 0.1, mix: 1 } }, { name: 'Under a blanket', params: { sweep: -0.5, edge: 0, mix: 1 } }, { name: 'Tiny speaker', params: { sweep: 0.65, edge: 0.3, mix: 1 } }, { name: 'Open', params: { sweep: 0, edge: 0.15, mix: 1 } }] },
+    settings: READY.muffle },
   { id: 'smash', type: 'million.smash', name: 'Milli Smash', kind: 'Overload', about: 'Louder than the speaker can take', group: 'Distortion', words: 'blown out overload fuzz clip clipping distortion distorted loud bass 808 drums crush destroy red',
     knobs: [k('push', 'Push', 0, 1, 0.5, pc, 'How much too loud it goes in. It also starts to pump.'), k('fuzz', 'Fuzz', 0, 1, 0.5, pc, 'From warm and round to torn.'), k('tone', 'Tone', 0, 1, 0.6, pc, 'Opens the top.'), k('levelDb', 'Level', -24, 12, 0, db, 'How loud it comes out.'), k('mix', 'Mix', 0, 1, 1, pc, 'Blends the clean sound back in.', { more: true })],
-    settings: [{ name: 'Blown out', params: { push: 0.6, fuzz: 0.6, tone: 0.55, levelDb: 0, mix: 1 } }, { name: 'Bass drop', params: { push: 0.8, fuzz: 0.35, tone: 0.25, levelDb: 0, mix: 0.85 } }, { name: 'Crushed drums', params: { push: 0.45, fuzz: 0.2, tone: 0.75, levelDb: 0, mix: 0.6 } }, { name: 'In the red', params: { push: 1, fuzz: 1, tone: 0.7, levelDb: 0, mix: 1 } }] },
+    settings: READY.smash },
   { id: 'lofi', type: 'million.lofi', name: 'Milli Lo-fi', kind: 'Old recording', about: 'Phone memo, tape or old record', group: 'Distortion', words: 'lofi lo fi phone memo voice note tape vinyl record crackle dust wobble cassette old vintage',
     knobs: [k('age', 'Age', 0, 1, 0.5, pc, 'Takes the top and the bottom away, as cheap and old machines do.'), k('wobble', 'Wobble', 0, 1, 0.3, pc, 'The pitch drifts like a worn tape.'), k('dust', 'Dust', 0, 1, 0.2, pc, 'Hiss and crackle. Only while something plays.'), mix(1)],
-    settings: [{ name: 'Phone memo', params: { age: 0.6, wobble: 0, dust: 0.12, mix: 1 } }, { name: 'Worn tape', params: { age: 0.45, wobble: 0.5, dust: 0.15, mix: 1 } }, { name: 'Old record', params: { age: 0.55, wobble: 0.2, dust: 0.7, mix: 1 } }, { name: 'A little age', params: { age: 0.25, wobble: 0.15, dust: 0.05, mix: 0.8 } }] },
-  { id: 'shimmer', type: 'million.shimmer', name: 'Milli Shimmer', kind: 'Rising reverb', about: 'A room that climbs an octave', group: 'Space', words: 'reverb octave up shimmer ambient pad freeze infinite drone texture heaven angel dream',
+    settings: READY.lofi },
+  { id: 'shimmer', type: 'million.shimmer', name: 'Milli Shimmer', kind: 'Rising reverb', about: 'A room that climbs an octave', group: 'Reverb', words: 'space reverb octave up shimmer ambient pad freeze infinite drone texture heaven angel dream',
     ways: { key: 'freeze', rest: 0, names: ['Flowing', 'Frozen'], help: 'Frozen holds what is in the room right now for as long as it is on.' },
     knobs: [k('decaySec', 'Size', 0.5, 12, 4, (n) => `${n.toFixed(1)} s`, 'How long the room goes on sounding.', { log: true }), k('shine', 'Shine', 0, 1, 0.5, pc, 'How much comes back an octave higher each time round.'), mix(0.35)],
-    settings: [{ name: 'Soft halo', params: { decaySec: 4, shine: 0.45, mix: 0.3, freeze: 0 } }, { name: 'Northern lights', params: { decaySec: 8, shine: 0.8, mix: 0.5, freeze: 0 } }, { name: 'No shine', params: { decaySec: 5, shine: 0, mix: 0.35, freeze: 0 } }, { name: 'Endless', params: { decaySec: 12, shine: 0.6, mix: 0.7, freeze: 0 } }] },
-  { id: 'backwards', type: 'million.backwards', name: 'Milli Backwards', kind: 'Reverse echo', about: 'Plays the last moment in reverse', group: 'Space', words: 'reverse backwards delay echo reversed suck swell psychedelic',
+    settings: READY.shimmer },
+  { id: 'backwards', type: 'million.backwards', name: 'Milli Backwards', kind: 'Reverse echo', about: 'Plays the last moment in reverse', group: 'Delay', words: 'reverse backwards delay echo reversed suck swell psychedelic space',
     knobs: [k('timeMs', 'Time', 60, 2000, 400, ms, 'How long the piece is that comes back in reverse.', { log: true }), k('repeat', 'Repeats', 0, 0.9, 0, pc, 'Reverses the reversed again.'), mix(0.5)],
-    settings: [{ name: 'Half note', beats: 2, params: { timeMs: 1000, repeat: 0.2, mix: 0.45 } }, { name: 'Quarter note', beats: 1, params: { timeMs: 500, repeat: 0.2, mix: 0.5 } }, { name: 'Dream', beats: 2, params: { timeMs: 1000, repeat: 0.6, mix: 0.7 } }, { name: 'Only backwards', params: { timeMs: 300, repeat: 0, mix: 1 } }] },
+    settings: READY.backwards },
   { id: 'chop', type: 'million.chop', name: 'Milli Chop', kind: 'Random chopper', about: 'Cuts it up and throws the pieces', group: 'Modulation', words: 'chop chopper glitch random slice arp arpeggio stutter staccato vocal chop scatter granular',
     knobs: [k('timeMs', 'Time', 30, 1000, 125, ms, 'The length of a piece. Counted from the start of each phrase.', { log: true }), k('wild', 'Wild', 0, 1, 0.5, pc, 'How often a piece from before is played instead of this one.'), k('jump', 'Jump', 0, 1, 0.3, pc, 'How often a piece leaps an octave or a fifth.'), k('length', 'Length', 0.1, 1, 0.6, pc, 'Short pieces are staccato, long ones run together.'), k('mix', 'Mix', 0, 1, 1, pc, 'Blends the uncut sound back in.', { more: true })],
-    settings: [{ name: 'Sixteenths', beats: 0.25, params: { timeMs: 125, wild: 0.5, jump: 0.35, length: 0.55, mix: 1 } }, { name: 'Eighths', beats: 0.5, params: { timeMs: 250, wild: 0.6, jump: 0.2, length: 0.7, mix: 1 } }, { name: 'Flute run', beats: 0.25, params: { timeMs: 125, wild: 0.85, jump: 0.7, length: 0.35, mix: 1 } }, { name: 'Machine gun', params: { timeMs: 50, wild: 0.2, jump: 0, length: 0.6, mix: 1 } }] },
+    settings: READY.chop },
   { id: 'rattle', type: 'million.rattle', name: 'Milli Rattle', kind: 'Tremolo', about: 'Shakes the volume, soft or hard', group: 'Modulation', words: 'tremolo tremor pulse gate chopper rattlesnake shake flutter vibrate auto pan',
     knobs: [k('rateHz', 'Speed', 0.5, 60, 12, (n) => `${n.toFixed(1)} Hz`, 'How often it shakes in a second. Very fast turns into a growl.', { log: true }), k('hard', 'Hardness', 0, 1, 0.8, pc, 'From a round wave to a switch.'), k('depth', 'Depth', 0, 1, 1, pc, 'How quiet it gets in between.'), k('width', 'Side to side', 0, 1, 0, pc, 'Left and right take turns.', { more: true })],
-    settings: [{ name: 'Rattlesnake', params: { rateHz: 18, hard: 0.9, depth: 1, width: 0 } }, { name: 'Sixteenths', beats: 0.25, params: { rateHz: 8, hard: 0.8, depth: 1, width: 0 } }, { name: 'Eighths', beats: 0.5, params: { rateHz: 4, hard: 0.7, depth: 0.9, width: 0 } }, { name: 'Soft breathing', params: { rateHz: 2.5, hard: 0, depth: 0.6, width: 0 } }, { name: 'Side to side', beats: 1, params: { rateHz: 2, hard: 0.1, depth: 0.9, width: 1 } }, { name: 'Growl', params: { rateHz: 44, hard: 0.6, depth: 0.9, width: 0 } }] },
+    settings: READY.rattle },
 ];
 export const unitOf = (type: string): Unit | undefined => UNITS.find((x) => x.type === type);
 export const unitById = (id: string): Unit | undefined => UNITS.find((x) => x.id === id);
@@ -106,6 +130,9 @@ export const freshParams = (x: Unit): Params => ({ ...(x.ways ? { [x.ways.key]: 
 /** From a setting to the place of its knob, 0 to 1, and back. */
 export const placeOf = (n: Knob, v: number): number => Math.max(0, Math.min(1, n.log ? Math.log(v / n.min) / Math.log(n.max / n.min) : (v - n.min) / (n.max - n.min)));
 export const valueAt = (n: Knob, x: number): number => { const at = Math.max(0, Math.min(1, x)); return n.log ? n.min * Math.pow(n.max / n.min, at) : n.min + at * (n.max - n.min); };
+
+/** The ready settings of an effect as a list, with what its time is called in this tempo. */
+export const readyOf = (x: Unit, bpm: number): { id: string; name: string; note: string; group: string; words: string; setting: Setting }[] => USES.flatMap((use) => x.settings.filter((q) => q.use === use).map((setting) => { const t = setting.beats ? [setting.beats, setting.beats2].flatMap((b) => (b ? [noteName(bpm, beatTime(bpm, b))] : [])).filter(Boolean).join(' and ') : ''; return { id: setting.name, name: setting.name, note: t, group: use, words: `${x.name} ${x.kind}`, setting }; }));
 
 // ---- Ready-made chains ----
 
@@ -122,26 +149,26 @@ const with_ = (id: UnitId, setting: string, more: Params = {}) => unit(id, { ...
 const wide = (width: number) => unit('wide', { width, bassHz: 150 });
 
 export interface Preset { id: string; name: string; about: string; cover: string; tabs: string[]; effects: Omit<Effect, 'id'>[]; own?: boolean; auto?: boolean; words?: string }
-export const TABS = ['Vocal', 'Rap', 'Hook', 'Space', 'Vintage', 'Wild'];
+export const TABS = ['Vocal', 'Rap', 'Afro', 'R&B', 'Hook', 'Backing', 'Ad-lib', 'Space', 'Vintage', 'Wild'];
 const ready = (name: string, about: string, cover: string, tabs: string[], words: string, effects: Omit<Effect, 'id'>[]): Preset => ({ id: name, name, about, cover, tabs, words, effects });
 export const PRESETS: Preset[] = [
   ready('Clean lead', 'Clear and steady, a little room', 'lead', ['Vocal'], 'natural pop podcast clear', [deess(0.5), eq(90, -1, 3000, 3, 0.9, 2), comp(-20, 3, 8, 120, 4), space(1.2, 0.5, 0.1)]),
-  ready('Afro lead', 'Bright and warm, a short echo', 'afro', ['Vocal', 'Rap'], 'afrobeats afrobeat afropop amapiano', [deess(0.5), eq(95, -1.5, 2800, 3, 0.8, 3), comp(-22, 3.5, 7, 110, 5), echo(300, 0.25, 0.14), space(1.8, 0.4, 0.15)]),
+  ready('Afro lead', 'Bright and warm, a short echo', 'afro', ['Vocal', 'Afro'], 'afrobeats afrobeat afropop amapiano', [deess(0.5), eq(95, -1.5, 2800, 3, 0.8, 3), comp(-22, 3.5, 7, 110, 5), echo(300, 0.25, 0.14), space(1.8, 0.4, 0.15)]),
   ready('Rap up front', 'Close, loud and dry', 'rap', ['Rap'], 'hip hop trap drill loud', [unit('gate', { thresholdDb: -46, holdMs: 150, releaseMs: 220, rangeDb: 24 }), eq(100, -1.5, 3200, 3.5, 0.9, 2.5), comp(-24, 4.5, 4, 90, 6), heat(0.3, 0.1, 0.35), unit('limit', { gainDb: 1.5, ceilingDb: -1, releaseMs: 120 })]),
-  ready('Warm', 'Fuller low end, softer top', 'warm', ['Vocal', 'Vintage'], 'full deep soul rnb', [eq(70, 2.5, 2200, 1.5, 0.8, -1.5), comp(-22, 2.5, 15, 180, 4), heat(0.4, -0.3, 0.5)]),
-  ready('Airy', 'Light, bright and soft', 'airy', ['Vocal', 'Hook'], 'breathy pop bright whisper', [deess(0.65), eq(140, -2, 6000, 2, 0.6, 5.5), comp(-24, 3, 5, 100, 5), wide(1.3), space(2.4, 0.2, 0.18)]),
-  ready('Late night', 'Close and calm, a dark room', 'night', ['Vocal', 'Space'], 'soft slow ballad rnb quiet', [eq(80, 1.5, 1500, -1.5, 0.8, -1), comp(-26, 2.5, 12, 200, 5), space(2.8, 0.6, 0.22)]),
-  ready('Ad-lib echo', 'Repeats that fade away', 'adlib', ['Rap', 'Space'], 'adlib delay throw background', [eq(160, -4, 2800, 3, 1, 1), comp(-24, 4, 5, 100, 5), echo(375, 0.45, 0.34), space(1.8, 0.45, 0.16)]),
-  ready('Megaphone', 'Shouted through a horn', 'mega', ['Rap', 'Vintage'], 'loudhailer shout distorted', [eq(380, -12, 1900, 7, 0.8, -9), dirt(0.45, 0.35, 0.9), comp(-22, 5, 3, 80, 3)]),
+  ready('Warm', 'Fuller low end, softer top', 'warm', ['Vocal', 'R&B', 'Vintage'], 'full deep soul rnb', [eq(70, 2.5, 2200, 1.5, 0.8, -1.5), comp(-22, 2.5, 15, 180, 4), heat(0.4, -0.3, 0.5)]),
+  ready('Airy', 'Light, bright and soft', 'airy', ['Vocal', 'R&B', 'Backing'], 'breathy pop bright whisper', [deess(0.65), eq(140, -2, 6000, 2, 0.6, 5.5), comp(-24, 3, 5, 100, 5), wide(1.3), space(2.4, 0.2, 0.18)]),
+  ready('Late night', 'Close and calm, a dark room', 'night', ['R&B', 'Space'], 'soft slow ballad rnb quiet', [eq(80, 1.5, 1500, -1.5, 0.8, -1), comp(-26, 2.5, 12, 200, 5), space(2.8, 0.6, 0.22)]),
+  ready('Ad-lib echo', 'Repeats that fade away', 'adlib', ['Ad-lib', 'Rap'], 'adlib delay throw background', [eq(160, -4, 2800, 3, 1, 1), comp(-24, 4, 5, 100, 5), echo(375, 0.45, 0.34), space(1.8, 0.45, 0.16)]),
+  ready('Megaphone', 'Shouted through a horn', 'mega', ['Ad-lib', 'Vintage'], 'loudhailer shout distorted', [eq(380, -12, 1900, 7, 0.8, -9), dirt(0.45, 0.35, 0.9), comp(-22, 5, 3, 80, 3)]),
   ready('Wide hook', 'Doubled and wide for choruses', 'hook', ['Hook'], 'chorus stereo wider double', [eq(110, -2, 3400, 3, 0.9, 3), comp(-22, 3.5, 6, 110, 5), motion(0, 0.8, 0.5, 0.35), wide(1.6), space(2.2, 0.35, 0.2)]),
-  ready('Choir hall', 'Many voices in a big hall', 'choir', ['Hook', 'Space'], 'church gospel choir harmony', [eq(120, -1, 2500, 1, 0.8, 1), motion(0, 0.5, 0.7, 0.5), wide(1.5), space(3.6, 0.35, 0.34)]),
+  ready('Choir hall', 'Many voices in a big hall', 'choir', ['Backing', 'Space'], 'church gospel choir harmony', [eq(120, -1, 2500, 1, 0.8, 1), motion(0, 0.5, 0.7, 0.5), wide(1.5), space(3.6, 0.35, 0.34)]),
   ready('Stadium', 'Huge, with walls far away', 'stadium', ['Hook', 'Space'], 'arena live big concert', [eq(120, -1, 2800, 3, 0.8, 2), comp(-22, 3.5, 6, 120, 5), echo(140, 0.3, 0.2), space(4.4, 0.35, 0.28)]),
   ready('Dark room', 'Deep, long reverb', 'dark', ['Space'], 'reverb deep moody', [eq(80, 1, 1800, 1, 0.8, -5), comp(-20, 3, 12, 160, 4), space(3.4, 0.75, 0.34)]),
   ready('Underwater', 'Muffled and drifting', 'under', ['Space', 'Vintage'], 'muffled filter dream', [eq(30, 3, 600, 3, 0.7, -18), eq(20, 0, 5000, -14, 0.4, -12), motion(1, 0.18, 0.6, 0.5), space(3, 0.8, 0.3)]),
   ready('Radio', 'Thin and pushed forward', 'radio', ['Vintage', 'Rap'], 'am old speaker lofi', [eq(380, -14, 1800, 8, 0.7, -9), dirt(0.15, 0.4, 0.4), comp(-28, 8, 2, 80, 9)]),
-  ready('Phone call', 'Someone on the line', 'phone', ['Vintage', 'Rap'], 'telephone call skit intro', [eq(400, -18, 1500, 9, 0.9, -18), comp(-30, 8, 2, 90, 13), dirt(0.1, 0.25, 0.4)]),
+  ready('Phone call', 'Someone on the line', 'phone', ['Vintage', 'Ad-lib'], 'telephone call skit intro', [eq(400, -18, 1500, 9, 0.9, -18), comp(-30, 8, 2, 90, 13), dirt(0.1, 0.25, 0.4)]),
   ready('Old tape', 'Soft, warm and a little wavy', 'tape', ['Vintage'], 'cassette lofi lo-fi analog', [eq(60, 1, 2500, -1, 0.8, -4), heat(0.55, -0.5, 0.8), motion(0, 0.4, 0.25, 0.25)]),
-  ready('Whisper stack', 'Twelve soft voices around a close one', 'whisper', ['Hook', 'Vocal'], 'layers quiet breathy doubles harmony bed close', [deess(0.7), eq(130, -3, 4500, 2.5, 0.7, 3), comp(-32, 4, 4, 110, 9), with_('stack', 'Whisper bed', { mix: 0.55 }), space(1.4, 0.45, 0.1)]),
+  ready('Whisper stack', 'Twelve soft voices around a close one', 'whisper', ['Backing', 'Hook'], 'layers quiet breathy doubles harmony bed close', [deess(0.7), eq(130, -3, 4500, 2.5, 0.7, 3), comp(-32, 4, 4, 110, 9), with_('stack', 'Whisper bed', { mix: 0.55 }), space(1.4, 0.45, 0.1)]),
   ready('Robot layers', 'A machine that sings along', 'robot', ['Wild', 'Hook'], 'vocoder harmony one note machine', [comp(-24, 4, 4, 100, 5), with_('voice', 'Robot', { mix: 0.75 }), with_('stack', 'Small group', { mix: 0.45 }), space(1.8, 0.4, 0.14)]),
   ready('Blown out', 'Far too loud, on purpose', 'blown', ['Wild', 'Rap'], 'distorted overload clip scream fuzz red', [eq(110, 0, 1800, 3, 0.8, 0), with_('smash', 'Blown out', { levelDb: -7 }), unit('limit', { gainDb: 0, ceilingDb: -1, releaseMs: 80 })]),
   ready('Muffled intro', 'Heard from the next room', 'muffled', ['Wild', 'Space'], 'filter low pass intro build up next door blanket', [comp(-28, 4, 8, 140, 15), with_('muffle', 'Next door'), with_('lofi', 'A little age'), space(1.2, 0.8, 0.12)]),
@@ -150,7 +177,43 @@ export const PRESETS: Preset[] = [
   ready('Backwards', 'The echo comes before the end', 'clock', ['Wild', 'Space'], 'reverse reversed swell psychedelic dream', [comp(-24, 3, 6, 120, 7), with_('backwards', 'Dream', { mix: 0.5 }), space(3, 0.5, 0.25)]),
   ready('Lucky pieces', 'Your voice, thrown like dice', 'dice', ['Wild', 'Hook'], 'chop glitch random arp stutter vocal chop', [comp(-26, 4, 4, 90, 6), with_('chop', 'Sixteenths'), echo(375, 0.35, 0.2), space(1.8, 0.4, 0.16)]),
   ready('Rattlesnake', 'Shakes and hisses in the heat', 'desert', ['Wild', 'Rap'], 'tremolo harsh pulse tremor shake', [comp(-26, 4, 4, 90, 6), with_('rattle', 'Rattlesnake'), heat(0.5, 0.1, 0.5), space(1, 0.5, 0.1)]),
-  ready('Balloon', 'Small, high and bright', 'balloon', ['Wild', 'Rap'], 'helium chipmunk high pitched baby child', [with_('voice', 'Small voice'), eq(140, -2, 3500, 2, 0.8, 2), comp(-22, 3, 6, 100, 4), space(0.9, 0.4, 0.08)]),
+  ready('Balloon', 'Small, high and bright', 'balloon', ['Wild', 'Ad-lib'], 'helium chipmunk high pitched baby child', [with_('voice', 'Small voice'), eq(140, -2, 3500, 2, 0.8, 2), comp(-22, 3, 6, 100, 4), space(0.9, 0.4, 0.08)]),
+  ready('Radio ready', 'Polished, bright and even', 'trophy', ['Vocal', 'Hook'], 'pop modern shiny commercial', [deess(0.6), eq(95, -2, 3200, 3, 0.9, 3.5), comp(-26, 4, 5, 90, 7), heat(0.25, 0.1, 0.35), space(1.4, 0.35, 0.1), unit('limit', { gainDb: 1.5, ceilingDb: -1, releaseMs: 120 })]),
+  ready('Podcast', 'Close, calm and easy to follow', 'mug', ['Vocal'], 'talk speech interview voice over narration', [with_('gate', 'Fan running'), deess(0.55), eq(80, 1.5, 3000, 2, 0.8, 1), comp(-24, 3.5, 8, 160, 6), unit('limit', { gainDb: 2, ceilingDb: -1, releaseMs: 150 })]),
+  ready('Soft story', 'Near and quiet, a warm light', 'lantern', ['R&B', 'Vocal'], 'acoustic intimate folk slow', [deess(0.55), eq(75, 2, 2200, 1, 0.8, 1), comp(-28, 2.5, 15, 220, 6), space(1.6, 0.55, 0.12)]),
+  ready('Ballad', 'Long hall behind every line', 'bulb', ['Vocal', 'R&B'], 'slow emotional big', [deess(0.55), eq(85, -1, 3000, 2, 0.8, 3), comp(-24, 3, 10, 180, 5), with_('echo', 'Waits for the voice', { mix: 0.22 }), space(3, 0.4, 0.22)]),
+  ready('Gospel lead', 'Strong in front, a church behind', 'bell', ['Vocal', 'Hook'], 'worship praise church choir', [deess(0.5), eq(90, 0, 2800, 3, 0.8, 2), comp(-24, 4, 8, 120, 6), heat(0.3, 0, 0.4), space(2.8, 0.35, 0.24)]),
+  ready('Highlife', 'Sunny, dry and close', 'oranges', ['Afro'], 'afrobeat juju live guitar band', [deess(0.45), eq(90, 0.5, 2400, 2.5, 0.8, 1.5), comp(-20, 3, 10, 120, 4), with_('slap', 'Rock and roll', { mix: 0.18 }), space(0.8, 0.45, 0.12)]),
+  ready('Amapiano lead', 'Light voice over a heavy floor', 'bongos', ['Afro', 'Vocal'], 'piano log drum south africa dance', [deess(0.55), eq(120, -3, 3200, 3, 0.8, 3.5), comp(-24, 3.5, 6, 110, 6), with_('echo', 'Polite eighths', { mix: 0.18 }), space(2.2, 0.35, 0.18)]),
+  ready('Street pop', 'Loud, tuned-up and restless', 'bulbs', ['Afro', 'Rap'], 'zanku hip hop lagos loud energetic', [eq(110, -2, 3400, 4, 0.9, 2.5), comp(-28, 6, 3, 70, 8), heat(0.45, 0.2, 0.5), with_('slap', 'Street corner', { mix: 0.24 }), unit('limit', { gainDb: 2, ceilingDb: -1, releaseMs: 90 })]),
+  ready('Afro fusion', 'Dark warmth and wide echoes', 'cactus', ['Afro', 'R&B'], 'alte afro soul chill smooth', [deess(0.5), eq(85, 1, 2400, 2, 0.8, 1), comp(-24, 3, 10, 150, 5), with_('tape', 'Old friend', { mix: 0.2 }), space(2.4, 0.5, 0.18)]),
+  ready('Cold drill', 'Hard, dark and right in front', 'chess', ['Rap'], 'drill uk grime trap dark', [unit('gate', { thresholdDb: -42, holdMs: 110, releaseMs: 140, rangeDb: 40 }), eq(95, 0, 2600, 4, 0.9, -1), comp(-28, 7, 2, 60, 8), dirt(0.18, 0.5, 0.3), space(0.7, 0.75, 0.1)]),
+  ready('Trap melody', 'Sung rap with long trails', 'neon', ['Rap', 'Hook'], 'autotune melodic trap emo', [deess(0.6), eq(110, -2.5, 3200, 3.5, 0.9, 3.5), comp(-26, 5, 3, 80, 7), with_('pingpong', 'Dotted bounce', { mix: 0.2 }), space(2.2, 0.35, 0.18)]),
+  ready('Old school rap', 'A small room and a quick slap', 'hoop', ['Rap', 'Vintage'], 'boom bap nineties 90s hip hop', [eq(90, 1, 2200, 3, 0.8, -1.5), comp(-22, 4, 12, 90, 5), heat(0.45, -0.15, 0.5), with_('slap', 'Street corner', { mix: 0.2 })]),
+  ready('Freestyle', 'Raw and loud, no shine', 'cans', ['Rap'], 'cypher live raw battle', [unit('gate', { thresholdDb: -44, holdMs: 140, releaseMs: 200, rangeDb: 24 }), eq(105, -1, 2800, 3.5, 0.8, 1), comp(-26, 6, 3, 70, 8), heat(0.55, 0.15, 0.5)]),
+  ready('Silk', 'Smooth and close to the ear', 'vases', ['R&B', 'Vocal'], 'rnb soul soft sensual', [deess(0.65), eq(80, 1, 4200, 1.5, 0.7, 4), comp(-28, 3, 6, 130, 7), with_('motion', 'Thin silk'), space(1.9, 0.4, 0.16)]),
+  ready('Slow jam', 'Late, warm and a little blurred', 'lava', ['R&B'], 'rnb nineties 90s slow sensual', [deess(0.55), eq(75, 2, 2600, 1, 0.8, 0.5), comp(-24, 3, 12, 180, 5), with_('tape', 'Warm quarter', { mix: 0.18 }), space(2.8, 0.55, 0.22)]),
+  ready('Neo soul', 'Dusty, round and easy', 'vinyl', ['R&B', 'Vintage'], 'soul jazz vintage organic', [eq(70, 2, 1800, 1, 0.8, -2), comp(-22, 2.5, 15, 160, 4), heat(0.5, -0.3, 0.6), with_('slap', 'Barely there'), space(1.2, 0.6, 0.12)]),
+  ready('Falsetto', 'High notes that float', 'bubbles', ['R&B', 'Hook'], 'head voice high light', [deess(0.7), eq(160, -3, 2600, -1, 0.9, 4), comp(-28, 3, 6, 130, 7), wide(1.25), with_('shimmer', 'First light'), space(2.6, 0.3, 0.16)]),
+  ready('Anthem', 'Everybody sings this one', 'rocket', ['Hook'], 'big chorus stadium pop rock', [deess(0.5), eq(110, -1.5, 3000, 3.5, 0.9, 3), comp(-26, 4.5, 5, 100, 7), with_('stack', 'Just thicker', { mix: 0.4 }), wide(1.4), with_('echo', 'Quarter note', { mix: 0.16 }), space(3, 0.35, 0.22)]),
+  ready('Double hook', 'You, and you again', 'cherries', ['Hook', 'Rap'], 'double doubler thick twice', [deess(0.55), eq(110, -2, 3200, 3, 0.9, 2.5), comp(-25, 4, 5, 90, 6), with_('stack', 'Tight double', { mix: 0.55 }), space(1.3, 0.4, 0.12)]),
+  ready('Festival', 'Wide, bright and full of light', 'disco', ['Hook', 'Afro'], 'dance edm party big', [eq(120, -2, 3600, 3.5, 0.9, 4), comp(-26, 5, 4, 80, 7), wide(1.6), with_('pingpong', 'Left and right', { mix: 0.2 }), space(2.6, 0.3, 0.24)]),
+  ready('Octave hook', 'A deep voice walks below', 'stairs', ['Hook', 'Wild'], 'low octave double bass deep', [deess(0.5), eq(70, 0, 2800, 2.5, 0.9, 2), comp(-24, 4, 6, 100, 5), with_('voice', 'Octave below'), space(1.8, 0.45, 0.16)]),
+  ready('Soft backing', 'Stays politely behind the lead', 'mushrooms', ['Backing'], 'background vocals bvs quiet gentle', [deess(0.8), eq(170, -5, 2600, -2.5, 0.7, 2), comp(-32, 6, 4, 160, 9), wide(1.5), space(2.2, 0.55, 0.28)]),
+  ready('Wide backing', 'Two walls left and right', 'columns', ['Backing', 'Hook'], 'background vocals sides stereo bvs', [deess(0.75), eq(160, -4, 3000, 1, 0.8, 3), comp(-30, 6, 3, 140, 9), with_('stack', 'Small group', { mix: 0.5 }), wide(1.9), space(2, 0.4, 0.2)]),
+  ready('Harmony bed', 'Many layers that sit still', 'stones', ['Backing', 'R&B'], 'harmonies pad oohs aahs stack', [deess(0.8), eq(150, -3, 1400, -2, 0.7, 2.5), comp(-34, 8, 3, 200, 13), with_('motion', 'Wide chorus', { mix: 0.4 }), space(3.2, 0.45, 0.32)]),
+  ready('Gang shout', 'The whole street joins in', 'pins', ['Backing', 'Rap'], 'crowd shout hey group yell', [eq(200, -6, 2200, 4, 0.8, 1), comp(-30, 8, 2, 90, 10), with_('stack', 'Gang'), heat(0.5, 0.1, 0.5), space(0.9, 0.35, 0.2)]),
+  ready('Ping pong', 'Thrown from ear to ear', 'pingball', ['Ad-lib', 'Space'], 'bounce left right stereo echo adlib', [eq(180, -5, 2800, 3, 1, 0), comp(-28, 5, 4, 90, 7), with_('pingpong', 'All around')]),
+  ready('Paper plane', 'One word that flies away', 'plane', ['Ad-lib', 'Space'], 'throw delay long trail adlib', [eq(200, -6, 2600, 3, 0.9, -1), comp(-28, 5, 4, 100, 7), with_('echo', 'Long trail'), space(2.6, 0.5, 0.2)]),
+  ready('Across the water', 'Somebody calls from far off', 'lighthouse', ['Ad-lib', 'Space'], 'distant far background adlib', [eq(280, -10, 2000, 2, 0.8, -6), comp(-30, 6, 4, 140, 9), with_('space', 'Far away')]),
+  ready('Tin can', 'Two cans and a string', 'cups', ['Ad-lib', 'Vintage'], 'telephone thin adlib lofi skit', [eq(450, -16, 1900, 9, 1.1, -14), dirt(0.3, 0.4, 0.5), comp(-28, 8, 2, 80, 9), with_('slap', 'Tight double', { mix: 0.3 })]),
+  ready('Polite echo', 'Waits until the word is over', 'ripple', ['Space', 'Vocal'], 'ducking duck delay clean wait', [deess(0.5), eq(95, -1.5, 3000, 2.5, 0.9, 2.5), comp(-23, 3.5, 7, 110, 5), with_('echo', 'Waits for the voice'), space(1.6, 0.4, 0.1)]),
+  ready('Falling tiles', 'A rhythm behind every word', 'dominoes', ['Space', 'Wild'], 'tap delay pattern rhythm multitap', [eq(110, -2, 2800, 2.5, 0.9, 2), comp(-24, 4, 6, 100, 5), with_('taps', 'Three, three, two'), space(1.6, 0.45, 0.14)]),
+  ready('Tape days', 'Repeats that wear out slowly', 'hourglass', ['Vintage', 'Space'], 'dub reggae analog analogue warm echo', [eq(80, 1, 2200, 1.5, 0.8, -2), comp(-22, 3, 12, 140, 4), heat(0.4, -0.3, 0.5), with_('tape', 'Dub', { mix: 0.34 })]),
+  ready('Orbit', 'Huge, slow and weightless', 'planet', ['Space'], 'ambient endless long reverb space', [deess(0.6), eq(130, -2, 2600, 1, 0.8, 1), comp(-26, 3, 8, 160, 6), with_('drift', 'Night sea'), space(6, 0.5, 0.34)]),
+  ready('Crystal cave', 'Cold walls that ring', 'crystals', ['Space', 'Hook'], 'bright reverb glass cave ring', [deess(0.7), eq(140, -3, 4000, 2, 0.8, 4), comp(-26, 3.5, 5, 110, 6), with_('shimmer', 'Soft halo'), space(4, 0.1, 0.26)]),
+  ready('Monster', 'Big, hungry and too close', 'monster', ['Wild'], 'deep demon scary giant low', [with_('voice', 'Giant', { mix: 0.85 }), comp(-24, 5, 4, 90, 6), heat(0.6, -0.2, 0.6), space(1, 0.6, 0.14)]),
+  ready('Broken city', 'Cut up and put together wrong', 'cubes', ['Wild', 'Ad-lib'], 'glitch stutter hyperpop digital', [comp(-28, 5, 3, 80, 7), with_('chop', 'Broken loop', { mix: 0.7 }), dirt(0.3, 0.7, 0.4), with_('pingpong', 'Tennis', { mix: 0.24 })]),
 ];
 
 // ---- What a track does with them ----
@@ -207,10 +270,10 @@ export const keepChain = (t: Track, name: string, cover: string, auto = false): 
 /** The time of an echo for the tempo of the song, kept inside what the unit can do. */
 export const beatTime = (bpm: number, beats: number): number => { let t = (60000 / bpm) * beats; while (t > 1500) t /= 2; return t; };
 /** What a note is called that has this time, or nothing. */
-export const noteName = (bpm: number, time: number): string => ([[2, '1/2'], [1, '1/4'], [0.75, '1/8 dotted'], [0.5, '1/8'], [1 / 3, '1/8 triplet'], [0.25, '1/16']] as const).find(([b]) => Math.abs((60000 / bpm) * b - time) < time * 0.012)?.[1] ?? '';
-export const paramsFor = (x: Unit['settings'][number], bpm: number): Params => (!x.beats ? { ...x.params } : 'rateHz' in x.params ? { ...x.params, rateHz: bpm / 60 / x.beats } : { ...x.params, timeMs: beatTime(bpm, x.beats) });
+export const noteName = (bpm: number, time: number): string => ([[2, '1/2'], [1, '1/4'], [0.75, '1/8 dotted'], [0.5, '1/8'], [2 / 3, '1/4 triplet'], [1 / 3, '1/8 triplet'], [0.25, '1/16']] as const).find(([b]) => Math.abs((60000 / bpm) * b - time) < time * 0.012)?.[1] ?? '';
+export const paramsFor = (x: Pick<Setting, 'params' | 'beats' | 'beats2'>, bpm: number): Params => (!x.beats ? { ...x.params } : !('timeMs' in x.params) ? { ...x.params, rateHz: bpm / 60 / x.beats } : { ...x.params, timeMs: beatTime(bpm, x.beats), ...(x.beats2 ? { time2Ms: beatTime(bpm, x.beats2) } : {}) });
 /** Which of its own settings a unit has right now, or -1. */
-export const settingOf = (e: Effect, bpm: number): number => unitOf(e.type)?.settings.findIndex((x) => Object.entries(paramsFor(x, bpm)).every(([n, v]) => Math.abs((e.params[n] ?? NaN) - v) <= Math.abs(v) * 1e-4 + 1e-6)) ?? -1;
+export const settingOf = (e: Effect, bpm: number): number => unitOf(e.type)?.settings.findIndex((x) => Object.entries(paramsFor(x, bpm)).every(([n, v]) => Math.abs((e.params[n] ?? unitOf(e.type)!.knobs.find((q) => q.key === n)?.rest ?? NaN) - v) <= Math.abs(v) * 1e-4 + 1e-6)) ?? -1;
 
 // ---- Typing a value ----
 /** Shares are typed in percent, everything else as it is shown. */

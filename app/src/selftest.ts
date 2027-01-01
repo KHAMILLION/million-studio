@@ -4,11 +4,12 @@
 
 import { Asset as BundledFile } from 'expo-asset';
 
-import { addFix, addImport, addRounds, addTake, regions, silentPart, treatRegion, UNTREATED, songLength, vocalIndex } from './edit';
-import { addEffect, applyPreset, PRESETS, UNITS } from './effects';
+import { addFix, addTrack, setRegion, addImport, addRounds, addTake, regions, silentPart, treatRegion, UNTREATED, songLength, vocalIndex } from './edit';
+import { addEffect, applyPreset, freshParams, paramsFor, PRESETS, UNITS } from './effects';
 import { engine, LEVELS, suggestedLevel, type Level, type Status } from './engine';
-import { createProject, engineEffects, toEngineSong, type Project } from './format';
-import { setPoints } from './lanes';
+import { createProject, engineEffects, FADE_SHAPES, newTrack, toEngineSong, type Project } from './format';
+import { MOVES, voiceOf } from './ready';
+import { engineLanes, setPoints } from './lanes';
 import { player } from './player';
 import { addGroup, addShared } from './routes';
 import { masterChain, setFinish } from './master';
@@ -221,9 +222,9 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
   });
 
   await check('Every Milli effect, and another preset without a gap', async () => {
-    const id = project.tracks[0].id; let full = project;
-    // A track holds twelve, so the others go onto the next one.
-    UNITS.forEach((x, i) => { full = addEffect(full, i < 10 ? id : full.tracks[1].id, x)!.project; });
+    const id = project.tracks[0].id; let full = addTrack(project, newTrack('More', 'audio'));
+    // A track holds twelve, so the others go onto the next ones.
+    UNITS.forEach((x, i) => { full = addEffect(full, [id, full.tracks[1].id, full.tracks[full.tracks.length - 1].id][Math.floor(i / 10)], x)!.project; });
     await load(full);
     await engine.play(0); await wait(900);
     const comp = UNITS.findIndex((x) => x.id === 'comp');
@@ -233,7 +234,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     await wait(300);
     const s = engine.status(), cost = await Promise.all(UNITS.map(async (x) => [x.name, await engine.effectCost(x.type)] as const)), top = [...cost].sort((a, b) => b[1] - a[1])[0];
     engine.watchEffect(-2, -1); await engine.stop();
-    return { pass: ok.every(Boolean) && s.missedFrames === 0 && s.state === 'playing' && seen.peak > 0.001 && cost.every(([, x]) => x > 0 && x < 0.5), detail: `${UNITS.length} effects on two tracks, then ${PRESETS.length} presets one after the other, ${s.missedFrames} missed frames. The heaviest is ${top[0]} with ${(top[1] * 100).toFixed(1)}% of one core` };
+    return { pass: ok.every(Boolean) && s.missedFrames === 0 && s.state === 'playing' && seen.peak > 0.001 && cost.every(([, x]) => x > 0 && x < 0.5), detail: `${UNITS.length} effects on three tracks, then ${PRESETS.length} presets one after the other, ${s.missedFrames} missed frames. The heaviest is ${top[0]} with ${(top[1] * 100).toFixed(1)}% of one core` };
   });
 
   await check('Follow a finger while playing, and measure the level', async () => {
@@ -353,6 +354,26 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     return { pass: done.found && lead.length === 8 && usual < 15 && off(after) < 45 && off(before) > 100, detail: `A note is usually ${usual.toFixed(0)} ms from the lead. The furthest note was ${off(before).toFixed(0)} ms away and is ${off(after).toFixed(0)} ms away now. ${(r.frames / 48000).toFixed(0)} seconds of voice in ${took.toFixed(1)}` };
   });
 
+  await check('The new delays, ready moves and the shapes of a fade', async () => {
+    const at = vocalIndex(project);
+    await load(project); await engine.play(0); await wait(400);
+    // Every ready setting of everything that repeats, one after the other while it plays.
+    const delays = UNITS.filter((x) => x.group === 'Delay'), ok: boolean[] = [];
+    for (const x of delays) for (const s of x.settings) { ok.push(await engine.setEffects(at, [{ type: x.type, enabled: true, params: { ...freshParams(x), ...paramsFor(s, TEST_BEAT_BPM) } }], [])); await wait(40); }
+    await wait(200); const s = engine.status(); await engine.stop();
+    // Every ready move, on lines that are found in the voice.
+    const shapes = new Map<string, number[]>();
+    for (const a of project.assets) { const text = await engine.peaks(assetUri(project)(a), 480); shapes.set(a.id, Array.from({ length: text.length >> 1 }, (_, i) => parseInt(text.slice(2 * i, 2 * i + 2), 16))); }
+    const voice = voiceOf(project, project.tracks[at], shapes, 480); let made = 0, points = 0;
+    for (const x of MOVES) { const r = x.make({ p: project, t: project.tracks[at], at: 48000, voice }); if (typeof r === 'string') continue; made++; points += engineLanes(r, r.tracks[at]).reduce((n, l) => n + l.points.split(';').length, 0); await load(r); }
+    // The same fade in four shapes: how loud it is over its first half says which one it is.
+    const out = newAudioFile(project), heard: number[] = [], alone = (p: Project) => ({ ...p, tracks: [{ ...p.tracks[0], effects: [], automation: [], mute: false, solo: false }] }), beat = regions(project, project.tracks[0])[0];
+    for (const shape of FADE_SHAPES) { await engine.exportWav(toEngineSong(alone(setRegion(project, beat.id, { fadeInFrames: 96000, fadeInShape: shape })), assetUri(project)).song, out.uri, 24); heard.push(await engine.peakBetween(out.uri, beat.start, 30000)); }
+    deleteFile(out.uri);
+    const [straight, soft, slow, smooth] = heard;
+    return { pass: ok.every(Boolean) && s.missedFrames === 0 && s.state === 'playing' && made >= 12 && points > 20 && soft > straight && straight > smooth && smooth > slow && slow > 0, detail: `${ok.length} settings of ${delays.length} delays while playing, ${s.missedFrames} missed frames. ${voice.lines.length} lines found, ${made} moves with ${points} points. Fades: ${heard.map((x) => x.toFixed(3)).join(', ')}` };
+  });
+
   await check('Our own sounds, and one of them played on keys', async () => {
     const begin = Date.now(), files = SOUNDS.map(() => newAudioFile(project)), made: { frames: number }[] = [];
     for (const [i, x] of SOUNDS.entries()) made.push(await engine.makeSound(x.id, files[i].uri, 100, 4, 9));
@@ -441,7 +462,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   deleteProject(project.id);
   return {
-    app: '0.16.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: '0.17.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }

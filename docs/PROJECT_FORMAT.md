@@ -1,4 +1,4 @@
-# Million Studio project format, version 0.14.0
+# Million Studio project format, version 0.15.0
 
 This document may be used by anyone, for any program, under CC BY 4.0. The reference implementation is `app/src/format.ts`.
 
@@ -83,13 +83,13 @@ A setting that is missing has its usual value.
 
 ### Audio clip
 
-`{ id, type: "audio", asset, startFrame, sourceStartFrame, lengthFrames, gainDb, fadeInFrames, fadeOutFrames, group? }`
+`{ id, type: "audio", asset, startFrame, sourceStartFrame, lengthFrames, gainDb, fadeInFrames, fadeOutFrames, fadeInShape?, fadeOutShape?, group? }`
 
-`startFrame` is the position in the song. `sourceStartFrame` is where playing begins inside the audio file.
+`startFrame` is the position in the song. `sourceStartFrame` is where playing begins inside the audio file. A fade is `straight` when it has no shape. With `x` as the share of its way from silence, `soft` is `sin(x * pi / 2)`, `slow` is `x * x`, and `smooth` is `x * x * (3 - 2 * x)`.
 
 ### Take group
 
-`{ id, startFrame, lengthFrames, gainDb, fadeInFrames, fadeOutFrames, takes, parts }`
+`{ id, startFrame, lengthFrames, gainDb, fadeInFrames, fadeOutFrames, fadeInShape?, fadeOutShape?, takes, parts }`
 
 Several recordings of the same part. A take is `{ id, name, asset, atFrame }`, where `atFrame` is the place in the song of the first sample of its file, and may be negative. A part is `{ startFrame, take }`: from there on, that take is heard until the next part. An empty `take` is silence.
 
@@ -164,3 +164,4 @@ Sound is placed in frames and notes in ticks. A vocal must stay exactly where it
 | 0.12.0 | A clip may be longer than its sound. It is silent there |
 | 0.13.0 | `lengthFrames` on a song part. Older parts go on until the next one, and the last until the song ends. `key` on a track, which may be left out |
 | 0.14.0 | `timeFx`, `snapshots`, `safe` on a track (heard while others play alone), `aligned` on an asset, and more kinds of `curve` with an `amount`. All may be left out |
+| 0.15.0 | `fadeInShape` and `fadeOutShape` on a clip and a take group. Both may be left out |

@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { fadeAt } from '../format';
 import { useEffect, useRef } from 'react';
 import { View } from 'react-native';
 
@@ -65,7 +66,7 @@ function draw(c: CanvasRenderingContext2D, W: number, H: number, scene: string, 
       if (b < 0 || a > W) continue;
       round(L, y + bar, R, z, [0, 0, r, r]); c.fillStyle = faded(q[6], some); c.fill();
       c.fillStyle = q[9];
-      for (let i = 18; i + 4 < q.length; i += 5) {
+      for (let i = 19; i + 4 < q.length; i += 5) {
         const shape = shapeOf(q[i]), src = n(i + 1), at = n(i + 2), gain = Math.pow(n(i + 4), 0.725), first = Math.max(at, frameAt(Math.max(a, 0))), last = Math.min(at + n(i + 3), frameAt(Math.min(b, W)));
         if (!shape || last <= first) continue;
         const wide = 1 / s, mid = (y + bar + z) / 2, room = (z - y - bar - 4) / 2, l0 = shape[0], up = (k: number) => HEIGHT[l0[Math.max(0, Math.min(l0.length - 1, k))] ?? 0];
@@ -76,7 +77,7 @@ function draw(c: CanvasRenderingContext2D, W: number, H: number, scene: string, 
           const h = Math.max(0.5, Math.min(1, v * gain) * room); c.fillRect(middle + (k * wide - place) * s, mid - h, 1.05, 2 * h);
         }
       }
-      for (const [from, to, into] of [[a, X(n(1) + n(15)), true], [X(n(2) - n(16)), b, false]] as const) if (to - from >= 3) { c.beginPath(); c.moveTo(from, y + bar); c.lineTo(to, y + bar); c.lineTo(into ? from : to, z); c.closePath(); c.fillStyle = 'rgba(0,0,0,0.6)'; c.fill(); c.beginPath(); c.moveTo(from, into ? z : y + bar); c.lineTo(to, into ? y + bar : z); c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 1.4; c.stroke(); }
+      for (const [from, to, into] of [[a, X(n(1) + n(15)), true], [X(n(2) - n(16)), b, false]] as const) if (to - from >= 3) { const kind = Number(q[18].split(',')[into ? 0 : 1]), quiet = into ? from : to, loud = into ? to : from, run = () => { for (let i = 0; i <= 16; i++) c.lineTo(quiet + ((loud - quiet) * i) / 16, z - (z - y - bar) * fadeAt(i / 16, kind)); }; c.beginPath(); c.moveTo(quiet, y + bar); run(); c.closePath(); c.fillStyle = 'rgba(0,0,0,0.6)'; c.fill(); c.beginPath(); run(); c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 1.4; c.stroke(); }
       round(L, y, R, y + bar, [r, r, 0, 0]); c.fillStyle = faded(q[7], some); c.fill();
       const mid = y + bar / 2, size = bar > 17 ? 12.5 : 10.5, end = Math.min(b, W) - 5; let at = Math.max(a + 5, n(17));
       if (q[12] && end - at > 24) { c.font = FONT(size - 1); const wide = c.measureText(q[12]).width + 9; if (at + wide < end + 3) { round(at - 2, y + 1.5, at - 2 + wide, y + bar - 1.5, bar / 2); c.fillStyle = q[8]; c.fill(); words(q[12], at + 2.5, mid, size - 1, q[7], wide); at += wide + 2; } }

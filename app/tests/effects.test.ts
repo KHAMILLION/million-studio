@@ -70,7 +70,18 @@ test('a chain of one\'s own can be kept and used again', () => {
   const other = song(), q = F.applyPreset(other, id(other), mine); assert.ok(F.sameChain(voice(q).effects, voice(p).effects)); assert.notEqual(voice(q).effects[0].id, voice(p).effects[0].id);
 });
 test('echo times follow the tempo and carry the name of their note', () => {
-  assert.equal(F.beatTime(120, 0.5), 250); assert.equal(F.noteName(120, 250), '1/8'); assert.equal(F.noteName(100, F.beatTime(100, 0.75)), '1/8 dotted'); assert.equal(F.noteName(120, 333), ''); assert.ok(F.beatTime(40, 1) <= 1500);
+  assert.equal(F.beatTime(120, 0.5), 250); assert.equal(F.noteName(120, 250), '1/8'); assert.equal(F.noteName(100, F.beatTime(100, 0.75)), '1/8 dotted'); assert.equal(F.noteName(120, 333), '1/4 triplet'); assert.equal(F.noteName(120, 300), ''); assert.ok(F.beatTime(40, 1) <= 1500);
+});
+test('the engine test listens to every ready setting of today', () => {
+  const file = 'tests/settings.txt', lines = F.UNITS.flatMap((u) => u.settings.map((x) => { const p = { ...Object.fromEntries(u.knobs.map((n) => [n.key, n.rest])), ...F.paramsFor(x, 120) }; return `${u.name}, ${x.name}|${u.type} ${Object.entries(p).map(([k, v]) => `${k}=${Math.round(v * 1e5) / 1e5}`).join(';')}\n`; })).join('');
+  if (process.env.WRITE_STYLES) writeFileSync(file, lines);
+  assert.equal(readFileSync(file, 'utf8'), lines, 'run WRITE_STYLES=1 npm test, then the engine tests');
+  for (const u of F.UNITS) {
+    assert.equal(new Set(u.settings.map((x) => x.name)).size, u.settings.length, u.name); assert.ok(u.settings.length >= 5, u.name); assert.equal(F.readyOf(u, 120).length, u.settings.length);
+    // Nothing that stands beyond what its knob can do, and nothing that has no knob.
+    for (const x of u.settings) for (const [k, v] of Object.entries(F.paramsFor(x, 97))) { const n = u.knobs.find((q) => q.key === k); assert.ok(n ? v >= n.min - 1e-9 && v <= n.max + 1e-9 : k === u.ways?.key || k === 'freeze', `${u.name}, ${x.name}: ${k} ${v}`); }
+  }
+  for (const id of ['eq', 'comp', 'deess', 'gate', 'echo', 'space']) assert.ok(F.unitById(id)!.settings.length >= 12, id);
 });
 test('the engine test listens to the presets of today', () => {
   const file = 'tests/presets.txt', lines = F.PRESETS.map((x) => `${x.name}|${engineEffects({ ...voice(song()), effects: x.effects.map((e) => ({ ...e, id: e.type })) }).map((e) => `${e.type} ${Object.entries(e.params).map(([k, v]) => `${k}=${v}`).join(';')}`).join('|')}\n`).join('');

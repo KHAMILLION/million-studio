@@ -11,7 +11,7 @@ import { engine, type Seen } from '../engine';
 import type { Effect } from '../format';
 import { gentle } from '../scroll';
 import { useStudio } from '../studio';
-import { FADER, GLOW, PLATE, REEL, SPOTS, TALL } from './art';
+import { FADER, GLOW, HUB, PLATE, REEL, SPOTS, TALL } from './art';
 import { Txt } from './parts';
 import { C } from './theme';
 
@@ -69,12 +69,30 @@ function Scope({ W, seen }: { W: number; seen: Seen }) {
   for (let i = 0; i < seen.sides.length / 4; i++) { const a = hex(seen.sides, 2 * i) / 127.5 - 1, b = hex(seen.sides, 2 * i + 1) / 127.5 - 1; d += `${i ? 'L' : 'M'}${(x * W + (b - a) * k * 0.9).toFixed(1)} ${(y * W - (a + b) * k * 0.75).toFixed(1)}`; }
   return <Svg width={W} height={W * TALL} style={StyleSheet.absoluteFill} pointerEvents="none">{d ? <Path d={d} stroke="#F08CFF" strokeWidth={1.6} strokeLinejoin="round" fill="none" /> : <Circle cx={x * W} cy={y * W} r={2.5} fill="#F08CFF" />}</Svg>;
 }
-function Reels({ W, time }: { W: number; time: number }) {
+function Reels({ W, time, unit }: { W: number; time: number; unit: 'echo' | 'tape' }) {
   const playing = useStudio().mode !== 'stopped', turn = useRef(new Animated.Value(0)).current;
   useEffect(() => { if (!playing) { turn.stopAnimation(); return; } const spin = Animated.loop(Animated.timing(turn, { toValue: 1, duration: Math.max(1400, Math.min(6000, 1400 + time * 5)), easing: Easing.linear, useNativeDriver: true })); spin.start(); return () => spin.stop(); }, [playing, time > 0 ? Math.round(time / 60) : 0]);
   const rotate = turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '-360deg'] });
-  return <>{SPOTS.echo.reel!.map(({ at: [x, y], r }) => { const size = r * W * 2 * (3.4 / 3); return <Animated.Image key={x} source={REEL} fadeDuration={0} style={{ position: 'absolute', left: x * W - size / 2, top: y * W - size / 2, width: size, height: size, transform: [{ rotate }] }} />; })}</>;
+  return <>{SPOTS[unit].reel!.map(({ at: [x, y], r }) => { const size = r * W * 2 * (unit === 'tape' ? 1.25 / 0.84 : 3.4 / 3); return <Animated.Image key={x} source={unit === 'tape' ? HUB : REEL} fadeDuration={0} style={{ position: 'absolute', left: x * W - size / 2, top: y * W - size / 2, width: size, height: size, transform: [{ rotate }] }} />; })}</>;
 }
+/** The ball goes over the net once for every repeat. */
+function Ball({ W, time, on }: { W: number; time: number; on: boolean }) {
+  const playing = useStudio().mode !== 'stopped' && on, go = useRef(new Animated.Value(0)).current, b = SPOTS.pingpong.ball![0], r = b.r * W, [x, y] = b.at, each = Math.round(Math.max(160, time) / 10) * 10;
+  useEffect(() => {
+    if (!playing) { Animated.timing(go, { toValue: 0, duration: 200, useNativeDriver: true }).start(); return; }
+    const way = (toValue: number) => Animated.timing(go, { toValue, duration: each, easing: Easing.linear, useNativeDriver: true }), run = Animated.loop(Animated.sequence([way(1), way(0)]));
+    run.start(); return () => run.stop();
+  }, [playing, each]);
+  return <Animated.View style={{ position: 'absolute', left: x * W - r, top: y * W - r, width: 2 * r, height: 2 * r, borderRadius: r, backgroundColor: '#FFB01F', transform: [{ translateX: go.interpolate({ inputRange: [0, 1], outputRange: [0, b.w * W] }) }, { translateY: go.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, -r * 2.2, 0] }) }] }} />;
+}
+// ---- The rhythm of Milli Taps is drawn by hand ----
+const TAPS = 8, TAP_PAD = 0.018;
+const tapScreen = () => { const { at: [x, y], w, h } = SPOTS.taps.screen![0]; return { x: x + TAP_PAD, y: y + TAP_PAD * 1.4, w: w - 2 * TAP_PAD, h: h - 2.8 * TAP_PAD }; };
+const tapAt = (x: number, y: number): { key: string; value: number } => { const m = tapScreen(), v = Math.max(0, Math.min(1, 1 - (y - m.y) / m.h)); return { key: `tap${1 + Math.max(0, Math.min(TAPS - 1, Math.floor(((x - m.x) / m.w) * TAPS)))}`, value: v < 0.05 ? 0 : Math.round(v * 100) / 100 }; };
+const TapBars = memo(function TapBars({ W, p, held }: { W: number; p: Params; held: number }) {
+  const m = tapScreen(), wide = (m.w / TAPS) * W, bar = wide * 0.72;
+  return <Svg width={W} height={W * TALL} style={StyleSheet.absoluteFill}>{Array.from({ length: TAPS }, (_, i) => { const v = p[`tap${i + 1}`] ?? 0, x = m.x * W + i * wide + (wide - bar) / 2, high = Math.max(3, v * m.h * W), low = (m.y + m.h) * W; return [<Rect key={`${i}b`} x={x} y={m.y * W} width={bar} height={m.h * W} rx={5} fill="rgba(255,255,255,0.07)" />, <Rect key={i} x={x} y={low - high} width={bar} height={high} rx={Math.min(5, high / 2)} fill={held === i ? '#FFFFFF' : v > 0 ? '#9AA6FF' : 'rgba(154,166,255,0.5)'} />]; })}</Svg>;
+});
 function Glow({ W, unit, value }: { W: number; unit: 'heat' | 'space'; value: number }) {
   const opacity = useGlide(value, 130);
   return <Animated.Image source={GLOW[unit]!} fadeDuration={0} style={{ position: 'absolute', left: 0, top: 0, width: W, height: W * TALL, opacity }} />;
@@ -113,7 +131,7 @@ function Curve({ W, p, seen, held }: { W: number; p: Params; seen: Seen; held: n
 // ---- The unit ----
 
 const START = -135, TURN = 270;
-type Hold = { kind: 'knob' | 'fader'; at: number } | { kind: 'node'; at: number };
+type Hold = { kind: 'knob' | 'fader'; at: number } | { kind: 'node' | 'taps'; at: number };
 /**
  * `onTurn` gets the settings while the finger moves and once more, with `done`,
  * when it lifts. A finger beside the knobs is left to the page.
@@ -127,6 +145,7 @@ export function UnitPicture({ unit, effect, W, bpm, onTurn, onSwitch }: { unit: 
     const find = (x: number, y: number): Hold | null => {
       const { unit: q, W: w, p: v } = act.current, s = SPOTS[q.id];
       if (q.id === 'eq') { const m = screen(); if (y < m.y + m.h + 0.02) { let best = -1, near = 0.11; nodesOf(v).forEach((n, i) => { const d = Math.hypot(m.x + across(n.hz) * m.w - x, m.y + m.h / 2 - (Math.max(-REACH, Math.min(REACH, eqAt(v, n.hz))) / REACH) * (m.h / 2) - y); if (d < near) { near = d; best = i; } }); return best < 0 ? null : { kind: 'node', at: best }; } }
+      if (q.id === 'taps') { const m = SPOTS.taps.screen![0]; if (y < m.at[1] + m.h + 0.01) return { kind: 'taps', at: Number(tapAt(x, y).key.slice(3)) - 1 }; }
       if (s.fader) { const i = s.fader.findIndex((f) => Math.abs(f.at[0] - x) < 0.085 && y < f.at[1] + 0.07 && y > f.at[1] - f.h - 0.07); return i < 0 ? null : { kind: 'fader', at: i }; }
       let best = -1, near = 1e9; s.knob!.forEach((n, i) => { const d = Math.hypot(n.at[0] - x, n.at[1] - y); if (d < Math.max(n.r * 1.35, 22 / w + n.r) && d / n.r < near) { near = d / n.r; best = i; } });
       return best < 0 ? null : { kind: 'knob', at: best };
@@ -135,6 +154,7 @@ export function UnitPicture({ unit, effect, W, bpm, onTurn, onSwitch }: { unit: 
     const change = (next: Params, done = false) => { now = next; setLive(done ? null : next); act.current.onTurn(next, done); };
     const knob = (): Knob => act.current.unit.knobs[hold!.at];
     const step = (to: number) => { place = Math.max(0, Math.min(1, to)); const t = Math.round(place * 20); if (t !== tick) { tick = t; if (t % 20 === 0 || t % 5 === 0) engine.feel(); } const n = knob(); change({ ...now, [n.key]: valueAt(n, place) }); };
+    const draw = (x: number, y: number) => { const w = act.current.W, t = tapAt(x / w, y / w), i = Number(t.key.slice(3)) - 1; if (hold && hold.at !== i) { hold = { kind: 'taps', at: i }; setHeld(hold); engine.feel(); } change({ ...now, [t.key]: t.value }); };
     return PanResponder.create({
       onStartShouldSetPanResponder: (e) => { const { locationX: x, locationY: y } = e.nativeEvent, w = act.current.W; hold = find(x / w, y / w); lamp = hold ? -1 : lampAt(x / w, y / w); return !!hold || lamp >= 0; },
       onPanResponderTerminationRequest: () => false, onShouldBlockNativeResponder: () => true,
@@ -142,10 +162,12 @@ export function UnitPicture({ unit, effect, W, bpm, onTurn, onSwitch }: { unit: 
         now = act.current.p; dx = dy = 0; time = Date.now(); page = { x: e.nativeEvent.locationX, y: e.nativeEvent.locationY };
         if (!hold) return;
         setHeld(hold);
+        if (hold.kind === 'taps') { engine.feel(); draw(page.x, page.y); return; }
         if (hold.kind !== 'node') { place = placeOf(knob(), now[knob().key]); tick = Math.round(place * 20); }
       },
       onPanResponderMove: (_, g) => {
         if (!hold) return;
+        if (hold.kind === 'taps') { draw(page.x + g.dx, page.y + g.dy); return; }
         const w = act.current.W, t = Date.now(), mx = g.dx - dx, my = g.dy - dy;
         if (hold.kind === 'node') {
           if (Math.hypot(g.dx, g.dy) < 3) return;
@@ -161,6 +183,7 @@ export function UnitPicture({ unit, effect, W, bpm, onTurn, onSwitch }: { unit: 
       onPanResponderRelease: (_, g) => {
         setHeld(null);
         if (!hold) { if (Math.hypot(g.dx, g.dy) < 12) { engine.feel('press'); if (lamp === 3) act.current.onSwitch(); else change({ ...now, kind: lamp }, true); } return; }
+        if (hold.kind === 'taps') { change(now, true); return; }
         const still = Math.hypot(g.dx, g.dy) < 4, what = `${hold.kind}${hold.at}`, t = Date.now(), twice = still && tapped.what === what && t - tapped.at < 350;
         tapped = still && !twice ? { at: t, what } : { at: 0, what: '' };
         if (!still) { change(now, true); return; }
@@ -175,7 +198,7 @@ export function UnitPicture({ unit, effect, W, bpm, onTurn, onSwitch }: { unit: 
     }).panHandlers;
   }, []);
 
-  const loud = Math.max(0, Math.min(1, (dbOf(seen.peak) + 42) / 40)), mine = held && held.kind !== 'node' ? unit.knobs[held.at] : null;
+  const loud = Math.max(0, Math.min(1, (dbOf(seen.peak) + 42) / 40)), mine = held && held.kind !== 'node' && held.kind !== 'taps' ? unit.knobs[held.at] : null;
   const lit = (() => {
     if (!on) return '';
     if (unit.id === 'gate') { const n = Math.round(((dbOf(seen.peak) + 60) / 60) * 18); return Array.from({ length: 18 }, (_, i) => (i < n ? 1 : 0)).join(''); }
@@ -193,7 +216,9 @@ export function UnitPicture({ unit, effect, W, bpm, onTurn, onSwitch }: { unit: 
         {unit.id === 'comp' && <Needle W={W} seen={on ? seen : NOTHING} />}
         {lit.includes('1') && <Bars W={W} unit={unit.id as 'gate'} lit={lit} />}
         {unit.id === 'wide' && <Scope W={W} seen={on ? seen : NOTHING} />}
-        {unit.id === 'echo' && <Reels W={W} time={on ? p.timeMs : 9000} />}
+        {(unit.id === 'echo' || unit.id === 'tape') && <Reels unit={unit.id} W={W} time={on ? p.timeMs : 9000} />}
+        {unit.id === 'pingpong' && <Ball W={W} time={p.timeMs} on={on} />}
+        {unit.id === 'taps' && <TapBars W={W} p={p} held={held?.kind === 'taps' ? held.at : -1} />}
         {unit.id === 'eq' && <Curve W={W} p={p} seen={on ? seen : NOTHING} held={held?.kind === 'node' ? held.at : -1} />}
         {spots.ring && <Rings W={W} unit={unit} p={p} on={on} />}
         {unit.id !== 'gate' && spots.knob!.map((n, i) => unit.knobs[i] && <Pointer key={i} W={W} n={n} at={placeOf(unit.knobs[i], p[unit.knobs[i].key])} />)}

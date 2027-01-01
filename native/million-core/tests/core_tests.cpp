@@ -209,7 +209,7 @@ TEST(reverb, "Reverb: fades by 60 dB in the time it is set to, and never runs aw
   CHECK(std::isfinite(peak)); CHECK(peak < 20);
 }
 TEST(wild, "Effects: extreme settings and loud noise stay finite") {
-  for (const char* t : {"million.eq", "million.compressor", "million.delay", "million.reverb", "million.limiter", "million.deesser", "million.gate", "million.heat", "million.drive", "million.motion", "million.wide", "million.voice", "million.muffle", "million.smash", "million.shimmer", "million.stack", "million.rattle", "million.chop", "million.backwards", "million.lofi"})
+  for (const char* t : {"million.eq", "million.compressor", "million.delay", "million.reverb", "million.limiter", "million.deesser", "million.gate", "million.heat", "million.drive", "million.motion", "million.wide", "million.voice", "million.muffle", "million.smash", "million.shimmer", "million.stack", "million.rattle", "million.chop", "million.backwards", "million.lofi", "million.pingpong", "million.tape", "million.slap", "million.twin", "million.taps", "million.drift"})
     for (int hi = 0; hi < 2; ++hi) {
       auto fx = makeEffect(t); fx->prepare(48000);
       for (auto& p : effectParams(t)) { fx->set(p.name, hi ? 1e9f : -1e9f); fx->set(p.name, NAN); }
@@ -1124,6 +1124,40 @@ TEST(lofi, "Lo-fi: age takes the top and the bottom away, and no dust falls wher
   std::cout << "    9 kHz " << left(hi, 0) << " dB new, " << left(hi, 1) << " dB old; 900 Hz " << left(mid, 1) << " dB old\n"; CHECK(left(hi, 0) > -3); CHECK(left(hi, 1) < -24); CHECK(std::fabs(left(mid, 1)) < 5);
   for (float v : through("million.lofi", std::vector<float>(96000), {{"dust", 1.0f}})) if (std::fabs(v) > 1e-5f) { CHECK(false); break; }
 }
+// ---- Everything that repeats ----
+/** When something is first heard on one side, in ms. */
+static std::vector<int> knocks(const std::vector<float>& y, int side_, float least) { std::vector<int> out; for (size_t i = 480; i < y.size() / 2; ++i) if (std::fabs(y[2 * i + size_t(side_)]) > least && (out.empty() || int(i / 48) - out.back() > 25)) out.push_back(int(i / 48)); return out; }
+TEST(delays, "Delays: every repeat comes when it should, and on the side where it belongs") {
+  std::vector<float> x(48000 * 2 * 3); for (size_t i = 0; i < 40; ++i) x[2 * i] = x[2 * i + 1] = 0.9f;
+  auto near = [](const std::vector<int>& a, std::initializer_list<int> b) { if (a.size() < b.size()) return false; size_t i = 0; for (int t : b) if (std::abs(a[i++] - t) > 3) return false; return true; };
+  auto say = [](const char* n, const std::vector<int>& a) { std::cout << "    " << n << ":"; for (int t : a) std::cout << " " << t; std::cout << "\n"; };
+  const auto p = through("million.pingpong", x, {{"timeMs", 300.0f}, {"feedback", 0.7f}, {"mix", 1.0f}}); say("ping", knocks(p, 0, 0.05f)); say("pong", knocks(p, 1, 0.05f)); CHECK(near(knocks(p, 0, 0.05f), {300, 900, 1500})); CHECK(near(knocks(p, 1, 0.05f), {600, 1200}));
+  const auto w = through("million.twin", x, {{"timeMs", 250.0f}, {"time2Ms", 400.0f}, {"feedback", 0.5f}, {"mix", 1.0f}}); say("left", knocks(w, 0, 0.05f)); say("right", knocks(w, 1, 0.05f)); CHECK(near(knocks(w, 0, 0.05f), {250, 500})); CHECK(near(knocks(w, 1, 0.05f), {400, 800}));
+  const auto t = through("million.taps", x, {{"timeMs", 100.0f}, {"tap1", 1.0f}, {"tap2", 0.0f}, {"tap3", 0.8f}, {"tap6", 0.0f}, {"tap7", 0.5f}, {"tap8", 0.0f}, {"width", 0.0f}, {"mix", 1.0f}}); say("taps", knocks(t, 0, 0.05f)); CHECK(near(knocks(t, 0, 0.05f), {100, 300, 700})); CHECK(knocks(t, 0, 0.05f).size() == 3);
+  const auto s = through("million.slap", x, {{"timeMs", 110.0f}, {"thick", 0.0f}, {"tone", 1.0f}, {"mix", 1.0f}}); CHECK(near(knocks(s, 0, 0.05f), {110})); CHECK(knocks(s, 0, 0.05f).size() == 1);
+  const auto q = through("million.tape", x, {{"timeMs", 300.0f}, {"wobble", 0.0f}, {"feedback", 0.6f}, {"mix", 1.0f}}); CHECK(near(knocks(q, 0, 0.03f), {300, 600}));
+}
+TEST(waiting, "Delays wait for the voice: low while it sings, back when it stops, and a word that was sent in rings out") {
+  // Two words of a second with a second between them.
+  std::vector<float> x(48000 * 2 * 4); for (size_t i = 0; i < x.size() / 2; ++i) if (i / 48000 % 2 == 0) { const double in = std::min({1.0, double(i % 48000) / 960, double(48000 - i % 48000) / 960}); x[2 * i] = x[2 * i + 1] = float(0.3 * in * std::sin(2 * M_PI * 220 * double(i) / 48000)); }
+  auto wet = [&](const std::string& type, float duck, std::function<void(Effect&, size_t)> at = {}) { auto fx = makeEffect(type); fx->prepare(48000); fx->alone(true); fx->set("timeMs", type == "million.slap" ? 200.0f : type == "million.taps" ? 125.0f : 375.0f); fx->set("feedback", type == "million.taps" ? 0.0f : 0.6f); fx->set("mix", 1.0f); fx->set("duck", duck); auto y = x; for (size_t i = 0; i < y.size(); i += 960) { if (at) at(*fx, i / 2); fx->process(&y[i], 480); } return y; };
+  auto loud = [](const std::vector<float>& y, double a, double b) { double e = 0; for (size_t i = size_t(a * 96000); i < size_t(b * 96000); ++i) e += double(y[i]) * y[i]; return std::sqrt(e / (b - a) / 96000) + 1e-9; };
+  for (const char* type : {"million.delay", "million.pingpong", "million.tape", "million.slap", "million.twin", "million.taps", "million.drift"}) {
+    const bool slap = !std::strcmp(type, "million.slap"); const auto a = wet(type, 0), b = wet(type, 1);
+    const double during = db(loud(b, 2.5, 2.95) / loud(a, 2.5, 2.95)), after = slap ? 0 : db(loud(b, 3.25, 3.6) / loud(a, 3.25, 3.6));
+    std::cout << "    " << type << ": " << during << " dB while it sings, " << after << " dB behind the word\n"; CHECK(during < -20); CHECK(after > -3);
+    if (slap) continue;
+    // Shut behind the first word: that one goes on ringing, and the second word is never repeated.
+    const auto c = wet(type, 0, [](Effect& e, size_t f) { if (f >= 48000) e.set("send", 0.0f); }); const double first = db(loud(c, 1.1, 1.4) / loud(a, 1.1, 1.4)), second = db(loud(c, 3.3, 3.6) / loud(a, 3.3, 3.6)); std::cout << "      sent in: " << first << " dB, kept out: " << second << " dB\n"; CHECK(std::fabs(first) < 1); CHECK(second < -15);
+  }
+}
+TEST(calm, "Delays never run away, however they are turned, and turning them while they play does not click") {
+  for (const char* type : {"million.pingpong", "million.tape", "million.twin", "million.taps", "million.drift"}) {
+    auto fx = makeEffect(type); fx->prepare(48000); for (const auto& p : effectParams(type)) if (std::string(p.name) != "duck") fx->set(p.name, std::string(p.name) == "timeMs" || std::string(p.name) == "time2Ms" ? 120.0f : p.max);
+    float top = 0; for (int k = 0; k < 20; ++k) { std::vector<float> n(96000); for (size_t i = 0; i < 48000; ++i) n[2 * i] = n[2 * i + 1] = float(0.7 * std::sin(2 * M_PI * 330 * double(i + size_t(k) * 48000) / 48000)); fx->process(n.data(), 48000); for (float v : n) top = std::max(top, std::fabs(v)); } std::cout << "    " << type << ": never louder than " << top << "\n"; CHECK(top < 14);
+    auto g = makeEffect(type); g->prepare(48000); g->alone(true); g->set("mix", 1.0f); double jump = 0; float last = 0; for (int k = 0; k < 400; ++k) { std::vector<float> n(480); for (size_t i = 0; i < 240; ++i) n[2 * i] = n[2 * i + 1] = float(0.3 * std::sin(2 * M_PI * 220 * double(i + size_t(k) * 240) / 48000)); g->set("send", k % 40 < 20 ? 1.0f : 0.0f); g->set("duck", k % 60 < 30 ? 1.0f : 0.0f); g->set("timeMs", 150.0f + float(k % 100)); g->process(n.data(), 240); if (k > 60) for (size_t i = 0; i < 240; ++i) { jump = std::max(jump, std::fabs(double(n[2 * i]) - last)); last = n[2 * i]; } else last = n[478]; } std::cout << "      biggest step " << jump << "\n"; CHECK(jump < 0.12);
+  }
+}
 // ---- Sounds of our own, and playing a sound on keys ----
 TEST(sounds, "Our own sounds: every one is made, clean and not too loud, in the tempo and on the note of the song") {
   for (const auto& n : kSounds) {
@@ -1170,10 +1204,16 @@ TEST(master, "Mastering: every colour and amount lands near its loudness, below 
   }
   CHECK(count == 16); for (size_t i = 0; i < seen.size(); ++i) for (size_t k = 0; k < i; ++k) { double d = 0; for (size_t b = 0; b < 4; ++b) d = std::max(d, std::fabs(seen[i][b] - seen[k][b])); CHECK(d > 1.2); }
 }
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+const int kEvery = 9; // these checks make everything ten times slower, and they look for other mistakes
+#else
+const int kEvery = 1;
+#endif
 TEST(presets, "Effects: every preset leaves the voice about as loud, never over the top, and really different from the others") {
   const auto x = sing(phrase(57, {0, 3, 5, -99, 7, 3, 0, 5, -99, 3}), 0.05); saveWav(tmp("pv.wav"), x, 1); auto song = oneClip(tmp("pv.wav"), int64_t(x.size())); const double was = Engine::measureMix(song).lufs; scaleWav("pv.wav", float(std::pow(10, (-20 - was) / 20)));
   std::string at = __FILE__; at = at.substr(0, at.rfind("native")) + "app/tests/presets.txt"; std::ifstream file(at); CHECK(file.good()); int count = 0; std::vector<std::vector<double>> seen;
   for (std::string line; std::getline(file, line); ++count) {
+    if (count % kEvery) continue;
     std::stringstream parts(line); std::string name, part; std::getline(parts, name, '|'); song.tracks[0].effects.clear();
     while (std::getline(parts, part, '|')) { EffectSpec e; const size_t gap = part.find(' '); e.type = part.substr(0, gap); e.enabled = true; std::stringstream list(part.substr(gap + 1)); for (std::string v; std::getline(list, v, ';');) e.params.push_back({v.substr(0, v.find('=')), std::stof(v.substr(v.find('=') + 1))}); CHECK(makeEffect(e.type) != nullptr); song.tracks[0].effects.push_back(e); }
     CHECK(Engine::exportWav(song, tmp("po.wav"), 24).ok); const auto l = measureLoudness(tmp("po.wav")); std::cout << "    " << name << ": " << l.lufs + 20 << " dB, peak " << l.peakDb << " dB\n"; CHECK(l.lufs > -21.5 && l.lufs < -12 && l.peakDb < 0);
@@ -1181,6 +1221,18 @@ TEST(presets, "Effects: every preset leaves the voice about as loud, never over 
     std::vector<double> bands; for (double hz : {220.0, 660.0, 1800.0, 4000.0, 9000.0}) { double e = 0; for (int k = -6; k <= 6; ++k) e += std::pow(strength(m, hz * (1 + 0.015 * k), 24000, m.size() - 24000), 2); bands.push_back(10 * std::log10(e + 1e-12)); } bands.push_back(l.lufs); bands.push_back(10 * std::log10((side + 1e-9) / mid)); seen.push_back(bands);
   }
   CHECK(count >= 16); for (size_t i = 0; i < seen.size(); ++i) for (size_t k = 0; k < i; ++k) { double d = 0; for (size_t b = 0; b < seen[i].size(); ++b) d = std::max(d, std::fabs(seen[i][b] - seen[k][b])); CHECK(d > 1.5); }
+}
+TEST(readySettings, "Effects: every ready setting is heard, stays whole and never gets out of hand") {
+  const auto x = sing(phrase(57, {0, 3, 5, -99, 7, 3, 0, 5}), 0.05); saveWav(tmp("rv.wav"), x, 1); auto song = oneClip(tmp("rv.wav"), int64_t(x.size())); const double was = Engine::measureMix(song).lufs; scaleWav("rv.wav", float(std::pow(10, (-20 - was) / 20)));
+  std::string at = __FILE__; at = at.substr(0, at.rfind("native")) + "app/tests/settings.txt"; std::ifstream file(at); CHECK(file.good()); int count = 0; double low = 99, high = -99; std::string quiet, loud;
+  for (std::string line; std::getline(file, line); ++count) {
+    if (count % kEvery) continue;
+    const size_t bar = line.find('|'), gap = line.find(' ', bar); const std::string name = line.substr(0, bar); EffectSpec e; e.type = line.substr(bar + 1, gap - bar - 1); e.enabled = true; std::stringstream list(line.substr(gap + 1)); for (std::string v; std::getline(list, v, ';');) e.params.push_back({v.substr(0, v.find('=')), std::stof(v.substr(v.find('=') + 1))});
+    song.tracks[0].effects = {e}; CHECK(Engine::exportWav(song, tmp("ro.wav"), 24).ok); const auto l = measureLoudness(tmp("ro.wav")); const double by = l.lufs + 20; if (by < low) { low = by; quiet = name; } if (by > high) { high = by; loud = name; }
+    if (by < -9 || by > 8) std::cout << "    " << name << ": " << by << " dB\n";
+    if (!(by > -22 && by < 13 && l.peakDb < 6)) { std::cout << "    " << name << ": " << by << " dB, peak " << l.peakDb << " dB\n"; CHECK(false); }
+  }
+  std::cout << "    " << count << " settings, from " << low << " dB (" << quiet << ") to " << high << " dB (" << loud << ")\n"; CHECK(count >= 180);
 }
 TEST(measureLong, "Mastering: a long song is judged from a few places, close to all of it, and can be stopped") {
   auto x = madeSong(90); for (size_t i = 0; i < x.size(); ++i) if (i / 96000 < 12) x[i] *= 0.15f; saveWav(tmp("ml.wav"), x, 2); auto song = oneClip(tmp("ml.wav"), 48000 * 90); song.masterGain = 0.1f; song.master = {{"million.limiter", true, {{"gainDb", 20.0f}}}};

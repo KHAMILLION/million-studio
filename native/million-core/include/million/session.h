@@ -31,6 +31,7 @@ struct ClipSpec {
   float gain = 1.0f;
   int64_t fadeIn = 0, fadeOut = 0;
   std::string pitch, edits;  // what was sung, and notes placed by hand, see pitch.h
+  int inShape = 0, outShape = 0;  // how a fade runs: 0 straight, 1 soft, 2 slow, 3 smooth
 };
 
 struct EffectSpec {

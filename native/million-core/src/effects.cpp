@@ -21,7 +21,7 @@ const std::vector<ParamInfo> kComp = {
     {"thresholdDb", -60, 0, -18}, {"ratio", 1, 20, 3}, {"attackMs", 0.1f, 200, 10},
     {"releaseMs", 10, 2000, 120}, {"makeupDb", 0, 24, 3}, {"kneeDb", 0, 24, 6}, {"mix", 0, 1, 1}};
 const std::vector<ParamInfo> kDelay = {
-    {"timeMs", 20, 1500, 320}, {"feedback", 0, 0.9f, 0.3f}, {"mix", 0, 1, 0.2f}};
+    {"timeMs", 20, 1500, 320}, {"feedback", 0, 0.9f, 0.3f}, {"mix", 0, 1, 0.2f}, {"duck", 0, 1, 0}, {"send", 0, 1, 1}};
 const std::vector<ParamInfo> kReverb = {
     {"decaySec", 0.2f, 8, 1.6f}, {"damping", 0, 1, 0.4f}, {"mix", 0, 1, 0.2f}};
 
@@ -142,43 +142,6 @@ class Compressor : public Effect {
   float rate_ = 48000, attack_ = 0, release_ = 0, gainDb_ = 0, most_ = 0;
 };
 
-class Delay : public Effect {
- public:
-  void prepare(int rate) override {
-    rate_ = float(rate);
-    line_.assign(size_t(rate_ * 1.6f) * 2, 0.0f);
-    update(); reset();
-  }
-  void reset() override { std::fill(line_.begin(), line_.end(), 0.0f); at_ = 0; lp_[0] = lp_[1] = 0; }
-  bool set(const std::string& n, float v) override { const bool ok = p_.set(n, v); if (ok) update(); return ok; }
-  void set(size_t i, float v) noexcept override { p_.set(i, v); update(); }
-  float tailSeconds() const override {
-    const float fb = p_.v[1], t = p_.v[0] * 0.001f;
-    return p_.v[2] <= 0 ? 0 : std::min(8.0f, fb < 0.01f ? t : t * (1 + std::log(0.001f) / std::log(fb)));
-  }
-  void process(float* s, int frames) noexcept override {
-    const int size = int(line_.size() / 2);
-    for (int i = 0; i < frames; ++i) {
-      int r = at_ - delay_;
-      if (r < 0) r += size;
-      for (int c = 0; c < 2; ++c) {
-        const float echo = line_[size_t(r * 2 + c)], x = s[2 * i + c];
-        lp_[c] += 0.6f * (echo - lp_[c]);  // repeats get gently darker
-        line_[size_t(at_ * 2 + c)] = x + lp_[c] * p_.v[1];
-        s[2 * i + c] = (alone_ ? 0 : x) + echo * p_.v[2];
-      }
-      if (++at_ == size) at_ = 0;
-    }
-  }
-  bool alone(bool on) override { alone_ = on; return true; }
- private:
-  bool alone_ = false;
-  void update() { delay_ = std::max(1, int(p_.v[0] * 0.001f * rate_)); }
-  Params p_{kDelay};
-  float rate_ = 48000, lp_[2] = {};
-  std::vector<float> line_;
-  int at_ = 0, delay_ = 1;
-};
 
 // Eight-line feedback delay network. The matrix preserves energy, so the
 // decay time is set only by the per-line gains and it cannot run away.
@@ -507,6 +470,49 @@ class Wide : public Effect {
   Biquad side_, soft_;
 };
 #include "effects_more.h"
+#include "effects_delay.h"
+
+class Delay : public Effect {
+ public:
+  void prepare(int rate) override {
+    rate_ = float(rate);
+    line_.assign(size_t(rate_ * 1.6f) * 2, 0.0f);
+    update(); reset();
+  }
+  void reset() override { std::fill(line_.begin(), line_.end(), 0.0f); at_ = 0; lp_[0] = lp_[1] = 0; waits_.clear(); in_ = p_.v[4]; }
+  bool set(const std::string& n, float v) override { const bool ok = p_.set(n, v); if (ok) update(); return ok; }
+  void set(size_t i, float v) noexcept override { p_.set(i, v); update(); }
+  float tailSeconds() const override {
+    const float fb = p_.v[1], t = p_.v[0] * 0.001f;
+    return p_.v[2] <= 0 ? 0 : std::min(8.0f, fb < 0.01f ? t : t * (1 + std::log(0.001f) / std::log(fb)));
+  }
+  void process(float* s, int frames) noexcept override {
+    const int size = int(line_.size() / 2);
+    for (int i = 0; i < frames; ++i) {
+      int r = at_ - delay_;
+      if (r < 0) r += size;
+      in_ += 0.004f * (p_.v[4] - in_);
+      const float wet = p_.v[2] * (p_.v[3] > 0 ? waits_.run(std::max(std::fabs(s[2 * i]), std::fabs(s[2 * i + 1])), p_.v[3], rate_) : 1);
+      for (int c = 0; c < 2; ++c) {
+        const float echo = line_[size_t(r * 2 + c)], x = s[2 * i + c];
+        lp_[c] += 0.6f * (echo - lp_[c]);  // repeats get gently darker
+        line_[size_t(at_ * 2 + c)] = x * in_ + lp_[c] * p_.v[1];
+        s[2 * i + c] = (alone_ ? 0 : x) + echo * wet;
+      }
+      if (++at_ == size) at_ = 0;
+    }
+  }
+  bool alone(bool on) override { alone_ = on; return true; }
+ private:
+  bool alone_ = false;
+  void update() { delay_ = std::max(1, int(p_.v[0] * 0.001f * rate_)); }
+  Waits waits_; float in_ = 1;
+  Params p_{kDelay};
+  float rate_ = 48000, lp_[2] = {};
+  std::vector<float> line_;
+  int at_ = 0, delay_ = 1;
+};
+
 }  // namespace
 
 std::unique_ptr<Effect> makeEffect(const std::string& t) {
@@ -530,6 +536,12 @@ std::unique_ptr<Effect> makeEffect(const std::string& t) {
   if (t == "million.chop") return std::make_unique<Chop>();
   if (t == "million.backwards") return std::make_unique<Backwards>();
   if (t == "million.lofi") return std::make_unique<Lofi>();
+  if (t == "million.pingpong") return std::make_unique<Repeats<Echo::Ping>>(kPing);
+  if (t == "million.tape") return std::make_unique<Repeats<Echo::Tape>>(kTape);
+  if (t == "million.slap") return std::make_unique<Repeats<Echo::Slap>>(kSlap);
+  if (t == "million.twin") return std::make_unique<Repeats<Echo::Twin>>(kTwin);
+  if (t == "million.taps") return std::make_unique<Repeats<Echo::Taps>>(kTaps);
+  if (t == "million.drift") return std::make_unique<Repeats<Echo::Drift>>(kDrift);
   return nullptr;
 }
 
@@ -554,6 +566,12 @@ std::vector<ParamInfo> effectParams(const std::string& t) {
   if (t == "million.chop") return kChop;
   if (t == "million.backwards") return kBack;
   if (t == "million.lofi") return kLofi;
+  if (t == "million.pingpong") return kPing;
+  if (t == "million.tape") return kTape;
+  if (t == "million.slap") return kSlap;
+  if (t == "million.twin") return kTwin;
+  if (t == "million.taps") return kTaps;
+  if (t == "million.drift") return kDrift;
   return {};
 }
 

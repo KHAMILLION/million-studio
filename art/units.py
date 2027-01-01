@@ -315,10 +315,88 @@ def lofi():
     text('milli lo-fi',2.75,-.35,.46,'#3B2A1C',bd,.09)
     for x,v,n in((-3.4,.6,'AGE'),(-1.13,.35,'WOBBLE'),(1.13,.3,'DUST'),(3.4,.9,'AMOUNT')): ticks(x,-1.95,.78,'#3B2A1C',11,.1,.028,z=.09); lathe(x,-1.95,[(.7,.06,0),(.7,.09,0)],mat('cl2','#CDBB92',.6),48); knob(x,-1.95,.66,v,'bakelite',body='#4A2A18',cap='#CFA760'); text(n,x,-3.05,.25,'#3B2A1C',sm,.09,space=1.12)
     led(4.1,-.35,.1,'#66FF00')
-ALL=dict(synth=synth,drums=drums,eq=eq,comp=comp,space=space,echo=echo,deess=deess,gate=gate,heat=heat,motion=motion,dirt=dirt,limit=limit,wide=wide,tune=tune,voice=voice,muffle=muffle,smash=smash,shimmer=shimmer,stack=stack,rattle=rattle,chop=chop,backwards=backwards,lofi=lofi)
+def pingpong():
+    bd=ff('BigShoulders'); body(mat('ply','#C98A4B',.42,bump=.15,bscale=40,coat=.35),.45); screws()
+    slab(0,1.05,9.1,4.3,.12,0,.07,mat('court','#0E5A43',.5,bump=.1,bscale=150,coat=.2),.02); wl=ink('#F4F6EE')
+    for y in(3.06,-.96): bar(0,y,8.8,.06,.072,wl)
+    for x in(-4.37,4.37): bar(x,1.05,.06,4.08,.072,wl)
+    bar(-2.3,1.05,4.1,.03,.072,wl); bar(2.3,1.05,4.1,.03,.072,wl)
+    for x,s,c in((-3.35,1,'#D8321F'),(3.35,-1,'#17181B')):  # two bats
+        lathe(x,1.25,[(.86,.1,0),(.86,.2,0),(.82,.23,0)],mat('wd','#D9A868',.5),80); lathe(x,1.25,[(.8,.22,0),(.8,.27,0),(.77,.285,0)],mat('bat'+c,c,.62),80)
+        slab(x-.16*s,.02,.34,.95,.08,.1,.24,mat('wd','#D9A868',.5),.04).rotation_euler[2]=-.13*s
+    for i in range(23): bar(-.11+.01*i,1.05,.004,4.3,.35,ink('#F4F6EE')) if i%11==0 else None
+    for i in range(20): bar(0,-.95+i*.21,.22,.018,.34,ink('#DDE2DA'))
+    spot('ball',x=-2.2,y=1.25,z=.5,w=4.4,r=.2)
+    if not kit.PLATE:
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=.21,location=(1.35,1.75,.55)); o=bpy.context.object; o.data.materials.append(mat('pp','#FFB01F',.35,coat=.3)); [setattr(p,'use_smooth',True) for p in o.data.polygons]
+        for i,x in enumerate((.85,.45,.1)): disc(x,1.75+.0*i,.12-.03*i,.4,ink('#FFB01F',.3),24)
+    for x,v,n in((-3.45,.4,'TIME'),(-1.15,.5,'REPEATS'),(1.15,.95,'WIDTH'),(3.45,.35,'AMOUNT')): ticks(x,-2.2,.78,'#3A210C',11,.1,.03); knob(x,-2.2,.66,v,'bakelite',cap='#FFB01F'); text(n,x,-3.25,.32,'#3A210C',bd,space=1.1)
+    text('MILLI PING PONG',0,-3.68,.3,'#3A210C',bd,space=1.3); led(4.2,-3.55,.1,'#66FF00')
+def tape():
+    bd=ff('YoungSerif'); sm=ff('Outfit'); body(mat('cream2','#EFE3C8',.42,bump=.1,bscale=140,coat=.3),.7)
+    for i,c in enumerate(('#7A2E2A','#C9502C','#E8912D','#F0C24B')): bar(0,-.98-i*.13,10.0,.13,.004,ink(c))
+    sh=mat('shell','#1C1D20',.32,coat=.5); slab(0,1.45,7.6,4.1,.28,0,.34,sh,.06)
+    slab(0,1.75,6.7,2.7,.2,.1,.36,mat('lab','#F3ECDC',.7),.01)
+    for i,c in enumerate(('#C9502C','#E8912D','#F0C24B')): bar(0,2.86-i*.14,6.7,.13,.362,ink(c))
+    text('milli tape',-3.0,2.2,.44,'#2A2320',bd,.365,align='LEFT'); text('60',3.0,2.2,.34,'#C9502C',bd,.365,align='RIGHT')
+    slab(0,1.2,4.9,1.35,.6,.2,.38,mat('win','#0A0A0B',.25,coat=.6),.02)
+    for x,r in((-1.55,.62),(1.55,.5)):
+        lathe(x,1.2,[(r,.37,0),(r,.4,0)],mat('tp2','#4A2A18',.35,coat=.3),80); spot('reel',x=x,y=1.2,z=.45,r=.42)
+        if not kit.PLATE: hub(x,1.2,.3)
+    slab(0,-.3,4.6,.52,.1,.3,.42,sh,.03)
+    for x in(-1.6,1.6): lathe(x,-.3,[(.12,.42,0),(.12,.44,0)],mat('hole','#000000',.9),24)
+    for x in(-3.45,3.45):
+        for y in(-.25,3.2): lathe(x,y,[(.12,.34,0),(.11,.37,0),(.05,.38,0)],mat('scr','#8E9092',.28,1),24)
+    for x,v,n in((-3.45,.4,'TIME'),(-1.15,.5,'REPEATS'),(1.15,.35,'WOBBLE'),(3.45,.35,'AMOUNT')): ticks(x,-2.4,.75,'#2A2320',11,.1,.028); knob(x,-2.4,.63,v,'bakelite',cap='#E8912D'); text(n,x,-3.45,.24,'#2A2320',sm,space=1.14)
+    led(4.35,3.3,.1,'#66FF00')
+def hub(x,y,a):
+    w=mat('hubw','#F4F1E8',.35,coat=.4); lathe(x,y,[(.42,.3,0),(.42,.46,0),(.31,.47,0),(.3,.36,0)],w,48)
+    for k in range(6):
+        t=a+k*math.pi/3; slab(x+.25*math.cos(t),y+.25*math.sin(t),.14,.075,.02,.36,.46,w,.01).rotation_euler[2]=t
+def slap():
+    bd=ff('EricaOne'); sm=ff('Outfit'); body(mat('mint','#8FD6CF',.28,.1,bump=.04,bscale=150,coat=.8),.8); ch=mat('chr','#D5D7D9',.1,1)
+    slab(0,-2.3,9.4,3.0,.55,0,.05,mat('crm2','#F7F0DF',.35,coat=.6),.03)
+    for y in(-.72,-.52): slab(0,y,9.5,.08,.04,0,.12,ch,.03)
+    cols=('#FF4F7B','#FFB03A','#F7F0DF','#2FB6A8','#FF4F7B')  # arches, like a jukebox
+    for i in range(5):
+        r=3.15-i*.5; pts=[(r*1.15*math.cos(t),-.3+r*math.sin(t),.1+.03*i) for t in[math.pi*k/60 for k in range(61)]]; line(pts,.3,mat('arc'+str(i),cols[i],.3,coat=.7,emit=.22),round_=True)
+        q=r-.24; line([(q*1.15*math.cos(t),-.3+q*math.sin(t),.13+.03*i) for t in[math.pi*k/60 for k in range(61)]],.05,ch,round_=True)
+    text('milli',-4.25,3.25,.42,'#0E4F4A',bd,align='LEFT'); text('slap',0,.16,.95,'#FFFFFF',bd,.16)
+    for x,v,n in((-3.4,.45,'TIME'),(-1.13,.4,'THICK'),(1.13,.5,'TONE'),(3.4,.4,'AMOUNT')): ticks(x,-2.1,.78,'#0E4F4A',11,.1,.03,z=.055); knob(x,-2.1,.66,v,'cream',body='#FF4F7B',ptr='#FFFFFF'); text(n,x,-3.2,.25,'#0E4F4A',sm,.055,space=1.14)
+    led(4.2,3.25,.1,'#66FF00')
+def twin():
+    bd=ff('Outfit'); body(mat('wht','#F1F1EE',.3,bump=.04,bscale=150,coat=.6),.7); blk=mat('blk3','#121316',.3,coat=.6)
+    slab(2.47,0,4.86,7.82,.62,-.1,.012,blk,.01); bar(.3,0,.52,7.82,.006,blk)
+    for x,c,p,l in((-2.45,'#15161A','#F1F1EE','#15161A'),(2.45,'#F1F1EE','#15161A','#F1F1EE')):
+        lathe(x,1.1,[(2.02,.012,0),(2.02,.09,0),(1.94,.12,0)],mat('dish'+c,c,.32,coat=.5),120); ticks(x,1.1,1.56,p,25,.2,.035,z=.13); knob(x,1.1,1.34,.42 if x<0 else .6,'rubber',body=c,cap=c,ptr='#66FF00')
+    for x,c,n in((-2.45,'#15161A','LEFT'),(2.45,'#F1F1EE','RIGHT')): text(n,x,-1.35,.28,c,bd,.02,space=1.3)
+    for x,v,n,c,b,p in((-2.45,.35,'REPEATS','#15161A','#15161A','#F1F1EE'),(2.45,.35,'AMOUNT','#F1F1EE','#F1F1EE','#15161A')): ticks(x,-2.5,.66,c,9,.09,.026,z=.02); knob(x,-2.5,.55,v,'rubber',body=b,ptr=p); text(n,x,-3.48,.22,c,bd,.02,space=1.14)
+    text('milli',-.14,-3.48,.4,'#15161A',bd,.02,align='RIGHT'); text('twin',.16,-3.48,.4,'#F1F1EE',bd,.02,align='LEFT'); led(4.35,3.4,.09,'#66FF00')
+def taps():
+    bd=ff('Tektur'); sm=ff('Outfit'); body(mat('peri','#5B6CFF',.34,.15,bump=.06,bscale=140,coat=.55)); screws()
+    window(0,1.15,8.7,4.0,.25,mat('scrn2','#04050C',.4),mat('rim2','#DDE1FF',.3,.4,coat=.5),.14,.2)
+    spot('screen',x=-4.35,y=3.15,z=.02,w=8.7,h=4.0)
+    if not kit.PLATE:
+        for i,v in enumerate((.12,.35,.95,.2,.5,.72,.12,.4)):
+            x=-3.8+i*1.086; slab(x,-.7+1.7*v,.74,3.4*v,.1,.01,.05,mat('tap'+str(i),'#FFFFFF' if i==2 else '#9AA6FF',.4,emit=.75),.02)
+    glass(0,1.15,8.7,4.0,.25)
+    for x,v,n in((-3.1,.35,'STEP'),(0,.6,'WIDTH'),(3.1,.4,'AMOUNT')): ticks(x,-2.2,.84,'#E6E9FF',11,.11,.028); knob(x,-2.2,.72,v,'cream',body='#F4F5FF',ptr='#2B38B8'); text(n,x,-3.3,.25,'#FFFFFF',sm,space=1.15)
+    text('MILLI TAPS',0,-3.72,.26,'#FFFFFF',bd,space=1.25); led(4.15,-3.5,.1,'#66FF00')
+def drift():
+    bd=ff('PoiretOne'); sm=ff('Outfit'); body(mat('driftw','#D9C4A0',.55,bump=.45,bscale=14,coat=.15),.6); screws()
+    window(0,1.15,8.7,4.0,1.0,mat('sky2','#F4B58A',.9,emit=.5),mat('brs','#8C6B43',.35,.7),.16,.24)
+    disc(1.9,2.05,.62,.02,ink('#FFF0D2',1))
+    for k,c in enumerate(('#E98E6C','#C9625E','#8E4A68','#55406E','#2C3560','#141D3C')):  # waves, one behind the other
+        y0=1.95-k*.52; A=.24-.012*k; f=.62+.13*k; top=[(-4.3+i*.1075,y0+A*math.sin(f*(-4.3+i*.1075)+k*1.7)+.08*math.sin(1.9*f*(-4.3+i*.1075)+k)) for i in range(81)]
+        def e(x): a=abs(x)-3.35; return -.85 if a<=0 else -.85+(.95-math.sqrt(max(0,.95*.95-a*a)))
+        v=[(x,y,0) for x,y in top]+[(x,min(e(x),y),0) for x,y in reversed(top)]; me=bpy.data.meshes.new('wv'); me.from_pydata(v,[],[(i,i+1,160-i,161-i) for i in range(80)]); add(me,ink(c,.55),(0,0,.03+.022*k))
+    glass(0,1.15,8.7,4.0,1.0,.22)
+    for x,v,n in((-3.45,.4,'TIME'),(-1.15,.6,'REPEATS'),(1.15,.65,'DEPTH'),(3.45,.4,'AMOUNT')): ticks(x,-2.1,.78,'#3D2C17',11,.1,.026); knob(x,-2.1,.66,v,'bakelite',body='#2C3560',cap='#F4B58A'); text(n,x,-3.12,.25,'#3D2C17',sm,space=1.14)
+    text('Milli Drift',0,-3.62,.42,'#3D2C17',bd,space=1.1); led(4.2,-3.55,.1,'#66FF00')
+ALL=dict(synth=synth,drums=drums,eq=eq,comp=comp,space=space,echo=echo,deess=deess,gate=gate,heat=heat,motion=motion,dirt=dirt,limit=limit,wide=wide,tune=tune,voice=voice,muffle=muffle,smash=smash,shimmer=shimmer,stack=stack,rattle=rattle,chop=chop,backwards=backwards,lofi=lofi,pingpong=pingpong,tape=tape,slap=slap,twin=twin,taps=taps,drift=drift)
 def fader():
     slab(0,0,.82,1.2,.1,.06,.42,mat('fad','#D9DCDE',.25,1,brushed=True,bscale=20),.12); bar(0,0,.82,.09,.421,ink('#F5C400'))
-SMALL=dict(reel=(lambda:reel(0,0,.3),3.1,3.1),fader=(fader,1.1,1.5))
+SMALL=dict(hub=(lambda:hub(0,0,.3),.95,.95),reel=(lambda:reel(0,0,.3),3.1,3.1),fader=(fader,1.1,1.5))
 
 if __name__=='__main__':
     what=sys.argv[1]  # full, plate, glow or small

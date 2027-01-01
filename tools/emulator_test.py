@@ -19,6 +19,7 @@ MUST_PASS = {"Import an MP3 beat", "Import an M4A beat", "Take the sound out of 
              "Lines, groups, a shared echo, and making room for another track", "Sing one line again",
              "Put a double onto the lead", "Time effects, the metronome and the loudness of every second",
              "Our own sounds, and one of them played on keys",
+             "The new delays, ready moves and the shapes of a fade",
              "Tune a voice: find the notes, follow the key, sing in harmony"}
 
 
@@ -337,6 +338,11 @@ def sounds():
     tap("Effects", 3); tap("Add effect", 3)
     for x in ("Milli Voice", "Milli Shimmer", "Milli Chop"):
         find(x); tap(x, 4); shot("15-" + x[6:].lower()); tap("Add effect", 3)
+    # New in 0.17: the delays, each with its picture, and ready settings that are heard before they are kept.
+    for x in ("Milli Ping Pong", "Milli Tape", "Milli Slap", "Milli Twin", "Milli Taps", "Milli Drift"):
+        find(x); tap(x, 4); shot("17-" + x[6:].lower().replace(" ", "-")); last = x; tap("Add effect", 3)
+    adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Presets for " + last, 3); shot("17-presets"); tap("Slow tide"); note("A ready setting is put on and kept", tap("Done"))
+    tap("Back"); tap("Close panel"); tap("Advanced"); tap("Automation"); tap(named("Presets for Moves for "), 3); shot("17-moves"); tap("Last word of every line", 3); shot("17-moves-on"); note("A ready move draws its line", tap("Done") and there("Goes in")); tap("Tracks")
     # What our own copy in Google Drive looks like when it is opened from there: the song without its sounds.
     script = """import { createProject, serialiseProject } from './app/src/format.ts'; process.stdout.write(serialiseProject({ ...createProject('Out of Drive'), id: 'drive1' }))"""
     open("build/drive.million", "w").write(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True).stdout)
@@ -383,7 +389,7 @@ def song_view():
     adb("shell", "input", "tap", x, y); time.sleep(2); note("A tap on a part opens no menu", bounds("Repeat with the music") == (0, 300, 1080, 1500))
     adb("shell", "input", "swipe", x, y, x, y, "900"); time.sleep(2); shot("16-part-menu"); note("Holding a part opens its menu", bounds("Repeat with the music") != (0, 300, 1080, 1500)); adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
     tap("Voice"); tap(named("Microphone: ")); shot("16-microphone"); adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Mixer"); shot("16-strip"); tap("Mixer"); tap("Close panel")
-    tap("Advanced"); find("Time FX"); tap("Time FX", 3); tap("Stutter. Put it at the line"); shot("16-time"); tap("What is Time FX?"); shot("16-help"); adb("shell", "input", "keyevent", "BACK")
+    tap("Advanced"); find("Time FX"); tap("Time FX", 3); tap("Stutter. Put it at the line"); shot("16-time"); tap(named("Presets for Time FX")); shot("17-time"); tap("Quick stop"); tap("Done"); tap("What is Time FX?"); shot("16-help"); adb("shell", "input", "keyevent", "BACK")
     return good
 
 

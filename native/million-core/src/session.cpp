@@ -276,6 +276,9 @@ void Session::readTrack(Track& t, int64_t frame, float* out, int frames) {
   }
 }
 
+/** How loud a fade is after a share of its way from silence. */
+static float shaped(float x, int shape) noexcept { return shape == 1 ? std::sin(x * 1.5707963f) : shape == 2 ? x * x : shape == 3 ? x * x * (3 - 2 * x) : x; }
+
 void Session::readClips(Track& t, int64_t frame, float* out, int frames) {
   std::fill(out, out + frames * 2, 0.0f);
   for (auto& c : t.clips) {
@@ -287,8 +290,8 @@ void Session::readClips(Track& t, int64_t frame, float* out, int frames) {
     int64_t source = s.sourceStart + inClip, skip = 0;
     const auto level = [&](int64_t at) {
       float g = s.gain;
-      if (at < s.fadeIn) g *= float(at) / float(s.fadeIn);
-      if (s.length - at < s.fadeOut) g *= float(s.length - at) / float(s.fadeOut);
+      if (at < s.fadeIn) g *= shaped(float(at) / float(s.fadeIn), s.inShape);
+      if (s.length - at < s.fadeOut) g *= shaped(float(s.length - at) / float(s.fadeOut), s.outShape);
       return g;
     };
     if (c->plan) {

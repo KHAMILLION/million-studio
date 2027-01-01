@@ -4,7 +4,7 @@
 """Turns the finished pictures in art/out into the small files the app carries.
 
 To make the pictures (Blender as a Python module, `pip install bpy pillow`):
-  CP=330 SPP=110 python places.py
+  CP=330 SPP=110 python places.py && CP=330 SPP=64 python things.py
   PX=31 SPP=72 python units.py full && PX=104 SPP=48 python units.py small
   PX=104 SPP=40 python units.py plate && PX=104 SPP=40 python units.py glow
   python publish.py

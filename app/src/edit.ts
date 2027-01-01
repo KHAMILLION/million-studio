@@ -4,6 +4,7 @@
 
 import type { Asset, AudioClip, Origin, Part, Project, Take, TakeGroup, Track } from './format.ts';
 import { ownEffects } from './lanes.ts';
+import type { FadeShape } from './format.ts';
 import { beatsPerBar, newId, newTrack, SAMPLE_RATE, tempoOf } from './format.ts';
 
 // Editing steps, kept apart from the screen so they can be tested alone.
@@ -97,7 +98,7 @@ function placeTake(q: Project, track: Track, take: Take, startFrame: number, end
     at = stop;
   }
   if (at < to) parts.push({ startFrame: at, take: '' });
-  const joined: TakeGroup = { ...old[0].group, id: old[0].group.id, startFrame: from, lengthFrames: to - from, fadeOutFrames: old[old.length - 1].group.fadeOutFrames, takes: [...takes, take], parts };
+  const joined: TakeGroup = { ...old[0].group, id: old[0].group.id, startFrame: from, lengthFrames: to - from, fadeOutFrames: old[old.length - 1].group.fadeOutFrames, fadeOutShape: old[old.length - 1].group.fadeOutShape, takes: [...takes, take], parts };
   return mapTrack(q, track.id, (t) => write(q, old.reduce((x, r) => erase(x, r.id), t), choose(joined, startFrame, end, take.id)));
 }
 
@@ -117,7 +118,7 @@ export function regions(p: Project, t: Track): Region[] {
     const take = { id: `${c.id}.t`, name: names.get(c.asset) ?? 'Take', asset: c.asset, atFrame: c.startFrame - c.sourceStartFrame };
     out.push({
       id: c.id, start: c.startFrame, end: c.startFrame + c.lengthFrames, takes: 1, name: take.name, clips: [c],
-      group: { id: c.id, startFrame: c.startFrame, lengthFrames: c.lengthFrames, gainDb: c.gainDb, fadeInFrames: c.fadeInFrames, fadeOutFrames: c.fadeOutFrames, takes: [take], parts: [{ startFrame: c.startFrame, take: take.id }] },
+      group: { id: c.id, startFrame: c.startFrame, lengthFrames: c.lengthFrames, gainDb: c.gainDb, fadeInFrames: c.fadeInFrames, fadeOutFrames: c.fadeOutFrames, ...shapes(c.fadeInShape, c.fadeOutShape), takes: [take], parts: [{ startFrame: c.startFrame, take: take.id }] },
     });
   }
   return out.sort((a, b) => a.start - b.start);
@@ -148,6 +149,8 @@ export function pieceOf(p: Project, id: string, most: number): { asset: Asset; f
 }
 const erase = (t: Track, id: string): Track => ({ ...t, takeGroups: t.takeGroups.filter((g) => g.id !== id), clips: t.clips.filter((c) => c.id !== id && !(c.type === 'audio' && c.group === id)) });
 
+const shapes = (fadeInShape?: FadeShape, fadeOutShape?: FadeShape) => ({ ...(fadeInShape && fadeInShape !== 'straight' ? { fadeInShape } : {}), ...(fadeOutShape && fadeOutShape !== 'straight' ? { fadeOutShape } : {}) });
+
 /** Puts parts in order, drops useless ones, and starts the first where the group starts. */
 function tidy(g: TakeGroup): TakeGroup {
   const end = g.startFrame + g.lengthFrames, parts: Part[] = [];
@@ -159,7 +162,8 @@ function tidy(g: TakeGroup): TakeGroup {
     parts.push({ startFrame, take: q.take });
   }
   if (parts[0]) parts[0] = { ...parts[0], startFrame: g.startFrame };
-  return { ...g, parts };
+  const { fadeInShape, fadeOutShape, ...rest } = g;
+  return { ...rest, ...shapes(fadeInShape, fadeOutShape), parts };
 }
 
 /** Writes a group into a track as the clips that are heard. */
@@ -170,7 +174,7 @@ function write(p: Project, t: Track, group: TakeGroup): Track {
     // A clip may go on in silence behind its sound, but there has to be some sound in it.
     const k = g.takes[0], start = Math.max(g.startFrame, k.atFrame), stop = end;
     if (Math.min(stop, k.atFrame + frames.get(k.asset)!) <= start) return t;
-    return { ...t, clips: [...t.clips, { id: g.id, type: 'audio', asset: k.asset, startFrame: start, sourceStartFrame: start - k.atFrame, lengthFrames: stop - start, gainDb: g.gainDb, fadeInFrames: g.fadeInFrames, fadeOutFrames: g.fadeOutFrames }] };
+    return { ...t, clips: [...t.clips, { id: g.id, type: 'audio', asset: k.asset, startFrame: start, sourceStartFrame: start - k.atFrame, lengthFrames: stop - start, gainDb: g.gainDb, fadeInFrames: g.fadeInFrames, fadeOutFrames: g.fadeOutFrames, ...shapes(g.fadeInShape, g.fadeOutShape) }] };
   }
   const clips: AudioClip[] = [];
   g.parts.forEach((q, i) => {
@@ -183,7 +187,7 @@ function write(p: Project, t: Track, group: TakeGroup): Track {
     const half = Math.floor((stop - start) / 2);
     clips.push({
       id: newId('c'), type: 'audio', asset: k.asset, startFrame: start, sourceStartFrame: start - k.atFrame, lengthFrames: stop - start, gainDb: g.gainDb,
-      fadeInFrames: Math.min(half, first ? g.fadeInFrames : start === from ? CROSSFADE * 2 : CROSSFADE), fadeOutFrames: Math.min(half, last ? g.fadeOutFrames : stop === to ? CROSSFADE * 2 : CROSSFADE), group: g.id,
+      fadeInFrames: Math.min(half, first ? g.fadeInFrames : start === from ? CROSSFADE * 2 : CROSSFADE), fadeOutFrames: Math.min(half, last ? g.fadeOutFrames : stop === to ? CROSSFADE * 2 : CROSSFADE), ...shapes(first ? g.fadeInShape : undefined, last ? g.fadeOutShape : undefined), group: g.id,
     });
   });
   return { ...t, takeGroups: [...t.takeGroups, g], clips: [...t.clips, ...clips] };
@@ -328,7 +332,7 @@ export function mergePlan(p: Project, ids: string[]): Merge | null {
   const song = { ...p, master: { gainDb: 0, effects: [], automation: [] }, tracks: [list.reduce((q, r) => mapTrack(q, only.id, (t) => write(q, erase(t, r.id), slide(r.group, -start))), { ...p, tracks: [only] } as Project).tracks[0]] };
   const used = new Set(list.flatMap((r) => r.clips.map((c) => c.asset))), first = list[0].group, one = first.takes[0];
   const follows = list.every((r, i) => r.takes === 1 && r.group.takes[0].asset === one.asset && r.group.takes[0].atFrame === one.atFrame && r.group.gainDb === first.gainDb && (i === 0 ? !r.group.fadeOutFrames : !r.group.fadeInFrames && (i === list.length - 1 || !r.group.fadeOutFrames) && Math.abs(r.start - list[i - 1].end) < 2));
-  const joined = follows ? edit(deleteRegions(p, list.slice(1).map((r) => r.id)), first.id, (g) => [{ ...g, lengthFrames: end - start, fadeOutFrames: list[list.length - 1].group.fadeOutFrames }]) : undefined;
+  const joined = follows ? edit(deleteRegions(p, list.slice(1).map((r) => r.id)), first.id, (g) => [{ ...g, lengthFrames: end - start, fadeOutFrames: list[list.length - 1].group.fadeOutFrames, fadeOutShape: list[list.length - 1].group.fadeOutShape }]) : undefined;
   return { trackId: track.id, start, end, ids: list.map((r) => r.id), song, mono: p.assets.filter((a) => used.has(a.id)).every((a) => a.channels === 1), ...(joined ? { joined } : {}) };
 }
 /**
@@ -355,7 +359,7 @@ export function rejoin(p: Project, ids: string[]): { project: Project; id: strin
     for (const [j, q] of g.parts.entries()) { const start = j === 0 ? Math.max(g.startFrame, i ? reached : g.startFrame) : q.startFrame; if (start >= (parts.at(-1)?.startFrame ?? -Infinity) && q.startFrame < stop) { if (parts.at(-1)?.startFrame === start) parts.pop(); parts.push({ startFrame: start, take: names.get(q.take) ?? '' }); } }
     reached = Math.max(reached, stop);
   });
-  const whole: TakeGroup = { ...pieces[0], lengthFrames: end - pieces[0].startFrame, fadeOutFrames: last.g.fadeOutFrames, takes, parts };
+  const whole: TakeGroup = { ...pieces[0], lengthFrames: end - pieces[0].startFrame, fadeOutFrames: last.g.fadeOutFrames, fadeOutShape: last.g.fadeOutShape, takes, parts };
   const rest = deleteRegions(p, list.slice(1).map((x) => x.g.id));
   return { project: cutUnder(edit(rest, first.g.id, () => [whole]), [first.g.id]), id: first.g.id };
 }
@@ -382,7 +386,7 @@ export function copyRegion(p: Project, id: string, at?: number): { project: Proj
   const copy = newId('c');
   return { project: edit(p, id, (g) => [g, { ...slide(g, Math.round(at ?? r.end) - g.startFrame), id: copy }]), copy };
 }
-export const setRegion = (p: Project, id: string, change: Partial<Pick<TakeGroup, 'gainDb' | 'fadeInFrames' | 'fadeOutFrames'>>): Project => edit(p, id, (g) => {
+export const setRegion = (p: Project, id: string, change: Partial<Pick<TakeGroup, 'gainDb' | 'fadeInFrames' | 'fadeOutFrames' | 'fadeInShape' | 'fadeOutShape'>>): Project => edit(p, id, (g) => {
   const n = { ...g, ...change }, fadeInFrames = Math.min(n.fadeInFrames, n.lengthFrames);
   return [{ ...n, fadeInFrames, fadeOutFrames: Math.min(n.fadeOutFrames, n.lengthFrames - fadeInFrames) }];
 });
@@ -436,7 +440,7 @@ export function treatRegion(p: Project, id: string, want: Treatment, fileFor: (i
   const g = r.group, long = Math.max(480, Math.round((E - S) / faster)), fades = [g.fadeInFrames, g.fadeOutFrames].map((f) => Math.round(f / faster));
   if (flip) fades.reverse();
   const parts = flip ? g.parts.map((q, i) => ({ startFrame: Math.round(move(g.parts[i + 1]?.startFrame ?? E)), take: q.take })).reverse() : g.parts.map((q) => ({ ...q, startFrame: Math.round(move(q.startFrame)) }));
-  return { project: cutUnder(edit({ ...p, assets }, id, (x) => [{ ...x, lengthFrames: long, fadeInFrames: fades[0], fadeOutFrames: fades[1], takes, parts }]), [id]), renders };
+  return { project: cutUnder(edit({ ...p, assets }, id, (x) => [{ ...x, lengthFrames: long, fadeInFrames: fades[0], fadeOutFrames: fades[1], ...(flip ? { fadeInShape: x.fadeOutShape, fadeOutShape: x.fadeInShape } : {}), takes, parts }]), [id]), renders };
 }
 /** Made sounds that no clip uses. They can be made again at any time. */
 export function unusedSounds(p: Project, others: Project[] = []): Asset[] {

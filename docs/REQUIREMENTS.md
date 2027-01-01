@@ -142,6 +142,17 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 135 | A clip can be moved on every page that shows one, and moves in the song with it | `TrackLane` in `screens/Timeline.tsx` |
 | 136 | A menu opens beside the button that was tapped | `Pop` in `ui/parts.tsx` |
 | 137 | A small question mark says what an advanced tool does, when to use it, and how | `help.ts`, `ui/HelpMark.tsx` |
+| 138 | Time FX on two rows. A tile always adds a new one at the line. Holding one opens its menu: change, put it at, split, copy, paste, duplicate, choose several, delete | `screens/TimeFx.tsx`, `timefx.ts` |
+| 139 | Put an effect at the beginning, the end of the vocal, the end of every line, every 4 or 8 bars, or before every chorus | `placeTime` in `timefx.ts` |
+| 140 | Forty ready time effects, and length, piece and strength to change | `READY_TIMES` in `timefx.ts` |
+| 141 | Delay and Reverb are groups of their own, with six more delays: Ping Pong, Tape, Slap, Twin, Taps (its rhythm is drawn by hand) and Drift | `effects_delay.h`, `effects.ts`, `ui/Unit.tsx`, `art/units.py` |
+| 142 | Every delay can wait until a word is over, and has a knob for what goes in, so one word can be sent | `Waits` in `effects_delay.h`, `GUARDS` in `effects.ts` |
+| 143 | One Presets button, the same in every tool: groups, search, favourites, heard before it is kept, one's own | `ui/Ready.tsx` |
+| 144 | Ready moves for automation: echo on the last words, reverb, filter, volume, left and right, tuning | `MOVES` in `ready.ts` |
+| 145 | 251 ready settings for 26 effects, grouped by lead, rap, backing, ad-lib, beat and 808 | `readyfx.ts` |
+| 146 | 62 presets for a voice, each with a picture of its own | `effects.ts`, `art/places.py`, `art/things.py` |
+| 147 | Ready settings for Mastering, fades, Vocal Align and Play on Keys, quick steps for the gain, and four shapes of a fade | `ready.ts`, `screens/ClipTool.tsx`, `session.cpp` |
+| 148 | New songs with tracks, effects, parts and tempo ready: rap, Afrobeats, amapiano, R&B, gospel, podcast | `templates.ts`, `Create` in `screens/Home.tsx` |
 
 Also standing: everything works without internet and without an account; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 

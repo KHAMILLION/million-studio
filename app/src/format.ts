@@ -13,7 +13,7 @@ import { editsText, sungUri, tuneText } from './tune.ts';
 import { engineTimes } from './timefx.ts';
 
 export const FORMAT = 'million-studio-project';
-export const FORMAT_VERSION = '0.14.0';
+export const FORMAT_VERSION = '0.15.0';
 export const SAMPLE_RATE = 48000;
 export const TICKS_PER_BEAT = 960;
 
@@ -29,6 +29,12 @@ export interface Effect {
 export type Curve = 'linear' | 'hold' | 'bend' | 'smooth' | 'stairs' | 'pulse' | 'wave';
 export interface AutomationPoint { frame: number; value: number; curve: Curve; amount?: number } // `amount`: how strong a bend is, -1 to 1, or how many stairs, pulses or waves
 export interface AutomationLane { target: string; points: AutomationPoint[] } // "gainDb", "pan", "effects/<id>/<param>", "effects/<id>/on", "tune/<knob>", "sends/<track id>"
+/** How a fade runs. Soft is loud early, as two sounds that cross over need it. Slow stays quiet for long. Smooth has no corner at either end. */
+export const FADE_SHAPES = ['straight', 'soft', 'slow', 'smooth'] as const;
+export type FadeShape = (typeof FADE_SHAPES)[number];
+export const shapeNumber = (x: FadeShape | undefined): number => Math.max(0, FADE_SHAPES.indexOf(x ?? 'straight'));
+/** How loud a fade is after a share `x` of its way from silence. The same as in the engine. */
+export const fadeAt = (x: number, shape: number): number => (shape === 1 ? Math.sin((x * Math.PI) / 2) : shape === 2 ? x * x : shape === 3 ? x * x * (3 - 2 * x) : x);
 export interface AudioClip {
   id: string;
   type: 'audio';
@@ -39,6 +45,7 @@ export interface AudioClip {
   gainDb: number;
   fadeInFrames: number;
   fadeOutFrames: number;
+  fadeInShape?: FadeShape; fadeOutShape?: FadeShape; // left out: straight
   group?: string; // the take group this clip was made from
 }
 /** One recording of a part. `atFrame` is where the first sample of its file lies in the song; it can be negative. */
@@ -57,6 +64,7 @@ export interface TakeGroup {
   gainDb: number;
   fadeInFrames: number;
   fadeOutFrames: number;
+  fadeInShape?: FadeShape; fadeOutShape?: FadeShape;
   takes: Take[];
   parts: Part[];
 }
@@ -298,6 +306,7 @@ const MIGRATIONS: { from: string; to: string; run: (p: Json) => void }[] = [
   },
   // 0.14 adds plays with time, snapshots of the mix, voices that follow another one, tracks that are safe from solo, and more shapes for lines. All of them may be left out.
   { from: '0.13.0', to: '0.14.0', run() {} },
+  { from: '0.14.0', to: '0.15.0', run() {} },
 ];
 
 export function tickToFrame(tick: number, tempo: { tick: number; bpm: number }[], ticksPerBeat = TICKS_PER_BEAT, rate = SAMPLE_RATE): number {
@@ -338,6 +347,7 @@ function validate(p: Json): void {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) bad(what);
   };
   const int = (v: unknown, what: string, min = 0) => { num(v, what, min, Number.MAX_SAFE_INTEGER); if (!Number.isInteger(v)) bad(what); };
+  const fades = (x: Json) => { for (const v of [x.fadeInShape, x.fadeOutShape]) if (v !== undefined && !FADE_SHAPES.includes(v)) bad('the shape of a fade'); };
   const list = (v: unknown, what: string): Json[] => (Array.isArray(v) ? v : bad(what));
   const unique = (seen: Set<string>, v: unknown, what: string) => {
     if (typeof v !== 'string' || !v || seen.has(v)) bad(what);
@@ -427,7 +437,7 @@ function validate(p: Json): void {
     effects(t.effects, 'track'); lanes(t.automation, 'track');
     for (const g of list(t.takeGroups, 'take groups')) {
       unique(clipIds, g.id, 'take group id');
-      int(g.startFrame, 'take group start'); int(g.lengthFrames, 'take group length'); num(g.gainDb, 'take group volume', -200, 24); int(g.fadeInFrames, 'fade in'); int(g.fadeOutFrames, 'fade out');
+      int(g.startFrame, 'take group start'); int(g.lengthFrames, 'take group length'); num(g.gainDb, 'take group volume', -200, 24); int(g.fadeInFrames, 'fade in'); int(g.fadeOutFrames, 'fade out'); fades(g);
       const takes = new Set<string>();
       for (const k of list(g.takes, 'takes')) { unique(takes, k.id, 'take id'); if (typeof k.name !== 'string' || !assets.has(k.asset)) bad('take refers to missing audio'); int(k.atFrame, 'take position', Number.MIN_SAFE_INTEGER); }
       let last = -1;
@@ -438,7 +448,7 @@ function validate(p: Json): void {
       if (c.type === 'audio') {
         if (!assets.has(c.asset)) bad('clip refers to missing audio');
         int(c.startFrame, 'clip start'); int(c.sourceStartFrame, 'clip source'); int(c.lengthFrames, 'clip length');
-        num(c.gainDb, 'clip volume', -200, 24); int(c.fadeInFrames, 'fade in'); int(c.fadeOutFrames, 'fade out');
+        num(c.gainDb, 'clip volume', -200, 24); int(c.fadeInFrames, 'fade in'); int(c.fadeOutFrames, 'fade out'); fades(c);
       } else if (c.type === 'midi') {
         int(c.startTick, 'clip start'); int(c.lengthTicks, 'clip length');
         for (const n of list(c.notes, 'notes')) { int(n.tick, 'note'); int(n.lengthTicks, 'note length'); num(n.pitch, 'pitch', 0, 127); num(n.velocity, 'velocity', 1, 127); }
@@ -460,7 +470,7 @@ export function serialiseProject(p: Project, now: Date | null = new Date()): str
 // ---- Handing a project to the engine ----
 
 export const dbToGain = (db: number) => (db <= -100 ? 0 : Math.pow(10, db / 20));
-const ENGINE_EFFECTS = new Set(['eq', 'compressor', 'delay', 'reverb', 'limiter', 'deesser', 'gate', 'heat', 'drive', 'motion', 'wide', 'voice', 'muffle', 'smash', 'shimmer', 'stack', 'rattle', 'chop', 'backwards', 'lofi'].map((x) => `million.${x}`));
+const ENGINE_EFFECTS = new Set(['eq', 'compressor', 'delay', 'reverb', 'limiter', 'deesser', 'gate', 'heat', 'drive', 'motion', 'wide', 'voice', 'muffle', 'smash', 'shimmer', 'stack', 'rattle', 'chop', 'backwards', 'lofi', 'pingpong', 'tape', 'slap', 'twin', 'taps', 'drift'].map((x) => `million.${x}`));
 /** The effects of a track as they are heard, with its blend in them. */
 export const engineEffects = (t: Track, p?: Project): EngineEffect[] => t.effects.map((e) => ({ type: e.type, enabled: e.enabled && !t.effectsOff, params: blended(e, t.blend ?? 1), ...(e.key && p ? { key: p.tracks.findIndex((x) => x.id === e.key) } : {}) }));
 /** `key`: the place of the track it listens to, -1 or left out is its own. */
@@ -478,7 +488,7 @@ export interface EngineSong {
   tracks: {
     gain: number; pan: number; mute: boolean; solo: boolean;
     tune: string; // see parseTune in million/pitch.h, empty is off
-    clips: { uri: string; start: number; sourceStart: number; length: number; gain: number; fadeIn: number; fadeOut: number; sung: string; edits: string }[];
+    clips: { uri: string; start: number; sourceStart: number; length: number; gain: number; fadeIn: number; fadeOut: number; inShape: number; outShape: number; sung: string; edits: string }[];
     effects: EngineEffect[];
     kind: 'audio' | 'group' | 'shared';
     out: number; sends: { to: number; gain: number }[];
@@ -505,7 +515,7 @@ export function toEngineSong(p: Project, assetUri: (a: Asset) => string): { song
       gain: dbToGain(t.gainDb), pan: t.pan, mute: t.mute, solo: t.solo, tune: tuneText(p, t),
       clips: t.clips.filter((c): c is AudioClip => c.type === 'audio').map((c) => ({
         uri: assetUri(assets.get(c.asset)!), sung: t.tune ? sungUri(assets.get(c.asset)!, assetUri(assets.get(c.asset)!)) : '', edits: clipEdits(t, c, assets.get(c.asset)!), start: c.startFrame, sourceStart: c.sourceStartFrame, length: c.lengthFrames,
-        gain: dbToGain(c.gainDb), fadeIn: c.fadeInFrames, fadeOut: c.fadeOutFrames,
+        gain: dbToGain(c.gainDb), fadeIn: c.fadeInFrames, fadeOut: c.fadeOutFrames, inShape: shapeNumber(c.fadeInShape), outShape: shapeNumber(c.fadeOutShape),
       })),
       effects: engineEffects(t, p), kind: t.type === 'group' || t.type === 'shared' ? t.type : 'audio' as const, ...engineRoute(p, t), lanes: engineLanes(p, t), safe: !!t.safe, times: engineTimes(p, t),
     };

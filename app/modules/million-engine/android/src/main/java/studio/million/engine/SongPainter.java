@@ -73,7 +73,7 @@ final class SongPainter {
     switch (r.part[0]) {
       case "grid": x.kind = GRID; x.y = r.point(); x.h = r.point(); x.list = r.numbers(); x.a = r.number(); x.color = r.color(); x.second = r.color(); break;
       case "rect": x.kind = RECT; x.a = r.number(); x.b = r.number(); x.y = r.point(); x.h = r.point(); x.r = r.point(); x.color = r.color(); x.second = r.color(); x.w = r.point(); x.name = r.word(); x.third = r.color(); x.x = r.point(); x.m = r.point(); x.fourth = r.color(); break;
-      case "clip": x.kind = CLIP; x.a = r.number(); x.b = r.number(); x.y = r.point(); x.h = r.point(); x.w = r.point(); x.color = r.color(); x.second = r.color(); x.third = r.color(); x.fourth = r.color(); x.on = r.yes(); x.more = r.yes(); x.pill = r.word(); x.name = r.word(); x.tag = r.word(); x.c = r.number(); x.d = r.number(); x.x = r.point();
+      case "clip": x.kind = CLIP; x.a = r.number(); x.b = r.number(); x.y = r.point(); x.h = r.point(); x.w = r.point(); x.color = r.color(); x.second = r.color(); x.third = r.color(); x.fourth = r.color(); x.on = r.yes(); x.more = r.yes(); x.pill = r.word(); x.name = r.word(); x.tag = r.word(); x.c = r.number(); x.d = r.number(); x.x = r.point(); x.list = r.numbers();
         x.waves = new Wave[(r.part.length - r.i) / 5];
         for (int n = 0; n < x.waves.length; n++) { final Wave w = new Wave(); w.file = r.word(); w.source = r.number(); w.at = r.number(); w.length = r.number(); w.gain = (float) Math.pow(r.number(), 0.725); x.waves[n] = w; } // the square root of it, and that as a height
         break;
@@ -195,7 +195,7 @@ final class SongPainter {
     for (int i = 0; i < 8; i++) radii[i] = i < 4 ? 0 : r;
     path.reset(); box.set(left, y + bar, right, z); path.addRoundRect(box, radii, Path.Direction.CW); fill.setColor(faded(x.color, alpha / 255.0)); c.drawPath(path, fill);
     for (Wave w : x.waves) wave(c, w, Math.max(a, 0), Math.min(b, W), y + bar + 2 * D, z - 2 * D, x.fourth, shapes);
-    fade(c, a, X(x.a + x.c), y + bar, z, true); fade(c, X(x.b - x.d), b, y + bar, z, false);
+    fade(c, a, X(x.a + x.c), y + bar, z, true, x.list.length > 0 ? (int) x.list[0] : 0); fade(c, X(x.b - x.d), b, y + bar, z, false, x.list.length > 1 ? (int) x.list[1] : 0);
     for (int i = 0; i < 8; i++) radii[i] = i < 4 ? r : 0;
     path.reset(); box.set(left, y, right, y + bar); path.addRoundRect(box, radii, Path.Direction.CW); fill.setColor(faded(x.second, alpha / 255.0)); c.drawPath(path, fill);
     // The name stays in sight while any of the clip is.
@@ -210,12 +210,19 @@ final class SongPainter {
     if (!x.tag.isEmpty() && end - at > 30 * D) words(c, x.tag, at + 7 * D, mid, size - 1, faded(x.third, 0.72), end - at - 7 * D);
     if (x.on) { stroke.setStrokeWidth(2 * D); stroke.setColor(0xFFFFFFFF); box.set(left + D, y + D, right - D, z - D); c.drawRoundRect(box, r, r, stroke); }
   }
-  private void fade(Canvas c, float a, float b, float y, float z, boolean in) {
+  private void fade(Canvas c, float a, float b, float y, float z, boolean in, int shape) {
     if (b - a < 3 * D || b < 0 || a > W) return;
-    path.reset(); path.moveTo(a, y); path.lineTo(b, y); path.lineTo(in ? a : b, z); path.close();
-    fill.setColor(0x99000000); c.drawPath(path, fill);
-    stroke.setStrokeWidth(1.4f * D); stroke.setColor(0xCCFFFFFF); c.drawLine(a, in ? z : y, b, in ? y : z, stroke);
+    // From the quiet end to the loud one, and along the top back again.
+    final int parts = shape == 0 ? 1 : 16;
+    final float quiet = in ? a : b, loud = in ? b : a;
+    path.reset(); path.moveTo(quiet, y); path.lineTo(quiet, z);
+    for (int i = 1; i <= parts; i++) path.lineTo(quiet + (loud - quiet) * i / parts, z - (z - y) * shaped((float) i / parts, shape));
+    path.close(); fill.setColor(0x99000000); c.drawPath(path, fill);
+    stroke.setStrokeWidth(1.4f * D); stroke.setColor(0xCCFFFFFF);
+    for (int i = 1; i <= parts; i++) c.drawLine(quiet + (loud - quiet) * (i - 1) / parts, z - (z - y) * shaped((float) (i - 1) / parts, shape), quiet + (loud - quiet) * i / parts, z - (z - y) * shaped((float) i / parts, shape), stroke);
   }
+  /** The same as in the engine, see session.cpp. */
+  private static float shaped(float x, int shape) { return shape == 1 ? (float) Math.sin(x * Math.PI / 2) : shape == 2 ? x * x : shape == 3 ? x * x * (3 - 2 * x) : x; }
   private void wave(Canvas c, Wave w, float from, float to, float y, float z, int color, Shapes shapes) {
     final SongShape shape = shapes.shape(w.file);
     final double first = Math.max(w.at, frameAt(from)), last = Math.min(w.at + w.length, frameAt(to));

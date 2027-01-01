@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 1 January 2027, version 0.16.0.
+Last updated: 1 January 2027, version 0.17.0.
 
 A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
 
@@ -32,6 +32,9 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Takes in rounds: with the loop on, the marked part comes round while recording, and every round is a take | Engine test, editing tests, preview. A round cut short is kept but not the one heard |
 | Finding the tempo of an import | 35 of 37 made beats exact, 2 at half or double. Right on test music, and none claimed for speech |
 | Choosing the microphone | Engine test for the request. Needs a real phone to prove |
+| Seven delays that wait for the voice, and let one word in | Engine tests: every repeat comes when it should and on its side, at least 20 dB quieter while somebody sings, back within 3 dB behind the word, never runs away, and no click when it is turned. Nobody has listened to them yet |
+| 251 ready settings and 62 presets | Engine tests listen to each one: none is silent, broken or far too loud. How they sound to a person is not judged |
+| Ready moves, time effects, fades, masters and songs to start from | App tests: each one makes a song that can be saved, opened and played. Last words are found by loudness, so very noisy recordings may fool it |
 | Transpose and time-stretch of a clip | Pitch exact, beats stay in place within 15 ms, a voice keeps its character. A song of three minutes takes a computer a few seconds; a phone will need longer |
 | Denoise | Hiss 8 to 21 dB quieter depending on the setting, the voice unchanged within 0.6 dB, no shift in time |
 | Reverse and Normalize | Exact to the sample |
@@ -118,7 +121,7 @@ See the newest release for the result of its own run. A release is only made whe
 
 | Feature | What is missing |
 | --- | --- |
-| Everything new in 0.5.0 to 0.16.0 on a real phone | Not measured |
+| Everything new in 0.5.0 to 0.17.0 on a real phone | Not measured |
 | Signing in with Google | Written the way Android offers it, without any library of Google. It needs a phone with a Google account, so it has never run. The owner's phone will be the first |
 | Songs in Google Drive while the app is closed | Not there. It goes on when the app is opened again, from where it stopped |
 | Clip changes, covers and tempo finding from 0.3.0 and 0.4.0 on a real phone | Not measured. The engine test covers them |

@@ -16,6 +16,7 @@ import { useNav } from '../nav';
 import { player, usePlayer } from '../player';
 import * as S from '../storage';
 import { studio, useStudio } from '../studio';
+import { TEMPLATES } from '../templates';
 import { Avatar } from '../ui/Avatar';
 import { Cover } from '../ui/Cover';
 import { Icon, type IconName } from '../ui/icons';
@@ -121,6 +122,8 @@ export function Create() {
             {way('Open a .million file', 'folder', () => void pickProject(nav))}
           </View>
         </View>
+        <View style={s.pad}><Heading>With everything ready</Heading></View>
+        <View style={{ paddingHorizontal: 16, gap: 8 }}>{TEMPLATES.map((x) => <Tap key={x.id} label={`Start with ${x.name}`} onPress={() => start(() => studio().startFrom(x))} style={s.ready}><View style={s.readyIcon}><Icon name={x.icon} size={20} /></View><View style={u.grow}><Txt style={{ fontSize: 16, fontWeight: '700' }}>{x.name}</Txt><Txt lines={1} style={[u.note, { marginTop: 1 }]}>{x.note}</Txt></View><View style={{ flexDirection: 'row', gap: 4 }}>{x.seats.map((t) => <View key={t.name} style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: t.color }} />)}</View></Tap>)}</View>
       </KeptScroll>
       {naming.dialog}
     </View>
@@ -284,6 +287,7 @@ export function NewTrack() {
 
 const s = StyleSheet.create({
   page: { paddingTop: 16, paddingBottom: 30 }, pad: { paddingHorizontal: 20, marginTop: 24 }, title: { fontSize: 30, fontWeight: '800', letterSpacing: -0.6, paddingHorizontal: 20 },
+  ready: { minHeight: 64, borderRadius: 20, backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 14 }, readyIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.chip, alignItems: 'center', justifyContent: 'center' },
   start: { margin: 16, padding: 14, gap: 10, borderRadius: 28, backgroundColor: '#0D0F0D' }, big: { height: 92, borderRadius: 20, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center', gap: 6 }, bigText: { color: C.ink, fontSize: 16, fontWeight: '700' },
   hello: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20 }, name: { fontSize: 34, lineHeight: 41, fontWeight: '800', letterSpacing: -0.8 }, face: { width: 46, height: 46, borderRadius: 23, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' }, line: { fontSize: 18, lineHeight: 25, fontWeight: '600', color: C.brand, paddingHorizontal: 20, marginTop: 6 },
   listen: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#232723', alignItems: 'center', justifyContent: 'center' }, quicks: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 18, marginTop: 22 }, quick: { width: 74, alignItems: 'center', gap: 8 }, quickIcon: { width: 58, height: 58, borderRadius: 29, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' },

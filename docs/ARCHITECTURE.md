@@ -69,11 +69,13 @@ A turned knob, on a track or on the whole song, goes to the audio thread as plai
 
 The song on the screen is drawn by one native view. The app writes down what there is, clips, waves, names and lines, with their places in frames of the song (`ui/scene.ts`), and sends it only when the song changes. Where the song stands and how far it is zoomed in is kept in one native clock (`SongClock.java`), which every picture reads once for each frame (`SongPainter.java`). So moving and zooming need nothing from React Native, all pictures always show the same moment, and a zoom cannot be held up by anything else the app is doing. In a browser `ui/SongCanvas.web.tsx` draws the same.
 
+**Ready settings.** Every tool shows them with the same list, `ui/Ready.tsx`. What a tool offers is plain data (`readyfx.ts`, `ready.ts`, `timefx.ts`), and putting one on is a pure function from the song as it was to the song as it would be. `studio.beginTry` keeps the song as it was, `tryOut` swaps in another version while it plays, and `endTry` keeps it as one step for Undo or brings the old one back. So a new tool needs a list and one function.
+
 Every track has room for two chains of effects. Another preset is built beside the one that plays, and the sound moves over within 20 milliseconds, so trying presets never stops the song. The picture of an open unit is fed by the engine as well: it watches that one effect and reports how far it turned the sound down, how loud each range is and what left and right do. Nothing is measured while no unit is open, and React Native only draws it.
 
 ### Pictures
 
-The units and the pictures of the presets are our own. The pictures are made with Blender by `art/places.py`, not taken from anywhere. `art/` holds the Blender scripts that make them, and what they make is in `app/assets/units`. The knobs, needles and lamps are separate layers, so the app can move them.
+The units and the pictures of the presets are our own. The pictures are made with Blender by `art/places.py` and `art/things.py`, not taken from anywhere. `art/` holds the Blender scripts that make them, and what they make is in `app/assets/units`. The knobs, needles and lamps are separate layers, so the app can move them.
 
 ### One mixer
 

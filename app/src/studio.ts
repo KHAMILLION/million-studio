@@ -10,6 +10,7 @@ import { ask, choose, tell } from './ask';
 import * as E from './edit';
 import * as F from './effects';
 import { engine, LEVELS, suggestedLevel, type DeviceInfo, type Level } from './engine';
+import { fromTemplate, type Template } from './templates';
 import type { LaterId } from './later';
 import { forget, placeName, placeOf, ROOT, step, type Place } from './trail';
 import * as A from './align';
@@ -20,12 +21,13 @@ import * as W from './timefx';
 import * as R from './routes';
 import * as P from './sections';
 import * as T from './tune';
-import { createProject, dbToGain, engineEffects, engineRoute, toEngineSong, type AutomationPoint, type Finish, type Project, type Asset, type SongKey, type Track, type Tune, beatsPerBar, tempoOf } from './format';
+import { createProject, newId, dbToGain, engineEffects, engineRoute, toEngineSong, type AutomationPoint, type Finish, type Project, type Asset, type SongKey, type FadeShape, type TimeFx, type Track, type Tune, beatsPerBar, tempoOf } from './format';
 import { hitsOf, hitText, middleNote, type KeysPlan } from './keys';
 import { phraseNote, putSound as placeSound, recipe, songNote, type Sound } from './sounds';
 import { masterChain, mixSign, setFinish } from './master';
 import { player } from './player';
 import { glideCurve, HARD, landing, magnet, restingLine, type Glide } from './scroll';
+import { voiceOf, type Own, type Voice } from './ready';
 import * as S from './storage';
 import { C, TRACK_COLORS } from './ui/theme';
 import { plainly } from './words';
@@ -45,7 +47,7 @@ export type Panel = '' | 'sounds' | 'voice' | 'effects' | 'pitch' | 'takes' | 'm
 export type Mode = 'stopped' | 'playing' | 'recording';
 /** What can be turned on one clip. While one is open, its sliders stand where the record button was. */
 export type ToolKind = 'gain' | 'transpose' | 'stretch' | 'shift' | 'fade' | 'denoise';
-export interface Tool { kind: ToolKind; regionId: string; value: number; second: number; working: number } // `second`: fade out. `working`: 0 to 1, or -1 when nothing is being made
+export interface Tool { kind: ToolKind; regionId: string; value: number; second: number; working: number; shapes?: [FadeShape, FadeShape] } // `second`: fade out. `working`: 0 to 1, or -1 when nothing is being made
 export interface Action { label: string; run: () => unknown }
 
 /** The sounds of the metronome, in the order of the engine. All of them are made there. */
@@ -583,6 +585,11 @@ export class Studio {
   private heardTimes: Project | null = null;
   /** `live` while the finger moves: seen, but not heard or saved yet. */
   times = (next: Project, what: string): void => { this.hearTimes(next); this.edit(next, what, { sound: false }); this.heardTimes = null; };
+  /** Time effects that wait to be pasted, counted from the first of them. */
+  timesCopied: TimeFx[] | null = null;
+  copyTimes = (ids: string[]): void => { this.timesCopied = W.takeTimes(this.view.project, ids); };
+  pasteTimes = (): string[] => { if (!this.timesCopied) return []; engine.feel('press'); const r = W.pasteTimes(this.view.project, this.timesCopied, this.onBeat()); this.times(r.project, 'Pasted a time effect'); return r.ids; };
+  private onBeat = (): number => { const grid = E.framesPerBeat(this.view.project), at = this.clock.position; return this.view.snap ? Math.round(at / grid) * grid : at; };
   addTime = (kind: string, track: string): void => { engine.feel('press'); const p = this.view.project, grid = E.framesPerBeat(p), at = this.clock.position, r = W.addTime(p, this.view.snap ? Math.round(Math.round(at / grid) * grid) : at, track, kind); this.times(r.project, 'Added a time effect'); this.set({ time: r.id }); };
 
   // ---- Vocal Align ----
@@ -658,7 +665,7 @@ export class Studio {
     if (this.ears) await this.tuner(false);
     await player().close();
     engine.setLoop(0, 0);
-    await engine.setSong({ masterGain: 1, bpm: 120, beatsPerBar: 4, click: 0, master: [], tracks: [{ gain: 1, pan: 0, mute: false, solo: false, tune: '', effects: [], kind: 'audio', out: -1, sends: [], lanes: [], safe: false, times: '', clips: [{ uri, start: 0, sourceStart: 0, length: frames, gain: 1, fadeIn: 0, fadeOut: 0, sung: '', edits: '' }] }] });
+    await engine.setSong({ masterGain: 1, bpm: 120, beatsPerBar: 4, click: 0, master: [], tracks: [{ gain: 1, pan: 0, mute: false, solo: false, tune: '', effects: [], kind: 'audio', out: -1, sends: [], lanes: [], safe: false, times: '', clips: [{ uri, start: 0, sourceStart: 0, length: frames, gain: 1, fadeIn: 0, fadeOut: 0, inShape: 0, outShape: 0, sung: '', edits: '' }] }] });
     await engine.play(0);
     this.trying = setTimeout(() => { this.trying = null; this.set({ heard: '' }); if (this.view.mode === 'stopped' && !this.working) void engine.stop().catch(() => {}); }, frames / 48 + 350);
   };
@@ -707,6 +714,14 @@ export class Studio {
     this.set({ trackId: laid.track, regionId: '' });
     this.say(`${name} is at the line`, { label: 'Show', run: () => this.set({ tab: 'tracks', page: '', panel: '' }) });
   });
+
+  /** The lines of a voice and the words in them, for ready moves. The sounds are looked at once. */
+  private wordsOf = new Map<string, number[]>();
+  voice = async (trackId: string): Promise<Voice> => {
+    const p = this.view.project, t = p.tracks.find((x) => x.id === trackId), uri = S.assetUri(p), ids = new Set((t ? E.regions(p, t) : []).flatMap((r) => r.clips.map((c) => c.asset)));
+    for (const a of p.assets) if (ids.has(a.id) && !this.wordsOf.has(a.id)) { const text = await engine.peaks(uri(a), 480).catch(() => ''); this.wordsOf.set(a.id, Array.from({ length: text.length >> 1 }, (_, i) => parseInt(text.slice(2 * i, 2 * i + 2), 16))); }
+    return t ? voiceOf(p, t, this.wordsOf, 480) : { lines: [] };
+  };
 
   // ---- One line sung again ----
   private linesOf = new Map<string, { from: number; to: number }[]>(); // the lines in a sound, once they were looked for
@@ -822,6 +837,45 @@ export class Studio {
   changeChain = (id: string, change: Partial<F.Preset>): void => void this.changeSettings({ chains: this.chains().map((x) => (x.id === id ? { ...x, ...change, auto: undefined } : x)) });
   deleteChain = (id: string): void => { const before = this.chains(); void this.changeSettings({ chains: before.filter((x) => x.id !== id) }); this.say('Deleted a preset', { label: 'Undo', run: () => this.changeSettings({ chains: before }) }); };
   love = (id: string): void => { const l = this.view.settings.loved ?? []; engine.feel(); void this.changeSettings({ loved: l.includes(id) ? l.filter((x) => x !== id) : [id, ...l] }); };
+  // ---- Ready settings, the same way in every tool, see ui/Ready.tsx ----
+  /** The user's own of one kind, the newest first. */
+  ownOf = (kind: string): Own[] => this.view.settings.own?.[kind] ?? [];
+  private setOwn = (kind: string, list: Own[]): void => void this.changeSettings({ own: { ...this.view.settings.own, [kind]: list } });
+  saveOwn = (kind: string, name: string, data: unknown): string => { const x: Own = { id: newId('mine'), name, data }; this.setOwn(kind, [x, ...this.ownOf(kind)]); this.say('Saved under Mine', null, true); return x.id; };
+  renameOwn = (kind: string, id: string, name: string): void => this.setOwn(kind, this.ownOf(kind).map((x) => (x.id === id ? { ...x, name } : x)));
+  deleteOwn = (kind: string, id: string): void => { const before = this.ownOf(kind); this.setOwn(kind, before.filter((x) => x.id !== id)); this.say('Deleted a preset', { label: 'Undo', run: () => this.setOwn(kind, before) }); };
+  private onTrial: { before: Project; what: string } | null = null;
+  beginTry = (what: string): void => { this.onTrial = { before: this.view.project, what }; };
+  /** Puts one on, made from the song as it was when the list was opened, and lets it be heard. */
+  tryOut = (make: (before: Project) => Project | string): boolean => {
+    const t = this.onTrial;
+    if (!t) return false;
+    const next = make(t.before);
+    if (typeof next === 'string') { this.say(next); return false; }
+    this.swap(next);
+    return true;
+  };
+  endTry = (keep: boolean): void => {
+    const t = this.onTrial;
+    this.onTrial = null;
+    if (!t || this.view.project === t.before) return;
+    if (!keep) { this.swap(t.before); return; }
+    this.step(t.before, t.what);
+    if (!this.changes.includes(t.what)) this.changes.push(t.what);
+    this.set({ canUndo: true, canRedo: false });
+    if (this.view.project.master.finish?.on) void this.matchMaster();
+  };
+  /** Another version of the song, changed over without a gap as far as that is possible. */
+  private swap(next: Project): void {
+    const now = this.view.project, same = next.tracks.length === now.tracks.length && next.tracks.every((t, i) => t.id === now.tracks[i].id && t.clips === now.tracks[i].clips && t.tune === now.tracks[i].tune);
+    const tuned = (t: Track) => JSON.stringify(t.automation.filter((l) => l.target.startsWith('tune/')));
+    if (same && this.view.mode !== 'stopped') {
+      next.tracks.forEach((t, i) => { const o = now.tracks[i]; if (t.effects !== o.effects || t.blend !== o.blend || t.effectsOff !== o.effectsOff || t.automation !== o.automation) this.turnFx(next, t.id); if (tuned(t) !== tuned(o)) this.heardTune(next, [t.id]); });
+      this.hearTimes(next); this.heardTimes = null;
+      if (next.master.finish !== now.master.finish) this.turnMaster(next);
+    }
+    this.edit(next, '', { sound: !same, undo: false });
+  }
   loves = (id: string): boolean => !!this.view.settings.loved?.includes(id);
   private used(id: string): void { const l = this.view.settings.recent ?? []; if (l[0] !== id) void this.changeSettings({ recent: [id, ...l.filter((x) => x !== id)].slice(0, 8) }); }
   /** Opens a unit on the chosen track. One that is not there yet is added. */
@@ -1117,6 +1171,8 @@ export class Studio {
     this.edit(project, 'Split the harmonies');
   };
 
+  /** A new song with its tracks, effects and parts there already. The line to sing on is chosen. */
+  startFrom = (x: Template): void => { const next = fromTemplate(this.view.project, x), voice = next.tracks.find((t) => t.role === 'voice'); this.edit(next, 'Set up the song', { undo: false }); this.set({ trackId: voice?.id ?? next.tracks[0].id, regionId: '' }); };
   addVoice = (): string => { const t = E.voiceTrack(this.view.project); if (this.full()) return ''; this.edit(E.addTrack(this.view.project, t), 'Added a track'); this.set({ trackId: t.id, regionId: '' }); return t.id; };
   /** Is there room for one more track? Says so when there is not. */
   room = (): boolean => !this.full();
@@ -1418,16 +1474,16 @@ export class Studio {
     this.toolBase = this.view.project;
     this.toolUsed = false;
     // In the voice panel the clip is seen there, bigger, so the tool stays with it.
-    this.set({ panel: this.view.panel === 'voice' ? 'voice' : '', mixer: false, tab: 'tracks', tool: { kind, regionId: r.id, working: -1, second: g.fadeOutFrames, value: { gain: g.gainDb, transpose: now.semitones, stretch: now.speed, shift: 0, fade: g.fadeInFrames, denoise: now.denoise }[kind] } });
+    this.set({ panel: this.view.panel === 'voice' ? 'voice' : '', mixer: false, tab: 'tracks', tool: { kind, regionId: r.id, working: -1, second: g.fadeOutFrames, shapes: [g.fadeInShape ?? 'straight', g.fadeOutShape ?? 'straight'], value: { gain: g.gainDb, transpose: now.semitones, stretch: now.speed, shift: 0, fade: g.fadeInFrames, denoise: now.denoise }[kind] } });
   };
   private toolUsed = false;
   /** `live`: the finger is still on the slider. The clip is drawn, and heard once it lifts. */
-  turn = (value: number, second = this.view.tool?.second ?? 0, live = false): void => {
+  turn = (value: number, second = this.view.tool?.second ?? 0, live = false, shapes = this.view.tool?.shapes): void => {
     const t = this.view.tool, base = this.toolBase;
     if (!t || !base) return;
-    this.set({ tool: { ...t, value, second } });
+    this.set({ tool: { ...t, value, second, shapes } });
     if (t.kind === 'transpose' || t.kind === 'stretch' || t.kind === 'denoise') { if (!live) this.change({ [t.kind === 'transpose' ? 'semitones' : t.kind === 'stretch' ? 'speed' : 'denoise']: value }); return; }
-    const next = t.kind === 'gain' ? E.setRegion(base, t.regionId, { gainDb: value }) : t.kind === 'fade' ? E.setRegion(base, t.regionId, { fadeInFrames: Math.round(value), fadeOutFrames: Math.round(second) }) : E.nudgeRegion(base, t.regionId, Math.round(value * 48));
+    const next = t.kind === 'gain' ? E.setRegion(base, t.regionId, { gainDb: value }) : t.kind === 'fade' ? E.setRegion(base, t.regionId, { fadeInFrames: Math.round(value), fadeOutFrames: Math.round(second), fadeInShape: shapes?.[0], fadeOutShape: shapes?.[1] }) : E.nudgeRegion(base, t.regionId, Math.round(value * 48));
     if (live) this.set({ project: next }); else this.keepTool(next);
   };
   /** However often a slider moves, it is one step for Undo. */

@@ -44,11 +44,11 @@ export function addGroup(p: Project, trackId?: string, color?: string): { projec
 }
 /** The whole song is ''. */
 export const setOut = (p: Project, trackId: string, to: string): Project => mapTrack(p, trackId, ({ out: _o, ...t }) => (to ? { ...t, out: to } : t));
-export const SHARES: { unit: UnitId; name: string; setting: number }[] = [{ unit: 'space', name: 'Reverb', setting: 1 }, { unit: 'echo', name: 'Echo', setting: 2 }, { unit: 'motion', name: 'Chorus', setting: 1 }];
+export const SHARES: { unit: UnitId; name: string; setting: string }[] = [{ unit: 'space', name: 'Reverb', setting: 'Vocal plate' }, { unit: 'echo', name: 'Echo', setting: 'Dotted eighth' }, { unit: 'pingpong', name: 'Ping pong', setting: 'Left and right' }, { unit: 'motion', name: 'Chorus', setting: 'Wide chorus' }];
 /** One effect for many tracks. It gives only its own sound, because the untouched one is already in the song. */
 export function addShared(p: Project, unit: UnitId, trackId?: string, color?: string): { project: Project; id: string } | null {
   if (sharedOf(p).length >= MOST_SENDS) return null;
-  const x = unitById(unit)!, kind = SHARES.find((o) => o.unit === unit), setting = x.settings[kind?.setting ?? 0], params = { ...freshParams(x), ...paramsFor(setting, p.tempoMap[0].bpm), mix: 1 };
+  const x = unitById(unit)!, kind = SHARES.find((o) => o.unit === unit), setting = x.settings.find((s) => s.name === kind?.setting) ?? x.settings[0], params = { ...freshParams(x), ...paramsFor(setting, p.tempoMap[0].bpm), mix: 1 };
   const t: Track = { ...newTrack(freeName(p, kind?.name ?? x.kind), 'shared'), ...(color ? { color } : {}), effects: [{ id: newId('fx'), type: x.type, version: 1, enabled: true, params }] }, q = settleRoutes({ ...p, tracks: [...p.tracks, t] });
   return { project: trackId ? setSend(q, trackId, t.id, FIRST_SEND) : q, id: t.id };
 }
