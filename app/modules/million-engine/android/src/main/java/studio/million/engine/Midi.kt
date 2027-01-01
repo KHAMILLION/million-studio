@@ -23,15 +23,19 @@ class Midi(private val context: Context, private val played: (note: Int, velocit
   private val hand = Handler(Looper.getMainLooper())
   private val open = HashMap<Int, Pair<MidiDevice, List<MidiOutputPort>>>()
   private val names = HashMap<Int, String>()
+  private val asked = HashSet<Int>() // being opened right now
   private var on = false
   /** Added to every key, in half tones. */
   @Volatile var shift = 0
 
   private val watch = object : MidiManager.DeviceCallback() {
     override fun onDeviceAdded(device: MidiDeviceInfo) = take(device)
-    override fun onDeviceRemoved(device: MidiDeviceInfo) { close(device.id); tell() }
+    override fun onDeviceRemoved(device: MidiDeviceInfo) { close(device.id); Native.liftAll(); tell() } // a key may have been down
   }
-  fun start() {
+  // Everything here happens on one thread, the one Android reports on.
+  fun start() { hand.post { begin() } }
+  fun stop() { hand.post { end() } }
+  private fun begin() {
     val m = manager ?: return
     if (on) { tell(); return }
     on = true
@@ -39,7 +43,7 @@ class Midi(private val context: Context, private val played: (note: Int, velocit
     @Suppress("DEPRECATION") m.devices.forEach { take(it) }
     tell()
   }
-  fun stop() {
+  private fun end() {
     if (!on) return
     on = false
     manager?.unregisterDeviceCallback(watch)
@@ -53,8 +57,9 @@ class Midi(private val context: Context, private val played: (note: Int, velocit
   }
   private fun take(info: MidiDeviceInfo) {
     // What comes out of a keyboard is an output port of it. Our own app is no keyboard.
-    if (info.outputPortCount == 0 || open.containsKey(info.id)) return
+    if (info.outputPortCount == 0 || open.containsKey(info.id) || !asked.add(info.id)) return
     manager?.openDevice(info, { device ->
+      asked.remove(info.id)
       if (device == null) return@openDevice
       if (!on) { runCatching { device.close() }; return@openDevice }
       val ports = (0 until info.outputPortCount).mapNotNull { i -> device.openOutputPort(i)?.also { it.connect(Reader()) } }
