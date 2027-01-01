@@ -81,6 +81,24 @@ The units and the pictures of the presets are our own. The pictures are made wit
 
 Playback and export both use `Session`. A test proves they produce the same samples, so an exported song is the song that was heard.
 
+### Instruments
+
+An instrument is a text: knobs, and for the sampler a line for each sound (`instrument.h`). The same code plays under a finger and into a file. A touch or a key over USB goes through a queue without locks into the audio callback, so the screen is never part of the sound. A beat or the notes of the piano roll go round inside the engine as well, and a new version takes the place of the old one between two blocks.
+
+What is put in the song is worked out into a sound file, and the clip keeps its notes in `part`. So every tool for clips works on it, a weak phone does not have to play twenty synthesisers at once, and opening the clip brings the notes back.
+
+### Sounds made from sounds
+
+Slices, warped clips and phrases on keys are files too. Each remembers the sound and the plan it was made from. That first sound is never touched, and is kept as long as anything needs it.
+
+### Modulators and chords
+
+A modulator is worked out as a line before the song plays, on top of the line somebody drew. So playing and export are the same. Chords are places in beats. For the tuner they become a third part of its text: from which frame on which notes are allowed, for the voice and for the harmonies.
+
+### Glass
+
+`Under` records what is drawn below into a RenderNode of Android, and every `Frost` above draws that again, blurred. Nothing is photographed and no library is used. Below Android 12 there is no such thing, and the panes are dark instead.
+
 ## Media files are a separate pipeline
 
 Oboe plays and records raw sound. It knows nothing about MP3 or M4A. Reading and writing those files is its own pipeline, which never runs while audio must be on time.

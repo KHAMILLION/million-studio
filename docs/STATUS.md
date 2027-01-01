@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 1 January 2027, version 0.17.0.
+Last updated: 1 January 2027, version 0.18.0.
 
 A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
 
@@ -68,6 +68,22 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | The song drawn by one native view (0.16): zooming, moving and playing | Preview: not one thing in the app is drawn again while two fingers zoom. The drawing code is run on a computer as well. On the virtual phone: twelve hard zooms while eight tracks play, which a release must pass. **Zooming on the owner's phone is the real proof** |
 | Song parts that are split, copied, pasted, doubled and merged (0.16) | Editing tests, preview |
 | Clips moved in Time FX and Vocal Align (0.16) | Preview |
+| Eight new effects and deeper main ones (0.18): Room, Plate, Hall, Spring, Bits, Rotary, Ring, Punch and Bands, an EQ with more bands, true peak in every limiter | Engine tests with test signals. **Not listened to** |
+| Turning the phone: every screen laid out for both ways | Preview at 800 x 360, and an Android 15 virtual phone |
+| Glass: bars, menus, sheets and messages blur what is behind them | Own code for Android 12 and newer, seen on an Android 15 virtual phone. Older phones get dark panes. **How fast it is on the owner's phone is not measured**, and it can be switched off in Settings, Audio Engine |
+| A finger that rests on the playing song makes it silent until it lets go | Preview, editing tests |
+| Drawing lines with a finger, moving, copying and shaping a piece of a line, lines for the whole song (0.18) | Editing tests, engine tests, preview |
+| Ways dragged on the map, sends before the volume, pinned words in Vocal Align, two mixes compared equally loud, several orders of a song, empty bars (0.18) | Editing tests, engine tests, preview |
+| Slicer (0.18) | Engine test: every hit of a made loop found within 2.3 ms, pieces come out as they were to the sample. **Not tried on real music** |
+| Time Warp (0.18) | Engine test: marks land within 14 ms for Voice, 18 ms for Song, 4 ms for Beats and Tape, and only Tape changes the note |
+| Modulators (0.18) | Tests: in time, always the same, one small line for the engine however fast they go. Playing and export use the same line |
+| Chord Track (0.18) | Engine test with one made beat: all eight chords right, with their sevenths. The tuner and harmonies follow. **Real beats will be harder, and the chords can be changed by hand** |
+| Mastering Suite (0.18) | Tests for order, switches and suggestions. The loudness after the steps is measured and not guessed. The wishes for each kind of music are our own estimates, not measured from released songs |
+| Milli Synth, Bass, Keys, Sampler and Drums (0.18) | Engine tests: every wave and model plays the right note, 20 notes at once stay clean, 41 drums are all different, pads choke each other. **Nobody has listened to them** |
+| Playing live, the arpeggio, a beat that goes round (0.18) | Engine tests: in time to the sample, also beside the song. The delay between finger and sound on a real phone is not measured |
+| Writing down what is played (0.18) | Engine test and preview. 46 ms are taken off for the way from finger to speaker, which is a guess |
+| Keys over USB (0.18) | Written and compiled. **Never tried with a real keyboard** |
+| Sound library with own sounds (0.18) | Preview |
 | Exchanging a whole chain of effects while the song plays | No gap and no click, in the engine tests |
 | What the needle, bars and lamps on a unit show | Compared with the real change of the sound in the engine tests |
 | Blend, chains of one's own, moving and removing effects | Editing tests, and the computer preview |
@@ -108,7 +124,7 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Loudness and peak measurement | Matches the reference values of ITU-R BS.1770 |
 | MP3 and WAV import | Five real kinds of MP3 match the original sound |
 | Takes in groups, picking takes by part, split, trim, copy, move, fades | Editing tests, and 10,000 random edits that always leave a song that can be saved |
-| Project format 0.14, with an upgrade from 0.13, 0.12, 0.11, 0.10, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2 and 0.1 | Format tests |
+| Project format 0.16, with an upgrade from 0.15, 0.14, 0.13, 0.12, 0.11, 0.10, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2 and 0.1 | Format tests |
 | Export progress across all files and steps, and cancelling | Engine tests, and the computer preview |
 | Last session, deleted songs, earlier versions | Storage tests |
 | The screens and gestures | A computer preview with a pretend engine: hold and drag, snap, trim, mixer order, undo, and being killed during a recording and while writing |
@@ -121,7 +137,7 @@ See the newest release for the result of its own run. A release is only made whe
 
 | Feature | What is missing |
 | --- | --- |
-| Everything new in 0.5.0 to 0.17.0 on a real phone | Not measured |
+| Everything new in 0.5.0 to 0.18.0 on a real phone | Not measured |
 | Signing in with Google | Written the way Android offers it, without any library of Google. It needs a phone with a Google account, so it has never run. The owner's phone will be the first |
 | Songs in Google Drive while the app is closed | Not there. It goes on when the app is opened again, from where it stopped |
 | Clip changes, covers and tempo finding from 0.3.0 and 0.4.0 on a real phone | Not measured. The engine test covers them |
@@ -136,28 +152,16 @@ See the newest release for the result of its own run. A release is only made whe
 | Undo history | Lost when the app closes. The song and its earlier versions are not |
 | Signing key | Test builds use the public test key. A private key is needed before the beta |
 | Vocal Align with words more than 0.6 seconds apart | They stay where they are. Move the clip closer first |
-| MIDI | Saved and preserved, but not heard |
-| Automation of the whole song's volume and of mastering | Not there |
+| MIDI files | Cannot be opened or written yet. Notes made in the app are kept with their clip |
+| MIDI keyboards over Bluetooth | Not there, only USB |
+| Playing an instrument through its track's effects while the song plays | The effects of another track are taken over with the next start |
+| Phrases from Play on Keys and sliced clips when the tempo changes | They stay as they are until they are opened and changed. Beats, notes and warped clips follow by themselves |
 
 ## 5. Planned, not started
 
-Everything here can be opened in the app. It is a picture of the screen, marked "Later", and does nothing yet.
+No screen in the app is only a picture any more. These are only named: freezing a track, tempo and time signature changes inside a song, searching for anything in the app, lyrics that follow the song in the player, sending a song to a friend inside the app, sound packs and friends.
 
-| What | Where it stands in the app |
-| --- | --- |
-| Time Warp, Modulators, Chord Track, Mastering Suite, Slicer | Advanced |
-| Drum machine, instruments, sound library | Create, New track, Add effect |
-| Piano roll, chord and pattern makers | Add effect, MIDI |
-| Hear yourself while singing | Settings, Recording |
-| MIDI keyboard | Settings, Audio Engine |
-
-These are only named, without a screen: freeze, macros, sending a song to a friend inside the app, moving several notes at once, lyrics that follow the song in the player.
-
-Next in order, once the owner says go: the instrument engine, which the drum machine, the instruments and the piano roll need.
-
-Pitch correction for a singer who hears it while singing. It needs a shorter delay than most phones have.
-
-Also planned: FLAC and Opus export · rhymes in the writing guide  · hearing yourself while recording · drum pads and instruments · iPhone · desktop and web.
+Also planned: FLAC and Opus export · MIDI files · iPhone · desktop and web.
 
 ## The first proof
 

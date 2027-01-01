@@ -13,11 +13,11 @@ import * as E from './edit';
 import { suggest, suiteOf, targetOf, type ToneWish } from './master';
 import { engine, type HitAt, type WarpKind } from './engine';
 import { beatsPerBar, newId, tempoOf, type Asset, type Project, type SongChord } from './format';
-import { closeChords, hitText, middleNote, type Hit } from './keys';
+import { closeChords, middleNote } from './keys';
 import { layPart } from './partclip';
-import { drumName, helpText, noteText, PAD0, padZone, partFrames, patchText, type Part } from './parts';
+import { drumName, helpText, noteText, PAD0, padZone, partFrames, patchText, readyIns, type Part } from './parts';
 import { padRow, rowsOf, rowText, type SlicePlan, type SlicesMade, type Step } from './slicer';
-import { phraseNote, putSound as placeSound, SOUNDS } from './sounds';
+import { putSound as placeSound, SOUNDS } from './sounds';
 import * as S from './storage';
 import { studio, type View } from './studio';
 import * as W from './warp';
@@ -185,9 +185,9 @@ export const findChords = (track: string): Promise<boolean> => studio().run('Lis
 /** Chords played by themselves, soft and held. */
 export const hearChords = (id: string, list: Pick<SongChord, 'at' | 'beats' | 'root' | 'kind'>[]): Promise<void> => hear(id, async (uri) => {
   if (!list.length) return null;
-  const p = song(), x = SOUNDS.find((y) => y.id === 'pluck') ?? SOUNDS.find((y) => y.midi)!, one = beat(), from = list[0].at, chords = closeChords(list.map(notesIn)), note = phraseNote(x, chords.flat()), own = roughUri(), r = await engine.makeSound(x.id, own, tempoOf(p), beatsPerBar(p), note);
-  const hits = chords.flatMap((c, i): Hit[] => [...c, notesIn(list[i])[0] - 12].map((n) => ({ at: Math.round((list[i].at - from) * one), length: Math.max(4800, Math.min(r.frames, Math.round(list[i].beats * one))), semitones: Math.max(-24, Math.min(24, n - note - (x.low ?? 0))), gain: 0.42 }))), last = list[list.length - 1];
-  return engine.playPhrase(own, uri, { from: 0, length: r.frames, voice: false, frames: Math.round((last.at + last.beats - from) * one), hits: hitText(hits, { start: 0, end: 1, attack: 8, release: 60, glide: 0 }) });
+  const one = beat(), from = list[0].at, chords = closeChords(list.map(notesIn)), last = list[list.length - 1], text = (at: number, long: number, note: number, vel: number) => `${Math.round(at)},${Math.round(long)},${note},${vel};`;
+  const notes = chords.flatMap((c, i) => [...c.map((n) => text((list[i].at - from) * one, list[i].beats * one * 0.96, n, 0.6)), text((list[i].at - from) * one, list[i].beats * one * 0.96, notesIn(list[i])[0] - 12, 0.7)]).join('');
+  return engine.renderNotes(uri, patchText(readyIns('keys-electric'), uriOfId), '', notes, (last.at + last.beats - from) * one);
 }, id === 'chord');
 /** Phrases on the keys that took the chords of the song are played again with the new ones. */
 let later: ReturnType<typeof setTimeout> | null = null;

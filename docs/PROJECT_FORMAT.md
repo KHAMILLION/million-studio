@@ -1,4 +1,4 @@
-# Million Studio project format, version 0.15.0
+# Million Studio project format, version 0.16.0
 
 This document may be used by anyone, for any program, under CC BY 4.0. The reference implementation is `app/src/format.ts`.
 
@@ -165,3 +165,4 @@ Sound is placed in frames and notes in ticks. A vocal must stay exactly where it
 | 0.13.0 | `lengthFrames` on a song part. Older parts go on until the next one, and the last until the song ends. `key` on a track, which may be left out |
 | 0.14.0 | `timeFx`, `snapshots`, `safe` on a track (heard while others play alone), `aligned` on an asset, and more kinds of `curve` with an `amount`. All may be left out |
 | 0.15.0 | `fadeInShape` and `fadeOutShape` on a clip and a take group. Both may be left out |
+| 0.16.0 | Everything here may be left out. `master.automation` is heard. `before` and `off` on a share, `outOff` on a track. `align` on a track: words pinned by hand and places left alone. Snapshots keep ways, lines and a note. `orders`: other orders of the same song. `mods` on a track and on `master`: movements, see `mods.ts`. `chords`: the chords of the song, in beats, and what follows them. `master.finish.suite`: every step of mastering. On an asset: `keys` with its shape, `slices`, `warp` and `part`, which say how a sound was made so it can be opened again |
