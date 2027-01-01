@@ -12,6 +12,7 @@ import { studio } from '../studio';
 import { engine } from '../engine';
 import { COMING, SOFT, useComing } from '../ui/come';
 import { Cover } from '../ui/Cover';
+import { Frost } from '../ui/frost';
 import { Icon } from '../ui/icons';
 import { Bare, Dots, Later, Menu, Slider, Tap, Txt, u } from '../ui/parts';
 import { Pills } from '../ui/swipe';
@@ -29,7 +30,7 @@ export const useBelow = (): number => { const { wide } = useScreen(), open = !!u
 export function Bottom({ on }: { on: Screen['name'] }) {
   const nav = useNav(), under = usePlayer().full, { wide } = useScreen(), value = on === 'song' ? 'songs' : on;
   // The mark keeps to its place, so the row can be slid along like the one in the studio. Create stays green, whatever is open.
-  return <View pointerEvents={under ? 'none' : 'box-none'} style={[s.bottom, wide && s.bottomFlat]}><MiniPlayer /><Pills style={s.nav} mark={s.here} value={value} onPick={(name) => { engine.feel(); nav.go({ name: name as (typeof HOME)[number] }); }} items={([['home', 'Home', 'home'], ['songs', 'Songs', 'folder'], ['create', 'Create', 'plus'], ['account', 'Account', 'user'], ['settings', 'Settings', 'gear']] as const).map(([id, label, icon]) => ({ id, label, style: [s.tab, id === 'create' && s.create], face: (here) => <Icon name={icon} size={id === 'create' ? 25 : 23} color={id === 'create' ? C.ink : here ? C.brand : C.white} /> }))} /></View>;
+  return <View pointerEvents={under ? 'none' : 'box-none'} style={[s.bottom, wide && s.bottomFlat]}><MiniPlayer /><View style={s.navBox}><Frost corner={NAV / 2} whole="#1E211E" /><Pills style={s.nav} mark={s.here} value={value} onPick={(name) => { engine.feel(); nav.go({ name: name as (typeof HOME)[number] }); }} items={([['home', 'Home', 'home'], ['songs', 'Songs', 'folder'], ['create', 'Create', 'plus'], ['account', 'Account', 'user'], ['settings', 'Settings', 'gear']] as const).map(([id, label, icon]) => ({ id, label, style: [s.tab, id === 'create' && s.create], face: (here) => <Icon name={icon} size={id === 'create' ? 25 : 23} color={id === 'create' ? C.ink : here ? C.brand : C.white} /> }))} /></View></View>;
 }
 export const HOME = ['home', 'songs', 'create', 'account', 'settings'] as const;
 
@@ -51,6 +52,7 @@ function MiniPlayer() {
   const playing = now.state !== 'paused';
   return (
     <Animated.View {...hands} style={[s.mini, wide && s.miniFlat, { opacity: come, transform: [{ translateY: Animated.add(y, come.interpolate({ inputRange: [0, 1], outputRange: [-46, 0] })) }] }]}>
+      <Frost corner={18} whole="#242824" />
       <Tap label={`Open the player. ${now.title}`} onPress={() => player().setFull(true)} style={s.miniMain}><Cover seed={now.seed} uri={now.cover} size={44} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 14, fontWeight: '700' }}>{now.title}</Txt><Txt lines={1} style={{ fontSize: 12, color: now.message ? C.warn : C.soft, marginTop: 1 }}>{now.message || now.about}</Txt></View></Tap>
       <Bare icon={playing ? 'pause' : 'play'} size={22} label={playing ? 'Pause' : 'Play'} onPress={() => player().toggle()} /><Bare icon="x" size={17} color={C.soft} label="Close the player" onPress={() => player().close()} />
       <Progress />
@@ -108,9 +110,9 @@ function Full() {
 }
 
 const s = StyleSheet.create({
-  bottomFlat: { flexDirection: 'row', justifyContent: 'center', paddingHorizontal: 12 }, miniFlat: { flex: 1, alignSelf: 'auto', marginHorizontal: 0 }, bottom: { position: 'absolute', left: 0, right: 0, bottom: GAP, alignItems: 'center', gap: 8 }, nav: { height: NAV, borderRadius: NAV / 2, padding: 6, gap: 2, flexDirection: 'row', alignItems: 'center', backgroundColor: '#1E211E', elevation: 10 },
+  bottomFlat: { flexDirection: 'row', justifyContent: 'center', paddingHorizontal: 12 }, miniFlat: { flex: 1, alignSelf: 'auto', marginHorizontal: 0 }, bottom: { position: 'absolute', left: 0, right: 0, bottom: GAP, alignItems: 'center', gap: 8 }, nav: { height: NAV, borderRadius: NAV / 2, padding: 6, gap: 2, flexDirection: 'row', alignItems: 'center' }, navBox: { borderRadius: NAV / 2, elevation: 10 },
   tab: { width: 58, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' }, create: { width: 64, backgroundColor: C.brand }, here: { top: 6, bottom: 6, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.12)' },
-  mini: { alignSelf: 'stretch', height: MINI, marginHorizontal: 12, borderRadius: 18, backgroundColor: '#242824', flexDirection: 'row', alignItems: 'center', paddingRight: 4, overflow: 'hidden', elevation: 8 }, miniMain: { flex: 1, height: MINI, flexDirection: 'row', alignItems: 'center', gap: 11, paddingLeft: 9 }, thin: { position: 'absolute', left: 14, right: 14, bottom: 0, height: 2, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.16)' },
+  mini: { alignSelf: 'stretch', height: MINI, marginHorizontal: 12, borderRadius: 18, flexDirection: 'row', alignItems: 'center', paddingRight: 4, overflow: 'hidden', elevation: 8 }, miniMain: { flex: 1, height: MINI, flexDirection: 'row', alignItems: 'center', gap: 11, paddingLeft: 9 }, thin: { position: 'absolute', left: 14, right: 14, bottom: 0, height: 2, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.16)' },
   fullTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, height: 56 }, from: { fontSize: 13, fontWeight: '600' }, fullTitle: { fontSize: 25, fontWeight: '800', letterSpacing: -0.4, marginTop: 28 },
   times: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -6 }, time: { fontSize: 12, color: C.soft, fontVariant: ['tabular-nums'] }, controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 18, marginHorizontal: -8 }, play: { width: 68, height: 68, borderRadius: 34, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' },
   words: { marginTop: 32, padding: 20, borderRadius: 22, backgroundColor: C.card }, kind: { alignSelf: 'flex-start', borderRadius: 10, paddingHorizontal: 9, paddingVertical: 2, marginBottom: 6 }, line: { fontSize: 18, lineHeight: 27, fontWeight: '600' },

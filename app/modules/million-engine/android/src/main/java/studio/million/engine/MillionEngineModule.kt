@@ -91,6 +91,14 @@ class MillionEngineModule : Module() {
       Prop("scene") { view: SongCanvas, text: String -> view.scene(text) }
       Prop("curves") { view: SongCanvas, text: String -> view.curves(text) }
     }
+    View(GlassUnder::class) { Prop("name") { view: GlassUnder, name: String -> view.name(name) } }
+    View(GlassPane::class) {
+      Prop("of") { view: GlassPane, name: String -> view.of(name) }
+      Prop("corner") { view: GlassPane, x: Float -> view.corner(x) }
+      Prop("tint") { view: GlassPane, x: Int -> view.tint(x) }
+      Prop("soft") { view: GlassPane, x: Float -> view.soft(x) }
+      Prop("lens") { view: GlassPane, x: Float -> view.lens(x) }
+    }
     Function("scrubTo") { frame: Double -> Native.scrubTo(frame.toLong()) }
     Function("pitchProgress") { Native.pitchProgress() }
     Function("setMeter") { track: Int -> Native.setMeter(track) }

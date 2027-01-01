@@ -11,6 +11,7 @@ import type { Project } from '../format';
 import type { Own } from '../ready';
 import { studio, useStudio } from '../studio';
 import { COMING, useComing } from './come';
+import { Frost } from './frost';
 import { Icon } from './icons';
 import { useKept } from './keep';
 import { Layer } from './layer';
@@ -75,7 +76,7 @@ function ReadyList<T extends ReadyItem>({ kind, title, items, groups, now, color
   return (
     <Layer onBack={() => close(true)}>
       <Pressable style={StyleSheet.absoluteFill} onPress={() => close(true)} accessibilityLabel="Close presets" />
-      <Animated.View style={[s.sheet, { left: side, right: side, height: Math.round(height * (wide ? 0.86 : find !== null ? 0.9 : 0.58)), paddingBottom: bottom, transform: [{ translateY: come.interpolate({ inputRange: [0, 1], outputRange: [height * 0.4, 0] }) }] }]}>
+      <Animated.View style={[s.sheet, { left: side, right: side, height: Math.round(height * (wide ? 0.86 : find !== null ? 0.9 : 0.58)), paddingBottom: bottom, transform: [{ translateY: come.interpolate({ inputRange: [0, 1], outputRange: [height * 0.4, 0] }) }] }]}><Frost corner={26} />
         <View style={s.top}>
           <Bare icon="x" label={tried ? 'Put it back' : 'Close'} onPress={() => close(false)} />
           <Txt lines={1} style={s.title}>{title}</Txt>
@@ -106,7 +107,7 @@ export const ReadyWide = <T extends ReadyItem>({ label, ...props }: Props<T> & {
 
 const s = StyleSheet.create({
   button: { height: 34, borderRadius: 17, paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: C.chip },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: '#161816', borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden', elevation: 24 }, top: { height: 52, paddingLeft: 6, paddingRight: 10, flexDirection: 'row', alignItems: 'center' }, title: { flex: 1, fontSize: 16, fontWeight: '700' },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden', elevation: 24 }, top: { height: 52, paddingLeft: 6, paddingRight: 10, flexDirection: 'row', alignItems: 'center' }, title: { flex: 1, fontSize: 16, fontWeight: '700' },
   done: { width: 38, height: 38, borderRadius: 19, marginLeft: 6, alignItems: 'center', justifyContent: 'center' }, tabs: { paddingHorizontal: 12, gap: 6, paddingBottom: 8 }, tab: { height: 32, minWidth: 40, borderRadius: 16, paddingHorizontal: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip },
   head: { fontSize: 12, fontWeight: '700', color: C.soft, marginTop: 12, marginBottom: 4, marginLeft: 12 }, row: { minHeight: 48, borderRadius: 14, paddingLeft: 12, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 12 }, plus: { width: 28, height: 28, borderRadius: 14, backgroundColor: C.chip, alignItems: 'center', justifyContent: 'center' }, star: { width: 40, height: 38, alignItems: 'center', justifyContent: 'center' },
   main: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 12, minHeight: 38 }, none: { color: C.faint, textAlign: 'center', marginTop: 34 },

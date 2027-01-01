@@ -409,6 +409,7 @@ export interface PhoneSettings {
   speakerDelayMs?: number; // measured by the delay test
   countInBars?: number;
   leadBars?: number; // this many bars of the song are heard before a recording begins
+  glass?: boolean; // left out: on, where the phone can do it
   latch?: boolean; // while moves are written, a knob stays where it was left until the song stops
   hear?: boolean; // who sings hears himself, with a wire in the phone
   hearDb?: number;

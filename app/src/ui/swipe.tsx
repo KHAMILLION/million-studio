@@ -25,7 +25,7 @@ export function Pills({ items, value, onPick, style, mark, line }: { items: Pill
     const at = places.current.get(id);
     if (!at) return;
     // The first time it is simply there.
-    if (!shown.current) { x.setValue(at[0]); w.setValue(at[1]); } else Animated.parallel([Animated.timing(x, { toValue: at[0], duration: time, easing: Easing.out(Easing.cubic), useNativeDriver: false }), Animated.timing(w, { toValue: at[1], duration: time, easing: Easing.out(Easing.cubic), useNativeDriver: false })]).start();
+    if (!shown.current) { x.setValue(at[0]); w.setValue(at[1]); } else Animated.parallel([[x, at[0]] as const, [w, at[1]] as const].map(([v, toValue]) => Animated.spring(v, { toValue, stiffness: 380 * (170 / time), damping: 30, mass: 1, useNativeDriver: false }))).start();
     shown.current = id;
   };
   useEffect(() => { if (value) go(value); else shown.current = ''; }, [value]);

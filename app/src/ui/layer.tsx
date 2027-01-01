@@ -5,6 +5,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 
+import { DepthContext } from './frost';
+
 // Menus and dialogs are drawn over everything by one host at the top of the
 // app, instead of in windows of their own. A new Android window would bring
 // the phone's navigation bar back while the studio fills the screen.
@@ -28,5 +30,5 @@ export function Layer({ children, onBack }: { children: ReactNode; onBack?: () =
 // another one is drawn over it. So what lies on top also has to stand highest.
 export function LayerHost() {
   const list = useSyncExternalStore((f) => { watchers.add(f); return () => { watchers.delete(f); }; }, () => layers);
-  return <>{list.map((l) => <View key={l.id} style={[StyleSheet.absoluteFill, { elevation: 30 }]}>{l.content}</View>)}</>;
+  return <>{list.map((l, i) => <DepthContext.Provider key={l.id} value={i}><View style={[StyleSheet.absoluteFill, { elevation: 30 }]}>{l.content}</View></DepthContext.Provider>)}</>;
 }

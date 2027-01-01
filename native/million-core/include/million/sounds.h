@@ -24,7 +24,7 @@ struct Hit {
   int64_t at = 0, length = 0;  // frames in the result. The sound is cut there with a soft end
   double semitones = 0;        // from the note it was recorded on
   float gain = 1;
-  int64_t in = 48, out = 480;  // how long it comes in, and how long it rings on behind its length
+  int64_t in = 48, out = 0;    // how long it comes in, and how long it rings on behind its length. 0: it ends softly inside of it
   double slide = 0;            // it begins this many semitones beside its note and glides there
   int64_t glide = 0;           // frames for that
 };

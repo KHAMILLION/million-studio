@@ -142,6 +142,53 @@ jobs:
         if: always()
         with: { name: emulator-result, path: "build/emulator*", retention-days: 30 }
 
+  look:
+    name: The look on a new Android
+    needs: [app]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm, cache-dependency-path: app/package-lock.json }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: "17" }
+      - run: npm ci --no-audit --no-fund && npm run prebuild
+        working-directory: app
+      - run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon --stacktrace
+        working-directory: app/android
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc # v2.38.0
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          script: cd tools && mkdir -p build && python3 look_test.py ../app/android/app/build/outputs/apk/release/app-release.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: look-result, path: "tools/build/emulator*", retention-days: 30 }
+
+  pictures:
+    name: Pictures of a branch
+    needs: [emulator, look]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: "*-result", path: screens }
+      - name: Lay them where they can be looked at. They are deleted afterwards
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "pictures-${{ github.run_number }}" $(find screens -name "*.png") --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Pictures of run ${{ github.run_number }}, no download" --notes "Only screenshots of an automatic test. Not a build."
+
   release:
     name: Publish the test download
     needs: [android, emulator]

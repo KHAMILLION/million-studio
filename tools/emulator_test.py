@@ -181,7 +181,7 @@ def screenshots():
     shot("7-automation-points"); note("Taps put points on a line", bounds("Line of Volume, Vocal. 3 points") != (0, 300, 1080, 1500)); tap("Back")
     step("7-routing", "Routing"); tap("Add a group or a shared effect"); step("7-routing-add", "Group", last=True); tap("Add a group or a shared effect"); step("7-routing-shared", "Shared reverb"); tap("Back")
     for x in ("Vocal Align", "Time FX", "Mix Snapshots"): find(x); step("7-" + x.lower().replace(" ", "-"), x); tap("Back")
-    tap("Settings"); down(1100, 200); down(1100, 200); step("7-parts", "Song parts"); step("7-parts-verse", "Verse", last=True); tap("Tracks"); a = bounds("Timeline with 1 tracks"); adb("shell", "input", "tap", str((a[0] + a[2]) // 2 + 60), str(a[1] + 60)); time.sleep(1); tap("More for this clip"); step("7-line-again", "Sing one line again", 3); tap("Record", 7); shot("7-line-recording"); time.sleep(5); shot("7-line-done"); tap("Done"); step("7-mixer-groups", "Mixer"); tap("Mixer")
+    tap("Settings"); down(1100, 200); down(1100, 200); step("7-parts", "Song parts"); step("7-parts-verse", "Verse", last=True); tap("Tracks"); a = bounds("Timeline with 1 tracks"); adb("shell", "input", "tap", str((a[0] + a[2]) // 2 + 60), str(a[1] + 60)); time.sleep(1); tap("More for this clip"); step("7-line-again", "Sing one line again", 3); tap("Record. Hold for the ways to record", 7); shot("7-line-recording"); time.sleep(5); shot("7-line-done"); tap("Done"); step("7-mixer-groups", "Mixer"); tap("Mixer")
     step("7-settings", "Settings"); across(1010, 460, 60); shot("7-settings-recording"); note("Swiping a page opens the next one", bounds("Delay fix") != (0, 300, 1080, 1500)); step("7-settings-engine", "Audio Engine", 4); tap("Song"); down(1100, 200); down(1100, 200); shot("7-settings-loop"); step("8-export", "Export")
     tap("Quality: 24-bit, 48 kHz, stereo"); down(1000, 400); shot("8-quality"); down(400, 1000)
     if tap("MP3, Plays everywhere") and tap("Export", 0.4, last=True): shot("8-exporting")
@@ -339,10 +339,20 @@ def sounds():
     for x in ("Milli Voice", "Milli Shimmer", "Milli Chop"):
         find(x); tap(x, 4); shot("15-" + x[6:].lower()); tap("Add effect", 3)
     # New in 0.17: the delays, each with its picture, and ready settings that are heard before they are kept.
-    tap("Delay")
+    def along(name):
+        # The groups of effects stand in a row that goes on to the right.
+        for _ in range(4):
+            if bounds(name) != (0, 300, 1080, 1500) and bounds(name)[2] < 700: return tap(name)
+            y = bounds("All"); y = y if y != (0, 300, 1080, 1500) else (0, 300, 0, 360); adb("shell", "input", "swipe", "620", str((y[1] + y[3]) // 2), "260", str((y[1] + y[3]) // 2), "400"); time.sleep(1.5)
+        return False
+    along("Delay")
     for x in ("Milli Ping Pong", "Milli Tape", "Milli Slap", "Milli Twin", "Milli Taps", "Milli Drift"):
         find(x); tap(x, 4); shot("17-" + x[6:].lower().replace(" ", "-")); last = x; tap("Add effect", 3)
-    adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Presets for " + last, 3); shot("17-presets"); tap("Slow tide"); note("A ready setting is put on and kept", tap("Done"))
+    # New in 0.18: rooms, the crusher and the others, each with its picture.
+    for group, names in (("Reverb", ("Milli Room", "Milli Plate", "Milli Hall", "Milli Spring")), ("All", ("Milli Bits", "Milli Rotary", "Milli Ring", "Milli Punch", "Milli Bands"))):
+        along(group)
+        for x in names: find(x); tap(x, 4); shot("18-" + x[6:].lower()); tap("Remove " + x, 2); tap("Add effect", 3); along(group)
+    adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Show " + last, 2); tap("Presets for " + last, 3); shot("17-presets"); tap("Slow tide"); note("A ready setting is put on and kept", tap("Done"))
     tap("Back"); tap("Close panel"); tap("Advanced"); tap("Automation"); tap(named("Presets for Moves for "), 3); shot("17-moves"); tap("Last word of every line", 3); shot("17-moves-on"); note("A ready move draws its line", tap("Done") and there("Goes in")); tap("Tracks")
     # What our own copy in Google Drive looks like when it is opened from there: the song without its sounds.
     script = """import { createProject, serialiseProject } from './app/src/format.ts'; process.stdout.write(serialiseProject({ ...createProject('Out of Drive'), id: 'drive1' }))"""

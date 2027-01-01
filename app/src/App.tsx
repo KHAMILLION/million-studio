@@ -28,6 +28,7 @@ import { forget, goTo, screenName } from './trail';
 import { Come } from './ui/come';
 import { Logo, OPENING_SIZE } from './ui/Logo';
 import { Asking } from './ui/Asking';
+import { Frost, Under } from './ui/frost';
 import { Icon } from './ui/icons';
 import { useKeyboard } from './ui/keyboard';
 import { LayerHost } from './ui/layer';
@@ -90,9 +91,11 @@ export default function App() {
         <StatusBar barStyle="light-content" />
         <NavContext.Provider value={nav}>
           <View style={{ flex: 1 }}>
+          <Under id="app" style={{ flex: 1 }}>
           {!top ? null : place >= 0 ? <Pages at={place} count={HOME.length} onGo={(i) => nav.go({ name: HOME[i] })}>{top.name === 'home' ? <Home /> : top.name === 'create' ? <Create /> : top.name === 'songs' ? <Songs /> : top.name === 'account' ? <Account /> : <Settings onEdge={() => nav.go({ name: 'account' })} />}</Pages> : top.name === 'studio' || top.name === 'newTrack' ? <Come key="studio" style={{ flex: 1 }}><StudioScreen /></Come>
             : <Come key={screenName(top)} style={{ flex: 1 }}>{top.name === 'song' ? <SongPage id={top.id} /> : top.name === 'export' ? <Export parts={top.name === 'export' ? top.parts : undefined} /> : top.name === 'phoneTest' ? <PhoneTest /> : top.name === 'levels' ? <LevelHistory /> : top.name === 'inputLevel' ? <InputLevel /> : top.name === 'welcome' ? <Welcome again={!!st0.me?.name} onDone={() => nav.close('welcome')} /> : top.name === 'guide' ? <Guide kind={top.kind} /> : top.name === 'later' ? <LaterScreen key={top.id} id={top.id} /> : <Licences />}</Come>}
           {top?.name === 'newTrack' && <NewTrack />}
+          </Under>
           {home && !keys && <Bottom on={top.name} />}
           {top && <Notice low={top.name === 'studio' ? 128 : home ? 84 : 24} />}
           </View>
@@ -111,7 +114,7 @@ export default function App() {
 function Notice({ low }: { low: number }) {
   const { message, busy, action, tool, good } = useStudio(), mini = !!usePlayer().id && low === 84;
   if (!message && !busy) return null;
-  return <View pointerEvents="box-none" style={[s.notice, { bottom: low + (tool ? 60 : 0) + (mini ? 70 : 0) }]}><Come from={18} style={s.noticeBox}>{busy ? <ActivityIndicator size="small" color={C.brand} /> : null}{good && !busy ? <Icon name="check" size={17} color={C.brand} /> : null}<Txt style={[{ flexShrink: 1, lineHeight: 20 }, good && !busy && { color: C.brand, fontWeight: '700' }]}>{busy ? `${busy}...` : message}</Txt>{action && !busy ? <Tap label={action.label} onPress={() => { studio().hush(); action.run(); }} style={s.noticeAction}><Txt style={{ color: C.brand, fontWeight: '700' }}>{action.label}</Txt></Tap> : null}</Come></View>;
+  return <View pointerEvents="box-none" style={[s.notice, { bottom: low + (tool ? 60 : 0) + (mini ? 70 : 0) }]}><Come from={18} style={s.noticeBox}><Frost corner={18} whole="#2A2E2A" />{busy ? <ActivityIndicator size="small" color={C.brand} /> : null}{good && !busy ? <Icon name="check" size={17} color={C.brand} /> : null}<Txt style={[{ flexShrink: 1, lineHeight: 20 }, good && !busy && { color: C.brand, fontWeight: '700' }]}>{busy ? `${busy}...` : message}</Txt>{action && !busy ? <Tap label={action.label} onPress={() => { studio().hush(); action.run(); }} style={s.noticeAction}><Txt style={{ color: C.brand, fontWeight: '700' }}>{action.label}</Txt></Tap> : null}</Come></View>;
 }
 
 // Lets the automatic build test start without a finger on the screen.
@@ -129,5 +132,5 @@ function Middle({ children }: { children: ReactNode }) { const { pad } = useScre
 
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.black }, opening: { ...StyleSheet.absoluteFill, backgroundColor: C.black, alignItems: 'center', justifyContent: 'center' }, openingText: { position: 'absolute', left: 20, right: 20, top: '50%', marginTop: OPENING_SIZE / 2 + 30, textAlign: 'center', fontSize: 17, fontWeight: '600' },
-  notice: { position: 'absolute', left: 16, right: 16, alignItems: 'center' }, noticeAction: { minHeight: 36, marginVertical: -8, marginRight: -8, paddingHorizontal: 12, justifyContent: 'center' }, noticeBox: { maxWidth: 420, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 11, backgroundColor: '#2A2E2A', elevation: 14 },
+  notice: { position: 'absolute', left: 16, right: 16, alignItems: 'center' }, noticeAction: { minHeight: 36, marginVertical: -8, marginRight: -8, paddingHorizontal: 12, justifyContent: 'center' }, noticeBox: { maxWidth: 420, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 11, elevation: 14 },
 });

@@ -18,6 +18,7 @@ import { Ready } from '../ui/Ready';
 import { Sideways } from '../ui/swipe';
 import { Icon, type IconName } from '../ui/icons';
 import { AskName, Bare, Menu, MenuButton, Slider, Tap, Txt, u, type MenuItem } from '../ui/parts';
+import { Frost, Under } from '../ui/frost';
 import * as sc from '../ui/scene';
 import { Playhead } from '../ui/song';
 import { SongCanvas } from '../ui/SongCanvas';
@@ -188,7 +189,7 @@ export function DotTools({ top }: { top: (trackId: string, target: string) => nu
   };
   const step = kind?.ask && !last;
   return <>
-    <View style={[s.tools, { top: y }]}>
+    <View style={[s.tools, { top: y }]}><Frost of={st.view.page ? 'lines' : 'tracks'} corner={22} />
       {!g.step && !last && <MenuButton label={`Curve: ${kind?.name ?? 'Straight'}`} onPress={() => setCurves(true)} style={u.bare}><Icon name={CURVE_ICON[key] ?? 'cLinear'} color={color} /></MenuButton>}
       {step && <><Bare icon="minus" label={kind.ask === 'bend' ? 'Bend the other way' : 'Fewer times'} size={16} onPress={() => turn(-1)} /><Txt style={{ minWidth: 26, textAlign: 'center', fontSize: 13, fontWeight: '700' }}>{kind.ask === 'bend' ? `${Math.round(Math.abs(amount) * 100)}` : `${amount}x`}</Txt><Bare icon="plus" label={kind.ask === 'bend' ? 'Bend more' : 'More times'} size={16} onPress={() => turn(1)} /></>}
       <Tap label={`Value: ${g.show(q.value)}. Type another`} onPress={() => { if (g.step) set((Math.round(q.value) + 1) % (g.steps ?? 2)); else setTyping(true); }} style={s.value}><Txt lines={1} style={{ fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{g.show(q.value)}</Txt></Tap>
@@ -221,17 +222,17 @@ function SpanTools({ top }: { top: (trackId: string, target: string) => number |
   if (!track || !g || y === null) return null;
   const span = v.span && v.span.trackId === at.trackId && v.span.target === at.target ? { from: v.span.from, to: v.span.to } : null;
   if (shaping) return <Shaper key={`${at.trackId}/${at.target}/${span?.from}/${span?.to}`} y={y} track={track} g={g} span={span} onClose={() => { setShaping(false); if (v.shape) st.set({ shape: null }); }} />;
-  return <View style={[s.tools, { top: y }]}>
+  return <View style={[s.tools, { top: y }]}><Frost of={v.page ? 'lines' : 'tracks'} corner={22} />
     <Bare icon="copy" label="Copy this piece" onPress={st.copySpan} />{st.pieceCopied && <Bare icon="put" label="Paste at the line of the song" onPress={() => st.pasteSpan()} />}
     <Bare icon="loop" label="Repeat to the end of the song" onPress={st.repeatSpan} />{!g.step && <Bare icon="cSmooth" label="Higher, lower, stronger, weaker" onPress={() => { engine.feel(); setShaping(true); }} />}
     <Bare icon="trash" label="Delete this piece" onPress={st.clearSpan} /><Bare icon="x" label="Let go of it" onPress={() => { engine.feel(); st.set({ span: null }); }} />
   </View>;
 }
 function Shaper({ y, track, g, span, onClose }: { y: number; track: Track; g: Target; span: Span | null; onClose: () => void }) {
-  const st = studio(), base = useRef(pointsOf(track, g.id)).current, [up, setUp] = useState(0), [strong, setStrong] = useState(1), color = colorOfTrack(track);
+  const st = studio(), { wide } = useScreen(), base = useRef(pointsOf(track, g.id)).current, [up, setUp] = useState(0), [strong, setStrong] = useState(1), color = colorOfTrack(track);
   const put = (a: number, b: number, done: boolean) => { const next = a === 0 && b === 1 ? base : shapeSpan(base, span, a, b, g); st.line(track.id, g.id, next, 'Shaped a line', !done); };
   const row = (low: string, high: string, name: string, value: number, text: string, rest: number, on: (x: number, done: boolean) => void) => <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 38 }}><Txt style={s.word}>{low}</Txt><View style={u.grow}><Slider calm label={name} color={color} value={value} rest={rest} from={rest} text={text} onChange={(x) => on(x, false)} onDone={(x) => on(x, true)} /></View><Txt style={[s.word, { textAlign: 'right' }]}>{high}</Txt></View>;
-  return <View style={[s.shaper, { top: Math.max(4, y - 30) }]}>
+  return <View style={[s.shaper, { top: Math.max(4, y - 30) }, wide && { left: 'auto', width: 400 }]}><Frost of={st.view.page ? 'lines' : 'tracks'} corner={20} />
     <View style={u.grow}>{row('Lower', 'Higher', 'Lower or higher', up + 0.5, `${up > 0 ? '+' : ''}${Math.round(up * 100)}%`, 0.5, (x, done) => { const n = Math.abs(x - 0.5) < 0.02 ? 0 : x - 0.5; setUp(n); put(n, strong, done); })}
       {row('Weaker', 'Stronger', 'Weaker or stronger', strong / 2, `${Math.round(strong * 100)}%`, 0.5, (x, done) => { const n = Math.abs(x - 0.5) < 0.02 ? 1 : x * 2; setStrong(n); put(up, n, done); })}</View>
     <Bare icon="check" label="Done" onPress={() => { engine.feel(); onClose(); }} />
@@ -240,7 +241,8 @@ function Shaper({ y, track, g, span, onClose }: { y: number; track: Track; g: Ta
 /** What a finger does on the lines. */
 function Pens() {
   const v = useStudio(), st = studio();
-  return <View style={s.pens}>{([['', 'curve', 'Points', 'Set and move points'], ['draw', 'pen', 'Draw', 'Draw the line with a finger'], ['choose', 'choose', 'Choose', 'Choose a piece of a line']] as const).map(([id, icon, name, long]) => { const on = v.pen === id; return <Tap key={id} label={long} on={on} disabled={v.mode === 'recording'} onPress={() => { if (on) return; engine.feel(); st.set({ pen: id, dot: null, span: null, shape: null }); }} style={[s.penIn, on && { backgroundColor: C.white }]}><Icon name={icon} size={16} color={on ? C.black : C.white} /><Txt style={{ fontSize: 13, fontWeight: '600', color: on ? C.black : C.white }}>{name}</Txt></Tap>; })}</View>;
+  const { wide: flat, width } = useScreen();
+  return <View style={[s.pens, flat && { paddingHorizontal: 0, paddingBottom: 0 }]}>{([['', 'curve', 'Points', 'Set and move points'], ['draw', 'pen', 'Draw', 'Draw the line with a finger'], ['choose', 'choose', 'Choose', 'Choose a piece of a line']] as const).map(([id, icon, name, long]) => { const on = v.pen === id; return <Tap key={id} label={long} on={on} disabled={v.mode === 'recording'} onPress={() => { if (on) return; engine.feel(); st.set({ pen: id, dot: null, span: null, shape: null }); }} style={[s.penIn, on && { backgroundColor: C.white }]}><Icon name={icon} size={16} color={on ? C.black : C.white} />{(!flat || width > 860) && <Txt lines={1} style={{ fontSize: 13, fontWeight: '600', color: on ? C.black : C.white }}>{name}</Txt>}</Tap>; })}</View>;
 }
 
 // ---- All lines of the song, in Advanced ----
@@ -252,28 +254,30 @@ export function AutomationPage() {
   useEffect(() => { if (forTrack && forTrack.id !== WHOLE) void st.voice(forTrack.id).then((x) => sung.current.set(forTrack.id, x)); }, [forTrack?.id, forTrack?.clips]);
   const whole = wholeOf(p), rows = [...p.tracks, whole].flatMap((t) => { const ids = new Set([...t.automation.filter((l) => l.points.length).map((l) => l.target), ...(v.lines[t.id] ?? [])]); return targetsOf(p, t).filter((g) => ids.has(g.id)).map((g) => ({ t, g })); }), chosen = on ? holderOf(p, on) : undefined, [how, setHow] = useState(false);
   const under = (id: string, target: string) => { const i = rows.findIndex((r) => r.t.id === id && r.g.id === target); if (i < 0) return null; const y = i * (HEAD + LANE + GAP) + HEAD - scroll; return y + LANE + 48 < tall ? y + LANE + 3 : y - 47; };
+  // Sideways the height belongs to the lines, so everything else goes into one row.
+  const { wide: flat, width } = useScreen(), recorder = <View style={[s.bottom, flat && { marginHorizontal: 0, marginTop: 0, marginBottom: 0 }]}><Tap label={v.writing ? 'Stop writing my moves' : 'Record my moves'} on={v.writing} disabled={v.mode === 'recording'} onPress={st.toggleWriting} style={[s.write, flat && s.writeFlat, v.writing && { backgroundColor: C.brand }]}><View style={{ width: 12, height: 12, borderRadius: v.writing ? 3 : 6, backgroundColor: v.writing ? C.ink : C.brand }} /><Txt style={{ fontWeight: '700', color: v.writing ? C.ink : C.white }}>{flat ? (v.writing ? 'Recording' : 'My moves') : v.writing ? 'Recording my moves' : 'Record my moves'}</Txt></Tap>
+        <MenuButton label={`When I let go: ${v.settings.latch ? 'it stays there' : 'the old line comes back'}. Choose`} disabled={v.writing || v.mode === 'recording'} onPress={() => setHow(true)} style={[s.how, flat && { height: 36, width: 50 }]}><Icon name={v.settings.latch ? 'cHold' : 'cSmooth'} size={17} /><Icon name="chev" size={11} color={C.soft} /></MenuButton></View>;
   return (
     <View style={u.grow}>
-      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Automation</Txt><HelpMark id="automation" />
+      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} />{(!flat || width > 760) && <Txt lines={1} style={[!flat && u.grow, { fontSize: 19, fontWeight: '700' }]}>Automation</Txt>}{flat && <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12 }}><View style={{ flex: 1, maxWidth: 300 }}><Pens /></View><View style={u.grow} />{recorder}</View>}<HelpMark id="automation" />
         {forTrack && <Ready kind="moves" title={`Moves for ${forTrack.name}`} color={colorOfTrack(forTrack)} items={forTrack.id === WHOLE ? MOVES.filter((m) => m.group === 'Volume') : MOVES} groups={MOVE_GROUPS} what="Chose a move" disabled={v.mode === 'recording'}
           above={<Sideways><ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 7, paddingHorizontal: 12, paddingBottom: 10 }}>{[...p.tracks, whole].map((t) => { const lit = t.id === forTrack.id; return <Tap key={t.id} label={`Moves for ${t.name}`} on={lit} onPress={() => { engine.feel(); setFor(t.id); }} style={[s.pill, lit && { backgroundColor: colorOfTrack(t) }]}><Txt lines={1} style={{ fontSize: 13, fontWeight: '600', color: lit ? C.ink : C.white }}>{t.name}</Txt></Tap>; })}</ScrollView></Sideways>}
           put={(q, x) => { const t = holderOf(q, forTrack.id); if (!t) return q; if (x.data) return putMoves(q, t.id, x.data); return x.make({ p: q, t, at: st.clock.position, voice: sung.current.get(t.id) ?? { lines: [] } }); }}
           own={(o) => ({ ...MOVES[0], id: o.id, name: o.name, note: '', group: 'Mine', own: true, data: o.data as OwnMove })} mine={() => keepMoves(st.view.project, holderOf(st.view.project, forTrack.id)!)} />}
         <MenuButton label="Add a line" onPress={() => setAdding(true)} style={u.bare}><Icon name="plus" /></MenuButton></View>
-      <Pens />
+      {!flat && <Pens />}
       <View style={u.grow} onLayout={(e) => setTall(e.nativeEvent.layout.height)}>
-        <KeptScroll id={placeName(v)} scrollEnabled={!busy} onScroll={(e) => setScroll(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 60 }}>
+        <Under id="lines" style={u.grow}><KeptScroll id={placeName(v)} scrollEnabled={!busy} onScroll={(e) => setScroll(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 60 }}>
           {rows.map(({ t, g }) => <View key={`${t.id}/${g.id}`} style={{ marginBottom: GAP }}>
             <View style={s.head}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colorOfTrack(t) }} /><Txt lines={1} style={{ fontSize: 13, fontWeight: '600' }}>{t.name}</Txt><Txt lines={1} style={{ fontSize: 13, color: C.soft, flexShrink: 1 }}>{g.group}</Txt></View>
             <View style={{ height: LANE }}><LaneView track={t} target={g.id} scale={scale} onBusy={setBusy} /><LaneChip track={t} target={g.id} /></View>
           </View>)}
           {!rows.length && <Txt style={s.none}>No lines yet</Txt>}
         </KeptScroll>
-        {rows.length > 0 && <Playhead needed={false} />}
+        {rows.length > 0 && <Playhead needed={false} />}</Under>
         <DotTools top={under} />
       </View>
-      <View style={s.bottom}><Tap label={v.writing ? 'Stop writing my moves' : 'Record my moves'} on={v.writing} disabled={v.mode === 'recording'} onPress={st.toggleWriting} style={[s.write, v.writing && { backgroundColor: C.brand }]}><View style={{ width: 12, height: 12, borderRadius: v.writing ? 3 : 6, backgroundColor: v.writing ? C.ink : C.brand }} /><Txt style={{ fontWeight: '700', color: v.writing ? C.ink : C.white }}>{v.writing ? 'Recording my moves' : 'Record my moves'}</Txt></Tap>
-        <MenuButton label={`When I let go: ${v.settings.latch ? 'it stays there' : 'the old line comes back'}. Choose`} disabled={v.writing || v.mode === 'recording'} onPress={() => setHow(true)} style={s.how}><Icon name={v.settings.latch ? 'cHold' : 'cSmooth'} size={17} /><Icon name="chev" size={11} color={C.soft} /></MenuButton></View>
+      {!flat && recorder}
       <Menu pop title="When the finger lets go" onClose={() => setHow(false)} items={how ? [
         { label: 'The old line comes back', note: 'Written only while I touch', icon: 'cSmooth', on: !v.settings.latch, onPress: () => void st.changeSettings({ latch: false }) },
         { label: 'It stays where I left it', note: 'Until the song stops', icon: 'cHold', on: !!v.settings.latch, onPress: () => void st.changeSettings({ latch: true }) },
@@ -287,9 +291,9 @@ export function AutomationPage() {
 const s = StyleSheet.create({
   pill: { height: 32, maxWidth: 150, borderRadius: 16, paddingHorizontal: 13, justifyContent: 'center', backgroundColor: C.chip }, lane: { position: 'absolute', left: 0, right: 0, height: LANE - 1, overflow: 'hidden' }, chip: { position: 'absolute', left: 4 }, chipIn: { minWidth: 60, height: 38, borderRadius: 10, paddingHorizontal: 8, justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.78)' },
   top: { height: 48, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center' }, head: { height: HEAD, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 8 }, none: { color: C.faint, textAlign: 'center', marginTop: 60 },
-  tools: { position: 'absolute', right: 10, flexDirection: 'row', borderRadius: 22, backgroundColor: C.glass, paddingHorizontal: 4, height: 44, alignItems: 'center' }, value: { height: 32, minWidth: 54, borderRadius: 16, paddingHorizontal: 11, marginHorizontal: 3, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip },
-  word: { width: 54, fontSize: 12, fontWeight: '600', color: C.soft }, shaper: { position: 'absolute', left: 10, right: 10, borderRadius: 20, backgroundColor: C.glass, paddingLeft: 14, paddingRight: 4, paddingVertical: 4, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  tools: { position: 'absolute', right: 10, flexDirection: 'row', borderRadius: 22, paddingHorizontal: 4, height: 44, alignItems: 'center' }, value: { height: 32, minWidth: 54, borderRadius: 16, paddingHorizontal: 11, marginHorizontal: 3, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip },
+  word: { width: 54, fontSize: 12, fontWeight: '600', color: C.soft }, shaper: { position: 'absolute', left: 10, right: 10, borderRadius: 20, paddingLeft: 14, paddingRight: 4, paddingVertical: 4, flexDirection: 'row', alignItems: 'center', gap: 4 },
   pens: { flexDirection: 'row', gap: 6, paddingHorizontal: 14, paddingBottom: 8 }, penIn: { flex: 1, height: 36, borderRadius: 18, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip },
-  bottom: { flexDirection: 'row', gap: 8, marginHorizontal: 14, marginTop: 6, marginBottom: 8 }, how: { width: 58, height: 44, borderRadius: 22, flexDirection: 'row', gap: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: C.glass },
+  writeFlat: { height: 36, borderRadius: 18, flexGrow: 0, flexShrink: 0, flexBasis: 'auto', paddingHorizontal: 14 }, bottom: { flexDirection: 'row', gap: 8, marginHorizontal: 14, marginTop: 6, marginBottom: 8 }, how: { width: 58, height: 44, borderRadius: 22, flexDirection: 'row', gap: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: C.glass },
   write: { flex: 1, height: 44, borderRadius: 22, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: C.glass },
 });

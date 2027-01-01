@@ -200,7 +200,7 @@ bool parseHits(const std::string& text, std::vector<Hit>& out) {
   out.clear();
   for (size_t at = 0; at < text.size();) {
     const size_t end = text.find(';', at); if (end == std::string::npos) return false;
-    double v[8] = {0, 0, 0, 0, 48, 480, 0, 0}; const int got = std::sscanf(text.substr(at, end - at).c_str(), "%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7);
+    double v[8] = {0, 0, 0, 0, 48, 0, 0, 0}; const int got = std::sscanf(text.substr(at, end - at).c_str(), "%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7);
     if ((got != 4 && got != 6 && got != 8) || v[0] < 0 || v[1] < 1 || v[4] < 0 || v[5] < 0 || v[7] < 0) return false;
     out.push_back({int64_t(v[0]), int64_t(v[1]), std::clamp(v[2], -24.0, 24.0), float(v[3]), std::min<int64_t>(int64_t(v[4]), kRate * 10), std::min<int64_t>(int64_t(v[5]), kRate * 10), std::clamp(v[6], -24.0, 24.0), std::min<int64_t>(int64_t(v[7]), kRate * 4)}); at = end + 1;
   }
@@ -223,7 +223,7 @@ Treated playPhrase(const Phrase& p, const std::string& target, const std::functi
     const int ch = in.channels(); const int64_t n = in.frames(); one.assign(size_t(n * ch), 0.0f); in.read(0, one.data(), n);
     for (const Hit* h : hits) {
       // A note is held for its length and then rings on for as long as it goes out.
-      const int64_t whole = std::min({h->length + h->out, n, p.frames - h->at}), held = std::min(h->length, whole), in_ = std::min<int64_t>(h->in, std::max<int64_t>(1, held)), out_ = std::max<int64_t>(1, whole - held);
+      const int64_t whole = std::min({h->length + h->out, n, p.frames - h->at}), held = h->out > 0 ? std::min(h->length, whole) : whole - std::min<int64_t>(whole / 2, 480), in_ = std::min<int64_t>(h->in, std::max<int64_t>(1, held)), out_ = std::max<int64_t>(1, whole - held);
       const int64_t soft = std::min<int64_t>(whole / 2, 48);  // where the sound itself ends, never with a click
       double spot = 0;
       for (int64_t i = 0; i < whole; ++i) {

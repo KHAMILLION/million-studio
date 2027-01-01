@@ -22,6 +22,7 @@ import * as sc from '../ui/scene';
 import { Playhead } from '../ui/song';
 import { C, colorOfTrack } from '../ui/theme';
 import { clockText, RATE } from '../ui/time';
+import { useScreen } from '../ui/screen';
 import { LaneTools, TrackLane } from './Timeline';
 
 // Vocal Align: doubles, harmonies and ad-libs follow the words of the lead.
@@ -60,9 +61,10 @@ export function AlignPage() {
   const others = all.filter((t) => t.id !== lead?.id), on = others.filter((t) => !off.includes(t.id)), busy = share >= 0;
   const slider = (name: string, key: keyof Shares) => <View style={s.line}><Txt style={{ width: 78, fontWeight: '600' }}>{name}</Txt><View style={u.grow}><Slider calm disabled={busy} label={name} color={C.brand} value={shares[key]} rest={SHARES[key]} onChange={(n) => setLive({ [key]: n })} onDone={(n) => { setLive({}); setShares({ ...shares, [key]: Math.round(n * 100) / 100 }); }} /></View><Num plain disabled={busy} name={name} show={`${Math.round((live[key] ?? shares[key]) * 100)}%`} text={String(Math.round(shares[key] * 100))} note="In percent, from 0 to 100" onSet={(n) => setShares({ ...shares, [key]: Math.max(0, Math.min(1, n / 100)) })} style={s.number} /></View>;
   if (!lead || !others.length) return <View style={u.grow}><Head /><View style={s.empty}><Icon name="align" size={34} color={C.faint} /><Txt style={{ color: C.soft, textAlign: 'center', lineHeight: 22 }}>{lead ? 'Sing a double on another track' : 'There is no voice in this song yet'}</Txt><Button label="Record" icon="mic" onPress={() => st.set({ tab: 'tracks', panel: 'voice' })} /></View></View>;
+  const { wide: flat } = useScreen(), go = <Button kind="main" style={flat && { minHeight: 36, height: 36, borderRadius: 18, paddingHorizontal: 16, marginRight: 8 }} disabled={(!on.length && !one) || v.mode === 'recording'} label={one ? 'Align this clip' : on.length === 1 ? `Align ${on[0].name}` : `Align ${on.length} tracks`} onPress={() => { engine.feel('press'); void st.align(lead.id, one ? [one.track.id] : on.map((t) => t.id), shares, one?.region.id); }} />;
   return (
     <View style={u.grow}>
-      <Head><Ready kind="align" title="Vocal Align" items={ALIGNS} groups={['Doubles', 'Harmonies', 'Rap']} now={ALIGNS.find((x) => JSON.stringify(x.shares) === JSON.stringify(shares))?.id} disabled={busy} begin={() => { before.current = shares; }} run={(x) => setShares(x.shares)} drop={() => { if (before.current) setShares(before.current); }}
+      <Head extra={flat && !busy && !hand ? go : null}><Ready kind="align" title="Vocal Align" items={ALIGNS} groups={['Doubles', 'Harmonies', 'Rap']} now={ALIGNS.find((x) => JSON.stringify(x.shares) === JSON.stringify(shares))?.id} disabled={busy} begin={() => { before.current = shares; }} run={(x) => setShares(x.shares)} drop={() => { if (before.current) setShares(before.current); }}
           own={(o) => ({ id: o.id, name: o.name, note: '', group: 'Mine', own: true, shares: o.data as Shares })} mine={() => shares} /></Head>
       <KeptScroll id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 16 }}>
         <View>
@@ -83,10 +85,10 @@ export function AlignPage() {
           {mine && <Pair a="This clip" b="All of it" on={only} set={setOnly} />}{(v.asSung || others.some((t) => alignedTo(p, t))) && <Pair a="As sung" b="Aligned" on={v.asSung} set={(x) => st.hearSung(x)} />}</View>}
         <View style={s.card}>{slider('Timing', 'timing')}{slider('Pitch', 'pitch')}{slider('Loudness', 'loudness')}</View>
       </KeptScroll>
-      <View style={{ paddingHorizontal: 14, paddingVertical: 8 }}>
+      <View style={flat && !hand && !busy ? null : { paddingHorizontal: 14, paddingVertical: 8 }}>
         {hand ? <View style={[s.work, { paddingRight: 8, gap: 8 }]}><Txt lines={2} style={[u.grow, { fontSize: 13.5, fontWeight: '600' }]}>{hand.kind === 'pin' ? (hand.first ? `Now the line on the same word of ${all.find((t) => t.id === hand.id)?.name}` : `Put the line on the word of ${lead.name}`) : hand.first ? 'Now the line where it ends' : 'Put the line where it begins'}</Txt><Tap label="Here" onPress={() => void here()} style={s.here}><Txt style={{ fontWeight: '800', color: C.ink }}>Here</Txt></Tap><Bare icon="x" label="Not now" onPress={() => { engine.feel(); setHand(null); }} /></View>
           : busy ? <View style={s.work} accessible accessibilityLabel={`Aligning, ${Math.round(share * 100)}%`}><View style={[s.done, { width: `${Math.max(2, share * 100)}%` }]} /><Txt style={[u.grow, { fontWeight: '700' }]}>{`Listening to the words, ${Math.round(share * 100)}%`}</Txt><Bare icon="x" label="Stop aligning" onPress={st.alignCancel} /></View>
-          : <Button kind="main" disabled={(!on.length && !one) || v.mode === 'recording'} label={one ? 'Align this clip' : on.length === 1 ? `Align ${on[0].name}` : `Align ${on.length} tracks`} onPress={() => { engine.feel('press'); void st.align(lead.id, one ? [one.track.id] : on.map((t) => t.id), shares, one?.region.id); }} />}
+          : flat ? null : go}
       </View>
       <Menu pop onClose={() => setMenu('')} items={menu ? [
         ...(menu !== lead.id ? [{ label: 'Make this the lead', icon: 'star' as const, onPress: () => setLead(menu) }] : []),
@@ -100,7 +102,7 @@ export function AlignPage() {
 }
 /** Two ways, one of them on. */
 const Pair = ({ a, b, on, set }: { a: string; b: string; on: boolean; set: (a: boolean) => void }) => <View style={s.pair}>{([[a, true], [b, false]] as const).map(([name, x]) => <Tap key={name} label={name} on={on === x} onPress={() => { if (on !== x) { engine.feel(); set(x); } }} style={[s.half, on === x && { backgroundColor: C.white }]}><Txt lines={1} style={{ fontSize: 13, fontWeight: '600', color: on === x ? C.black : C.white }}>{name}</Txt></Tap>)}</View>;
-const Head = ({ children }: { children?: ReactNode }) => <View style={s.top}><Bare icon="back" label="Back" onPress={studio().back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Vocal Align</Txt><HelpMark id="align" />{children}</View>;
+const Head = ({ children, extra }: { children?: ReactNode; extra?: ReactNode }) => <View style={s.top}><Bare icon="back" label="Back" onPress={studio().back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Vocal Align</Txt>{extra}<HelpMark id="align" />{children}</View>;
 
 const s = StyleSheet.create({
   mark: { height: 28, borderRadius: 14, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: C.chip }, here: { height: 36, borderRadius: 18, paddingHorizontal: 18, justifyContent: 'center', backgroundColor: C.brand }, pair: { flex: 1, height: 36, borderRadius: 18, flexDirection: 'row', backgroundColor: C.chip, padding: 3 }, half: { flex: 1, borderRadius: 15, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },

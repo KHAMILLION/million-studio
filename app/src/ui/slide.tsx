@@ -6,14 +6,14 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Animated, Easing, PanResponder, StyleSheet, View } from 'react-native';
 
 import { studio } from '../studio';
-import { useComing } from './come';
+import { spring, useComing } from './come';
 import { C } from './theme';
 import { useScreen } from './screen';
 
 // Things that follow the finger: panels slide down and away, the mixer slides
 // in and out from the side.
 
-const go = (v: Animated.Value, toValue: number, done?: () => void, duration = 190) => Animated.timing(v, { toValue, duration, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(({ finished }) => { if (finished) done?.(); });
+const go = (v: Animated.Value, toValue: number, done?: () => void, duration = 190) => (toValue === 0 ? spring(v, 0, 260) : Animated.timing(v, { toValue, duration, easing: Easing.out(Easing.cubic), useNativeDriver: true })).start(({ finished }) => { if (finished) done?.(); });
 
 const PanelContext = createContext<() => void>(() => {});
 /** Slides the panel away. For its close button. */

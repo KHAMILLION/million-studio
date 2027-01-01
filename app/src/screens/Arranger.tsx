@@ -16,6 +16,7 @@ import { Icon } from '../ui/icons';
 import { KeptScroll } from '../ui/keep';
 import { AskName, Bare, Button, Dots, Menu, MenuButton, Tap, Txt, u } from '../ui/parts';
 import { Ready } from '../ui/Ready';
+import { useScreen } from '../ui/screen';
 import { C, shade } from '../ui/theme';
 import { clockText } from '../ui/time';
 import { AskBars, Length } from './Bars';
@@ -56,9 +57,11 @@ export function ArrangerPage() {
     </Animated.View>;
   };
   const orders = ordersOf(p), open = openOrder(p), choose = (go: () => void) => () => { if (!chosenAt.length) { st.say('Tap the parts you want first'); return; } go(); };
+  const { wide: flat } = useScreen(), foot = picked ? <View style={s.bar}><Txt style={[u.grow, { fontSize: 14, fontWeight: '600', color: C.soft }]}>{chosenAt.length ? `${chosenAt.length} chosen` : 'Tap the parts'}</Txt><Bare icon="copy" label="Copy them with the music" onPress={choose(() => st.copyMusic(chosenAt))} /><Bare icon="dup" label="Repeat them behind" onPress={choose(() => st.arrange(repeatMany(p, chosenAt), 'Repeated parts of the song'))} /><Bare icon="trash" label="Take them out" onPress={choose(() => { if (chosenAt.length >= list.length) { st.say('One part has to stay'); return; } st.arrange(removeMany(p, chosenAt), 'Took out parts of the song'); setPicked([]); })} /><Bare icon="check" label="Done" onPress={() => { engine.feel(); setPicked(null); }} /></View>
+        : <View style={[s.foot, flat && s.footUp]}>{list.length > 1 && <Button icon="choose" label="Choose" style={flat ? s.low : u.grow} disabled={busy} onPress={() => { engine.feel(); setPicked([]); }} />}<Button kind={p.parts?.length ? 'glass' : 'main'} icon="plus" label="New part" style={flat ? s.low : u.grow} disabled={busy} onPress={() => setAdding(true)} /></View>;
   return (
     <View style={u.grow}>
-      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Arranger</Txt><HelpMark id="arranger" /><Ready kind="structures" title="Arranger" items={STRUCTURES} groups={STRUCTURE_GROUPS} what="Chose a structure" disabled={busy} put={(q, x) => structure(q, x)} /></View>
+      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Arranger</Txt>{flat && !picked && foot}<HelpMark id="arranger" /><Ready kind="structures" title="Arranger" items={STRUCTURES} groups={STRUCTURE_GROUPS} what="Chose a structure" disabled={busy} put={(q, x) => structure(q, x)} /></View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 7, paddingHorizontal: 14, paddingBottom: 8, alignItems: 'center' }}>
         {orders.map((x) => { const on = x === open; return on ? <MenuButton key={x.id} on label={`${x.name}, open. Options`} onPress={() => setOrderMenu(x.id)} style={[s.order, { backgroundColor: C.white }]}><Txt lines={1} style={{ fontSize: 13, fontWeight: '700', color: C.black }}>{x.name}</Txt><Icon name="chev" size={11} color={C.black} /></MenuButton> : <Tap key={x.id} label={`Open ${x.name}`} disabled={busy} onPress={() => { setPicked(null); st.openOrder(x.id); }} style={s.order}><Txt lines={1} style={{ fontSize: 13, fontWeight: '600' }}>{x.name}</Txt></Tap>; })}
         <Tap label="Try another order" disabled={busy || !list.length} onPress={() => { setPicked(null); st.newOrder(); }} style={s.order}><Icon name="plus" size={14} />{!orders.length && <Txt style={{ fontSize: 13, fontWeight: '600' }}>Try another order</Txt>}</Tap>
@@ -68,8 +71,7 @@ export function ArrangerPage() {
           {held < 0 && !picked && list.map((x, i) => <View key={x.key} style={{ position: 'absolute', right: 2, top: i * STEP, height: HIGH, justifyContent: 'center' }}><Dots label={`Options for ${x.name || 'the part without a name'}`} size={17} color={C.soft} onPress={() => setMenu(i)} /></View>)}</View>
           : <View style={s.empty}><Icon name="blocks" size={34} color={C.faint} /><Txt style={{ color: C.soft }}>No song parts yet</Txt></View>}
       </KeptScroll>
-      {picked ? <View style={s.bar}><Txt style={[u.grow, { fontSize: 14, fontWeight: '600', color: C.soft }]}>{chosenAt.length ? `${chosenAt.length} chosen` : 'Tap the parts'}</Txt><Bare icon="copy" label="Copy them with the music" onPress={choose(() => st.copyMusic(chosenAt))} /><Bare icon="dup" label="Repeat them behind" onPress={choose(() => st.arrange(repeatMany(p, chosenAt), 'Repeated parts of the song'))} /><Bare icon="trash" label="Take them out" onPress={choose(() => { if (chosenAt.length >= list.length) { st.say('One part has to stay'); return; } st.arrange(removeMany(p, chosenAt), 'Took out parts of the song'); setPicked([]); })} /><Bare icon="check" label="Done" onPress={() => { engine.feel(); setPicked(null); }} /></View>
-        : <View style={{ flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingVertical: 8 }}>{list.length > 1 && <Button icon="choose" label="Choose" style={u.grow} disabled={busy} onPress={() => { engine.feel(); setPicked([]); }} />}<Button kind={p.parts?.length ? 'glass' : 'main'} icon="plus" label="New part" style={u.grow} disabled={busy} onPress={() => setAdding(true)} /></View>}
+      {(!flat || !!picked) && foot}
       <PartsMenu open={adding} fresh behind onClose={() => setAdding(false)} />
       <Menu pop title={chosen?.name} onClose={() => setMenu(-1)} items={chosen ? [
         { label: 'Copy with the music', icon: 'copy', onPress: () => st.copyMusic([menu]) },
@@ -93,5 +95,5 @@ export function ArrangerPage() {
 
 const s = StyleSheet.create({
   top: { height: 48, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center' }, row: { position: 'absolute', left: 0, right: 0, height: HIGH, borderRadius: 16, overflow: 'hidden', backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', gap: 12 }, empty: { alignItems: 'center', gap: 12, paddingVertical: 70 },
-  order: { height: 32, maxWidth: 160, borderRadius: 16, paddingHorizontal: 13, flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: C.chip }, check: { width: 22, height: 22, borderRadius: 7, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip }, bar: { height: 50, borderRadius: 25, marginHorizontal: 14, marginVertical: 8, paddingLeft: 18, paddingRight: 4, flexDirection: 'row', alignItems: 'center', backgroundColor: C.glass },
+  foot: { flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingVertical: 8 }, footUp: { paddingHorizontal: 0, paddingVertical: 0, marginRight: 8, gap: 8 }, low: { minHeight: 36, height: 36, borderRadius: 18, paddingHorizontal: 14 }, order: { height: 32, maxWidth: 160, borderRadius: 16, paddingHorizontal: 13, flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: C.chip }, check: { width: 22, height: 22, borderRadius: 7, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip }, bar: { height: 50, borderRadius: 25, marginHorizontal: 14, marginVertical: 8, paddingLeft: 18, paddingRight: 4, flexDirection: 'row', alignItems: 'center', backgroundColor: C.glass },
 });

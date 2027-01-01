@@ -29,7 +29,7 @@ import { useScreen } from '../ui/screen';
 
 const HIGH = 40, STEP = 50;
 export function RoutingPage() {
-  const v = useStudio(), st = studio(), p = v.project, { width } = useScreen(), W = width - 28, chosen = p.tracks.find((t) => t.id === v.trackId), [menu, setMenu] = useState('');
+  const v = useStudio(), st = studio(), p = v.project, { width, wide: flat } = useScreen(), W = (flat ? Math.round(width * 0.56) : width) - 28, chosen = p.tracks.find((t) => t.id === v.trackId), [menu, setMenu] = useState('');
   const sounds = soundTracks(p), groups = groupsOf(p), shared = sharedOf(p), wide = Math.floor(W * 0.29), two = Math.floor(W * 0.36), three = W - wide, right = groups.length + shared.length, rows = Math.max(sounds.length, right, 1), high = rows * STEP;
   // The middle column stands beside the middle of the tracks.
   const lift = Math.max(0, (Math.max(sounds.length, 1) - right) / 2) * STEP, place = new Map<string, { x: number; y: number }>();
@@ -83,6 +83,7 @@ export function RoutingPage() {
   return (
     <View style={u.grow}>
       <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Routing</Txt><HelpMark id="routing" /><Ready kind="ways" title="Routing" items={SETUPS} groups={SETUP_GROUPS} what="Chose a set-up" disabled={v.mode === 'recording'} put={(q, x) => x.make(q)} /><AddWay /></View>
+      <View style={[u.grow, flat && { flexDirection: 'row' }]}>
       <KeptScroll id={placeName(v)} scrollEnabled={!live} showsVerticalScrollIndicator={false} style={u.grow} contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 16 }}>
         <View style={{ height: high, width: W }}>
           <Svg width={W} height={high} style={StyleSheet.absoluteFill}>{wires.sort((a, b) => Number(a.on) - Number(b.on)).map((w, i) => <Path key={i} d={w.d} stroke={w.off ? '#5A605A' : w.color} strokeOpacity={w.off ? (w.on ? 0.8 : 0.35) : v.way ? (v.way.from === w.from && v.way.to === w.to ? 1 : 0.14) : w.on ? 1 : 0.22} strokeWidth={v.way && v.way.from === w.from && v.way.to === w.to ? 3.4 : w.on ? 2.2 : 1.6} strokeDasharray={w.off ? [1, 7] : w.share ? (w.before ? [9, 5] : [4, 5]) : undefined} strokeLinecap={w.off ? 'round' : 'butt'} fill="none" />)}{live && <Path d={wire(place.get(live.from)!, live.over ? (live.over === WHOLE ? whole : place.get(live.over)!) : { x: live.x, y: live.y - HIGH / 2 })} stroke={colorOfTrack(p.tracks.find((t) => t.id === live.from))} strokeWidth={3} strokeLinecap="round" fill="none" />}</Svg>
@@ -91,8 +92,9 @@ export function RoutingPage() {
           <View {...hands} collapsable={false} style={StyleSheet.absoluteFill} />
         </View>
       </KeptScroll>
-      {chosen && <View style={s.card}><View style={{ flexDirection: 'row', alignItems: 'center', height: 40 }}><View style={{ width: 9, height: 9, borderRadius: 5, marginRight: 9, backgroundColor: colorOfTrack(chosen) }} /><Txt lines={1} style={[u.grow, { fontSize: 16, fontWeight: '700' }]}>{chosen.name}</Txt><View style={{ marginRight: -10 }}><Dots label={`Options for ${chosen.name}`} size={18} onPress={() => setMenu(chosen.id)} /></View></View>
-        <ScrollView style={{ maxHeight: 190 }} showsVerticalScrollIndicator={false}><Ways track={chosen} /></ScrollView></View>}
+      {chosen && <View style={[s.card, flat && { width: Math.round(width * 0.44) - 14, marginLeft: 0, alignSelf: 'flex-start', maxHeight: '97%' }]}><View style={{ flexDirection: 'row', alignItems: 'center', height: 40 }}><View style={{ width: 9, height: 9, borderRadius: 5, marginRight: 9, backgroundColor: colorOfTrack(chosen) }} /><Txt lines={1} style={[u.grow, { fontSize: 16, fontWeight: '700' }]}>{chosen.name}</Txt><View style={{ marginRight: -10 }}><Dots label={`Options for ${chosen.name}`} size={18} onPress={() => setMenu(chosen.id)} /></View></View>
+        <ScrollView style={flat ? { flexShrink: 1 } : { maxHeight: 190 }} showsVerticalScrollIndicator={false}><Ways track={chosen} /></ScrollView></View>}
+      </View>
       <TrackMenu trackId={menu} onClose={() => setMenu('')} />
       {wireMenu && <WireMenu way={wireMenu} onClose={() => setWireMenu(null)} />}
     </View>

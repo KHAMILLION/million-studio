@@ -2,10 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { version } from '../package.json';
 import { Asset as BundledFile } from 'expo-asset';
 
 import { addFix, addTrack, setRegion, addImport, addRounds, addTake, regions, silentPart, treatRegion, UNTREATED, songLength, vocalIndex } from './edit';
-import { addEffect, applyPreset, freshParams, paramsFor, PRESETS, UNITS } from './effects';
+import { addEffect, applyPreset, freshParams, paramsFor, MOST_UNITS, PRESETS, UNITS } from './effects';
 import { engine, LEVELS, suggestedLevel, type Level, type Status } from './engine';
 import { createProject, engineEffects, FADE_SHAPES, newTrack, toEngineSong, type Project } from './format';
 import { MOVES, voiceOf } from './ready';
@@ -196,7 +197,9 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     // The same while it plays: other lines, other ways and another ear, all without a stop.
     p = addShared(p, 'echo', beat)!.project; p = addEffect(p, beat, UNITS.find((x) => x.id === 'comp')!)!.project;
     await load(p); await engine.play(0); await wait(700);
-    const ok = [engine.setLanes(0, [{ target: 'gain', points: '0,-3,0;' }]), engine.setRoute(0, -1, []), engine.setKey(0, p.tracks[0].effects.length - 1, 1), engine.holdKnob(0, 'gain'), engine.setTrackGain(0, 0.5), engine.holdKnob(0, '')];
+    const ok = [engine.setLanes(0, [{ target: 'gain', points: '0,-3,0;' }]), engine.setRoute(0, -1, []), engine.setKey(0, p.tracks[0].effects.length - 1, 1), engine.holdKnob(0, 'gain'), engine.setTrackGain(0, 0.5), engine.holdKnob(0, ''),
+      // Lines of the whole song, a share before the volume, and a way that leads nowhere.
+      engine.setLanes(-1, [{ target: 'gain', points: '0,-3,0;' }]), engine.holdKnob(-1, 'gain'), engine.holdKnob(-1, ''), engine.setRoute(0, -2, [{ to: p.tracks.length - 1, gain: 0.5, before: true }]), engine.setRoute(0, -1, []), engine.setLanes(-1, [])];
     await wait(900);
     const s = engine.status(); await engine.stop();
     return { pass: peaks[0] > 0.02 && peaks[1] < 0.0005 && peaks[2] > 0.02 && ok.every(Boolean) && s.missedFrames === 0 && s.state === 'playing', detail: `Loud, silent, loud: ${peaks.map((x) => x.toFixed(4)).join(', ')}. Changed live: ${ok.filter(Boolean).length} of ${ok.length}, ${s.missedFrames} missed frames` };
@@ -224,7 +227,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
   await check('Every Milli effect, and another preset without a gap', async () => {
     const id = project.tracks[0].id; let full = addTrack(project, newTrack('More', 'audio'));
     // A track holds twelve, so the others go onto the next ones.
-    UNITS.forEach((x, i) => { full = addEffect(full, [id, full.tracks[1].id, full.tracks[full.tracks.length - 1].id][Math.floor(i / 10)], x)!.project; });
+    UNITS.forEach((x, i) => { full = addEffect(full, [id, full.tracks[1].id, full.tracks[full.tracks.length - 1].id][Math.floor(i / MOST_UNITS)], x)!.project; });
     await load(full);
     await engine.play(0); await wait(900);
     const comp = UNITS.findIndex((x) => x.id === 'comp');
@@ -462,7 +465,7 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
 
   deleteProject(project.id);
   return {
-    app: '0.17.0', when: new Date().toISOString(), phone, level, seconds: options.seconds,
+    app: version, when: new Date().toISOString(), phone, level, seconds: options.seconds,
     checks, passed: checks.every((c) => c.pass),
   };
 }

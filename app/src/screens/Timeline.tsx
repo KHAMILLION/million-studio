@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useContext } from 'react';
 import { PanResponder, StyleSheet, View } from 'react-native';
 
 import { crossed, findRegion, framesPerBar, framesPerBeat, loopOf, moveRegion, moveRegionTo, moveRegions, reachOf, regions, rejoin, snapLine, splitRegion, treatmentOf, trimRegion, type Loop, type Region } from '../edit';
@@ -22,6 +22,7 @@ import { CLOCK_NAMES, clockIn, CLOCKS, RATE, type ClockKind } from '../ui/time';
 import { pullMixer } from '../ui/slide';
 import { gainText } from './ClipTool';
 import { Pinch, Playhead } from '../ui/song';
+import { BelowContext, Frost, Under } from '../ui/frost';
 import * as sc from '../ui/scene';
 import { useShapes } from '../ui/shapes';
 import { SongCanvas } from '../ui/SongCanvas';
@@ -148,7 +149,7 @@ const onPill = (x: number, takes: number): boolean => x > 0 && x < 54 + String(t
 
 export function Tracks() {
   const v = useStudio(), nav = useNav(), { width } = useScreen(), scale = v.zoom / RATE, middle = width / 2;
-  const [held, setHeld] = useState<Held | null>(null), [box, setBox] = useState<Box | null>(null), [scroll, setScroll] = useState(0), [tall, setTall] = useState(400), [across, setAcross] = useState(false), [trackMenu, setTrackMenu] = useState('');
+  const [held, setHeld] = useState<Held | null>(null), [box, setBox] = useState<Box | null>(null), [scroll, setScroll] = useState(0), [full, setTall] = useState(400), below = useContext(BelowContext), tall = full - below, [across, setAcross] = useState(false), [trackMenu, setTrackMenu] = useState('');
   // Groups and shared effects have no sound of their own, so they stand in the mixer and not here. They come last in the song, so a row is also the place of its track.
   const list = useMemo(() => soundTracks(v.project), [v.project]), rows = useMemo(() => list.map((t) => regions(v.project, t)), [v.project, list]);
   // The lines of a track stand right under it and move the next ones down.
@@ -270,7 +271,7 @@ export function Tracks() {
   }, []);
 
   const p = v.project, chosenRow = rows.findIndex((r) => r.some((x) => x.id === v.regionId)), chosen = chosenRow >= 0 ? rows[chosenRow].find((x) => x.id === v.regionId)! : null, many = new Set(v.many), lowest = rows.findLastIndex((r) => r.some((x) => many.has(x.id)));
-  const st = studio(), need = bottom + 130, high = Math.max(tall, need), empty = rows.every((r) => !r.length) && v.mode === 'stopped';
+  const st = studio(), need = bottom + 130, high = Math.max(full, need + below), empty = rows.every((r) => !r.length) && v.mode === 'stopped';
   // The tools stand under the chosen clip, or under the empty place where a copied clip can go.
   const toolRow = chosen ? chosenRow : many.size ? lowest : v.spot && v.copied && v.mode !== 'recording' ? list.findIndex((t) => t.id === v.trackId) : -1;
   let toolsTop = (tops[toolRow] ?? 0) + ROW - scroll + 6;
@@ -293,7 +294,7 @@ export function Tracks() {
   ), [p, rows, held, box, v.trackId, v.regionId, v.many, v.tool, v.fix, v.lines, seen, high]);
   return (
     <View style={s.area} onLayout={(e) => setTall(e.nativeEvent.layout.height)}>
-      <KeptScroll id={`song/${v.project.id}/tracks/`} scrollEnabled={!held && !across && need > tall} onScroll={(e) => setScroll(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} showsVerticalScrollIndicator={false} contentContainerStyle={{ height: high }}>
+      <Under id="tracks" style={u.grow}><KeptScroll id={`song/${v.project.id}/tracks/`} scrollEnabled={!held && !across && need > tall} onScroll={(e) => setScroll(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} showsVerticalScrollIndicator={false} contentContainerStyle={{ height: high }}>
         <View style={{ height: high }} {...hands} accessible accessibilityLabel={`Timeline with ${list.length} tracks`}>
           {list.map((t, i) => <View key={t.id} pointerEvents="none" style={[s.row, { top: tops[i] }, t.id === v.trackId && { backgroundColor: tint(colorOfTrack(t), 0.13) }]} />)}
           <SongCanvas style={{ position: 'absolute', left: 0, right: 0, top: 0, height: high }} scene={look} />
@@ -303,16 +304,16 @@ export function Tracks() {
         </View>
       </KeptScroll>
       {linesIn && <SongCanvas style={StyleSheet.absoluteFill} scene={sc.glow(C.brand)} />}
-      <Playhead needed={!!chosen || !!v.tool || toolRow >= 0} under={p.parts?.length ? 4 : 0} />
+      <Playhead needed={!!chosen || !!v.tool || toolRow >= 0} under={p.parts?.length ? 4 : 0} /></Under>
       {empty && <View pointerEvents="box-none" style={[s.empty, { top: Math.min(tall - 170, bottom + 90) }]}><View style={u.pair}><Button label="Import a beat" icon="note" onPress={() => st.importFile()} /><Button label="Record" icon="mic" onPress={() => { if (!p.tracks.some((t) => t.role === 'voice')) st.addVoice(); st.set({ panel: 'voice' }); }} /></View></View>}
       {(chosen || many.size > 0) && !held && !box && !v.tool && (
         <View style={[s.tools, { top: Math.max(4, toolsTop) }, clear]}>
-          <ClipButtons chosen={chosen} />
+          <Frost of="tracks" corner={22} /><ClipButtons chosen={chosen} />
         </View>
       )}
       <DotTools top={(id, target) => { const i = list.findIndex((t) => t.id === id), k = i < 0 ? -1 : linesOf(list[i]).indexOf(target), y = (tops[i] ?? 0) + ROW + k * LANE - scroll; return k < 0 ? null : y + LANE + 50 < tall ? y + LANE + 4 : y - 48; }} />
-      {!chosen && !many.size && toolRow >= 0 && !held && !v.tool && <View style={[s.tools, { top: Math.max(4, toolsTop) }, clear]}><Tap label="Paste at the line" onPress={st.paste} style={s.paste}><Icon name="put" color={C.brand} /><Txt style={{ fontWeight: '600', fontSize: 14 }}>Paste</Txt></Tap></View>}
-      {!empty && !v.tool && <View style={s.bring}><Round icon="note" label="Import a sound" size={46} onPress={() => st.importFile()} /></View>}
+      {!chosen && !many.size && toolRow >= 0 && !held && !v.tool && <View style={[s.tools, { top: Math.max(4, toolsTop) }, clear]}><Frost of="tracks" corner={22} /><Tap label="Paste at the line" onPress={st.paste} style={s.paste}><Icon name="put" color={C.brand} /><Txt style={{ fontWeight: '600', fontSize: 14 }}>Paste</Txt></Tap></View>}
+      {!empty && !v.tool && <View style={[s.bring, { bottom: 12 + below, borderRadius: 23 }]}><Frost of="tracks" corner={23} whole={C.glass} /><Round clear icon="note" label="Import a sound" size={46} onPress={() => st.importFile()} /></View>}
       <TrackMenu trackId={trackMenu} onClose={() => setTrackMenu('')} />
     </View>
   );
@@ -449,5 +450,5 @@ const s = StyleSheet.create({
   
   add: { position: 'absolute', left: 12 }, addButton: { width: 48, height: 48, borderRadius: 14, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
   
-  tools: { position: 'absolute', right: 10, flexDirection: 'row', borderRadius: 22, backgroundColor: C.glass, paddingHorizontal: 4, height: 44, alignItems: 'center' }, toolsHere: { position: 'relative', left: 0, right: 0, top: 0, alignSelf: 'center' }, paste: { height: 44, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 }, empty: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 14 }, bring: { position: 'absolute', right: 14, bottom: 12 },
+  tools: { position: 'absolute', right: 10, flexDirection: 'row', borderRadius: 22, paddingHorizontal: 4, height: 44, alignItems: 'center' }, toolsHere: { backgroundColor: C.glass, position: 'relative', left: 0, right: 0, top: 0, alignSelf: 'center' }, paste: { height: 44, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 }, empty: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 14 }, bring: { position: 'absolute', right: 14, bottom: 12 },
 });

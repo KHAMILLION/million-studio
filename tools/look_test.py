@@ -1,0 +1,38 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+"""The look on a new Android: glass needs Android 12, and the bent edge 13.
+Takes pictures, turns the phone on its side, and counts frames that came late
+while the song plays under glass. A virtual phone draws without a graphics
+chip, so the numbers only compare glass with no glass."""
+import os, re, sys, time
+from emulator_test import adb, bounds, note, shot, tap, LOST, PACKAGE
+
+def frames(name):
+    adb("shell", "dumpsys", "gfxinfo", PACKAGE, "reset", check=False); time.sleep(8)
+    t = adb("shell", "dumpsys", "gfxinfo", PACKAGE, check=False)
+    print(f"      {name}: " + ", ".join(" ".join(x.split()) for x in re.findall(r"^(?:Total frames rendered|Janky frames|50th percentile|90th percentile|50th gpu percentile|90th gpu percentile): .*$", t, re.M)))
+
+def main():
+    os.makedirs("build", exist_ok=True)
+    adb("shell", "wm", "size", "720x1600", check=False); adb("shell", "wm", "density", "320", check=False); time.sleep(5)
+    adb("install", "-r", "-g", sys.argv[1]); adb("logcat", "-c", check=False)
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "millionstudio-poc://voice", PACKAGE); time.sleep(25)
+    shot("look-0"); tap("Close panel", 3); shot("look-1-song"); tap("Play", 3); shot("look-2-playing"); frames("playing under glass")
+    x = bounds("Timeline with 2 tracks"); x = x if x != (0, 300, 1080, 1500) else bounds("Timeline with 1 tracks")
+    # A finger that rests on the song stops everything that plays, and it goes on afterwards.
+    tap("Stop", 1); adb("shell", "input", "tap", str((x[0] + x[2]) // 2 + 90), str(x[1] + 60)); time.sleep(2); shot("look-3-clip")
+    if tap("More for this clip", 3): shot("look-4-menu"); adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
+    tap("Mixer", 3); shot("look-5-mixer"); tap("Options for Whole song", 2); shot("look-6-mixer-menu"); adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Mixer", 2)
+    tap("Record. Hold for the ways to record", 1); time.sleep(4); shot("look-7-recording"); tap("Stop recording", 3)
+    adb("shell", "settings", "put", "system", "accelerometer_rotation", "0"); adb("shell", "settings", "put", "system", "user_rotation", "1"); time.sleep(5); shot("look-8-sideways")
+    note("The app turns with the phone", bounds("Leave the studio")[1] < 200)
+    tap("Mixer", 3); shot("look-9-sideways-mixer"); tap("Mixer", 2); tap("Advanced", 3); shot("look-10-sideways-advanced"); tap("Automation", 3); shot("look-11-sideways-automation")
+    adb("shell", "settings", "put", "system", "user_rotation", "0"); time.sleep(4); shot("look-12-upright"); note("And back", bounds("Automation") != (0, 300, 1080, 1500))
+    tap("Back", 2); tap("Routing", 3); shot("look-13-routing"); tap("Presets for Routing", 3); shot("look-14-presets"); tap("One reverb for all voices", 2); tap("Done", 2); shot("look-15-map")
+    tap("Tracks", 2); tap("Leave the studio", 4); shot("look-16-leaving"); tap("Save", 4, True); shot("look-17-home"); tap("Songs", 3); shot("look-18-songs")
+    crashed = [l for l in adb("logcat", "-d", "-v", "raw", check=False).splitlines() if "FATAL EXCEPTION" in l or "Fatal signal" in l]; print("\n".join(crashed[:10]))
+    note("Nothing crashed", not crashed)
+    return 1 if LOST or crashed else 0
+
+if __name__ == "__main__": sys.exit(main())
