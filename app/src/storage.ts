@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { learn, unheard } from './mods';
 import { Directory, File, Paths } from 'expo-file-system';
 
 import type { Preset } from './effects';
@@ -260,7 +261,14 @@ export function soundShape(p: Project, a: Asset): Promise<string> {
 
 const listening = new Map<string, Promise<unknown>>();
 /** Finds the notes in every tuned recording that was not listened to yet. Each one only once, and never two at a time. */
+/** Looks at the sounds that modulators follow, so their movement is known before the song plays. True when something was new. */
+export async function hearMods(p: Project): Promise<boolean> {
+  const all = unheard(p);
+  for (const id of all) { const a = p.assets.find((x) => x.id === id); if (!a) { learn(id, []); continue; } const t = await soundShape(p, a), out: number[] = []; for (let i = 0; i < t.length; i += 2) out.push((parseInt(t.slice(i, i + 2), 16) || 0) / 255); learn(id, out); }
+  return all.length > 0;
+}
 export async function findNotes(p: Project, begun?: () => void, all: Asset[] = toListenTo(p)): Promise<void> {
+  await hearMods(p);
   for (const a of all) {
     const uri = assetUri(p)(a), kept = sungUri(a, uri);
     ensure(new Directory(folder(p.id), 'cache'));

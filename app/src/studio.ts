@@ -564,6 +564,11 @@ export class Studio {
     if (!t) return;
     if (target.startsWith('tune/')) this.heardTune(p, [id]); else engine.setLanes(this.index(id), L.engineLanes(p, t));
   }
+  /** What moves the knobs of a track by itself. `live` while a finger moves: heard, but not saved yet. */
+  mods = (id: string, next: Project, what: string, live = false): void => {
+    if (!live) this.edit(next, what, { sound: false });
+    void S.hearMods(next).then(() => { if (live || this.view.project.tracks.some((t) => t.id === id) || id === L.WHOLE) this.hearLines(live ? next : this.view.project, id); }).catch(() => {});
+  };
   /** Puts points on a line. `live` while the finger moves: heard, but not saved yet. */
   line = (id: string, target: string, points: ReturnType<typeof L.pointsOf>, what: string, live = false): void => {
     const next = L.setPoints(this.view.project, id, target, points);

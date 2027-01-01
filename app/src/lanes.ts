@@ -9,6 +9,7 @@
 import { placeOf, typed, typedIn, unitOf, valueAt as knobValue } from './effects.ts';
 import { spread } from './curves.ts';
 import type { AudioClip, AutomationLane, AutomationPoint, Project, Track, Tune } from './format.ts';
+import { modLines } from './mods.ts';
 import { newId } from './format.ts';
 import { masterChain } from './master.ts';
 import { numbersOf, resting } from './tune.ts';
@@ -36,7 +37,7 @@ const whole = new WeakMap<Project['master'], Track>();
 /** The whole song as something that carries lines. It has no clips and stands in no list of tracks. */
 export function wholeOf(p: Project): Track {
   let t = whole.get(p.master);
-  if (!t) { t = { id: WHOLE, type: 'group', role: 'other', name: 'Whole song', color: '#C9CEC7', gainDb: p.master.gainDb, pan: 0, mute: false, solo: false, effects: [], automation: p.master.automation, clips: [], takeGroups: [] }; whole.set(p.master, t); }
+  if (!t) { t = { id: WHOLE, type: 'group', role: 'other', name: 'Whole song', color: '#C9CEC7', gainDb: p.master.gainDb, pan: 0, mute: false, solo: false, effects: [], automation: p.master.automation, ...(p.master.mods ? { mods: p.master.mods } : {}), clips: [], takeGroups: [] }; whole.set(p.master, t); }
   return t;
 }
 /** What a line belongs to: a track, or the whole song. */
@@ -55,6 +56,7 @@ export function targetsOf(p: Project, t: Track): Target[] {
     { id: 'gainDb', name: 'Volume', short: 'Volume', group: '', now: t.gainDb, ...volume },
     { id: 'pan', name: 'Left and right', short: 'Left, right', group: '', now: t.pan, ...even(-1, 1), ...within(-1, 1, 100), show: side },
   ];
+  for (const m of t.mods ?? []) if (m.kind === 'macro') out.push({ id: `mods/${m.id}/value`, name: m.name || 'Macro', short: m.name || 'Macro', group: 'Modulators', now: m.value, ...even(0, 1), ...within(0, 1, 100), show: pc });
   for (const s of t.sends ?? []) { const to = p.tracks.find((x) => x.id === s.to); if (to) out.push({ id: `sends/${s.to}`, name: `Into ${to.name}`, short: to.name, group: '', now: s.gainDb, ...volume }); }
   if (t.tune?.on) for (const k of TUNE) if (k.key !== 'voicesDb' || numbersOf(t.tune).layers.length) out.push({ id: `tune/${k.key}`, name: k.name, short: k.name, group: 'Milli Tune', now: t.tune[k.key], ...even(k.min, k.max), ...within(k.min, k.max, k.show(k.max).includes('%') ? 100 : 1), show: k.show });
   const seen = new Map<string, number>();
@@ -211,9 +213,9 @@ export function tidyLanes(p: Project): Project {
 export const renameLanes = (lanes: AutomationLane[], names: Map<string, string>): AutomationLane[] => lanes.map((l) => { const [what, id, key] = l.target.split('/'); return what === 'effects' ? { ...l, target: `effects/${names.get(id) ?? id}/${key}` } : l; });
 
 /** The effects of a copied track under names of their own, and its lines with them. */
-export function ownEffects(t: Track): Pick<Track, 'effects' | 'automation'> {
+export function ownEffects(t: Track): Pick<Track, 'effects' | 'automation' | 'mods'> {
   const names = new Map(t.effects.map((e) => [e.id, newId('fx')]));
-  return { effects: t.effects.map((e) => ({ ...e, id: names.get(e.id)! })), automation: renameLanes(t.automation, names) };
+  return { effects: t.effects.map((e) => ({ ...e, id: names.get(e.id)! })), automation: renameLanes(t.automation, names), ...(t.mods ? { mods: t.mods.map((m) => ({ ...m, knobs: m.knobs.map((k) => { const [what, id, key] = k.target.split('/'); return what === 'effects' ? { ...k, target: `effects/${names.get(id) ?? id}/${key}` } : k; }) })) } : {}) };
 }
 
 // ---- For the engine ----
@@ -232,8 +234,8 @@ export interface EngineLane { target: string; points: string }
 const row = (q: AutomationPoint) => `${q.frame},${num(q.value)},${q.curve === 'hold' ? 1 : 0};`;
 /** The lines of the whole song: its volume, and its mastering, which is a few effects behind each other. */
 function wholeLanes(p: Project): EngineLane[] {
-  const all = wholeTargets(p), f = p.master.finish;
-  return p.master.automation.flatMap((l): EngineLane[] => {
+  const all = wholeTargets(p), f = p.master.finish, moved = modLines(p, wholeOf(p));
+  return [...moved.map((l) => ({ target: 'gain', points: l.points.map(row).join('') })), ...p.master.automation.filter((l) => !moved.some((m) => m.target === l.target)).flatMap((l): EngineLane[] => {
     const g = all.find((x) => x.id === l.target);
     if (!g || !l.points.length) return [];
     if (l.target === 'gainDb') return [{ target: 'gain', points: pieces(spread(l.points, g), g).map(row).join('') }];
@@ -242,17 +244,18 @@ function wholeLanes(p: Project): EngineLane[] {
     // How loud it gets does not go in a straight line with the slider, so the way is made of small pieces.
     const db = (v: number) => masterChain({ ...f!, on: true, amount: v })[limiter].params.gainDb;
     return [{ target: `fx:${limiter}:gainDb`, points: pieces(spread(l.points, g), { ...g, straight: false }).map((q) => row({ ...q, value: db(q.value) })).join('') }];
-  });
+  })];
 }
 export function engineLanes(p: Project, t: Track): EngineLane[] {
-  if (!t.automation.length) return [];
+  if (!t.automation.length && !t.mods?.length) return [];
   if (t.id === WHOLE) return wholeLanes(p);
-  const all = targetsOf(p, t);
-  return t.automation.flatMap((l) => {
+  const all = targetsOf(p, t), moved = modLines(p, t);
+  // What a modulator moves comes as small pieces already, with the drawn line in it.
+  return [...moved.map((l) => ({ ...l, ready: true })), ...t.automation.filter((l) => !moved.some((m) => m.target === l.target)).map((l) => ({ ...l, ready: false }))].flatMap((l) => {
     const g = all.find((x) => x.id === l.target), [what, id, key] = l.target.split('/');
-    if (!g || !l.points.length || what === 'tune') return [];
+    if (!g || !l.points.length || what === 'tune' || what === 'mods') return [];
     const target = what === 'gainDb' ? 'gain' : what === 'pan' ? 'pan' : what === 'sends' ? `send:${(t.sends ?? []).findIndex((s) => s.to === id)}` : `fx:${t.effects.findIndex((e) => e.id === id)}:${key}`;
-    return [{ target, points: pieces(spread(l.points, g), g).map(row).join('') }];
+    return [{ target, points: (l.ready ? l.points : pieces(spread(l.points, g), g)).map(row).join('') }];
   });
 }
 /** What the lines on the autotune knobs make of one clip, in the frames of its sound. Empty without any. */

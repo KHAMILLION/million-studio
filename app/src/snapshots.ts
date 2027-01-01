@@ -15,8 +15,8 @@ export const KEPT: { id: Kept; name: string }[] = [{ id: 'volume', name: 'Volume
 export const ALL_KEPT: Kept[] = KEPT.map((x) => x.id);
 export const snapshotsOf = (p: Project): Snapshot[] => p.snapshots ?? [];
 const put = (p: Project, list: Snapshot[]): Project => { const { snapshots: _s, ...rest } = p; return list.length ? { ...rest, snapshots: list } : rest; };
-const of = (t: Track): SnapshotTrack => JSON.parse(JSON.stringify({ id: t.id, gainDb: t.gainDb, pan: t.pan, mute: t.mute, solo: t.solo, effects: t.effects, effectsOff: t.effectsOff, blend: t.blend, preset: t.preset, tune: t.tune, type: t.type, name: t.name, color: t.color, out: t.out, outOff: t.outOff, sends: t.sends, automation: t.automation }));
-const look = (p: Project): Pick<Snapshot, 'master' | 'tracks'> => ({ master: JSON.parse(JSON.stringify({ gainDb: p.master.gainDb, finish: p.master.finish, automation: p.master.automation })), tracks: p.tracks.map(of) });
+const of = (t: Track): SnapshotTrack => JSON.parse(JSON.stringify({ id: t.id, gainDb: t.gainDb, pan: t.pan, mute: t.mute, solo: t.solo, effects: t.effects, effectsOff: t.effectsOff, blend: t.blend, preset: t.preset, mods: t.mods, tune: t.tune, type: t.type, name: t.name, color: t.color, out: t.out, outOff: t.outOff, sends: t.sends, automation: t.automation }));
+const look = (p: Project): Pick<Snapshot, 'master' | 'tracks'> => ({ master: JSON.parse(JSON.stringify({ gainDb: p.master.gainDb, finish: p.master.finish, automation: p.master.automation, mods: p.master.mods })), tracks: p.tracks.map(of) });
 export function keepMix(p: Project, now = new Date()): { project: Project; id: string } {
   const list = snapshotsOf(p), names = new Set(list.map((x) => x.name));
   let n = list.length + 1;
@@ -47,7 +47,7 @@ export function recallMix(p: Project, id: string, what: Kept[] = ALL_KEPT, only 
     if (!k || (only && t.id !== only)) return t;
     let n: Track = { ...t, automation: lines(t.automation, k.automation) };
     if (has('volume')) n = { ...n, gainDb: k.gainDb, pan: k.pan, mute: k.mute, solo: k.solo };
-    if (has('effects')) n = { ...without(n, 'effectsOff', 'blend', 'preset'), effects: copy(k.effects), ...some({ effectsOff: k.effectsOff, blend: k.blend, preset: copy(k.preset) }) };
+    if (has('effects')) n = { ...without(n, 'effectsOff', 'blend', 'preset', 'mods'), effects: copy(k.effects), ...some({ mods: copy(k.mods), effectsOff: k.effectsOff, blend: k.blend, preset: copy(k.preset) }) };
     // Notes placed by hand belong to the singing, not to the mix.
     if (has('tune')) n = { ...without(n, 'tune'), ...some({ tune: k.tune ? { ...copy(k.tune), edits: t.tune?.edits ?? k.tune.edits } : t.tune?.edits.length ? { ...t.tune, on: false } : undefined }) };
     // A mix from before there were ways in it says nothing about them.
@@ -56,14 +56,14 @@ export function recallMix(p: Project, id: string, what: Kept[] = ALL_KEPT, only 
   });
   if (only) return settleRoutes({ ...p, tracks });
   const master = { ...p.master, automation: lines(p.master.automation, s.master.automation), ...(has('volume') ? { gainDb: s.master.gainDb } : {}) };
-  return settleRoutes({ ...p, tracks, master: has('effects') ? { ...without(master, 'finish'), ...some({ finish: copy(s.master.finish) }) } as Project['master'] : master });
+  return settleRoutes({ ...p, tracks, master: has('effects') ? { ...without(master, 'finish', 'mods'), ...some({ finish: copy(s.master.finish), mods: copy(s.master.mods) }) } as Project['master'] : master });
 }
 /** Does the song sound like this one right now? */
 export function isMix(p: Project, id: string): boolean {
   const s = snapshotsOf(p).find((x) => x.id === id), now = look(p);
   if (!s || s.tracks.length !== p.tracks.length) return false;
   // Names and colours are not heard. What an older mix does not know does not count either.
-  const sign = (x: Pick<Snapshot, 'master' | 'tracks'>, old: boolean) => JSON.stringify([x.master.gainDb, x.master.finish ?? 0, old ? 0 : x.master.automation ?? [], [...x.tracks].sort((a, b) => (a.id < b.id ? -1 : 1)).map(({ name: _n, color: _c, type: _t, out, outOff, sends, automation, ...t }) => [t, ...(old ? [] : [out, outOff, sends, automation])])]);
+  const sign = (x: Pick<Snapshot, 'master' | 'tracks'>, old: boolean) => JSON.stringify([x.master.gainDb, x.master.finish ?? 0, old ? 0 : x.master.automation ?? [], x.master.mods ?? 0, [...x.tracks].sort((a, b) => (a.id < b.id ? -1 : 1)).map(({ name: _n, color: _c, type: _t, out, outOff, sends, automation, ...t }) => [t, ...(old ? [] : [out, outOff, sends, automation])])]);
   const old = s.tracks.some((t) => !t.type);
   return sign(now, old) === sign({ master: s.master, tracks: s.tracks }, old);
 }

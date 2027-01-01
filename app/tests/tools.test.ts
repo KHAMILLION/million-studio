@@ -4,8 +4,10 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addImport, findRegion, regions, setTempo, unusedSounds } from '../src/edit.ts';
-import { createProject, parseProject } from '../src/format.ts';
+import { addImport, copyTrack, findRegion, regions, setTempo, unusedSounds } from '../src/edit.ts';
+import { createProject, parseProject, type Project } from '../src/format.ts';
+import { engineLanes, pointsOf, setPoints, targetOf, valueOn, WHOLE, wholeOf } from '../src/lanes.ts';
+import * as MO from '../src/mods.ts';
 import * as SL from '../src/slicer.ts';
 import * as WA from '../src/warp.ts';
 
@@ -46,4 +48,28 @@ test('time warp: in the song the clip gets the new sound, and the first one come
   const w = { ...a, id: 'a2', file: 'audio/a2.wav', frames: 192000, warp: { asset: 'a1', from: 0, length: 96000, marks: [{ at: 25000, to: 24000 }], kind: 'song' as const, beat: 120, bpm: 60 } }; p = setTempo(p, 60); const n = WA.layWarp(p, r, w), f = findRegion(n, r)!.region; assert.equal(f.end - f.start, 192000); assert.equal(f.clips.length, 1); parseProject(JSON.stringify(n));
   assert.equal(WA.pieceFor(n, r)!.asset.id, 'a1'); assert.equal(WA.behindTempo(n).length, 0); assert.equal(WA.behindTempo(setTempo(n, 90)).length, 1); assert.deepEqual(unusedSounds(n).map((x) => x.id), []); const back = WA.unwarp(n, r); assert.equal(findRegion(back, r)!.region.end, 96000); assert.deepEqual(unusedSounds(back).map((x) => x.id), ['a2']);
   assert.throws(() => parseProject(JSON.stringify({ ...n, assets: n.assets.map((x) => (x.warp ? { ...x, warp: { ...x.warp, marks: [{ at: 5, to: 9 }, { at: 4, to: 20 }] } } : x)) })));
+});
+
+// ---- Modulators ----
+const modSong = (): Project => { let p = createProject('m'); p = addImport(p, { id: 'b', file: 'audio/b.wav', kind: 'import', name: 'Beat', channels: 2, frames: 480000, sampleRate: 48000 }, 'beat'); return setTempo(p, 120); };
+test('modulators: they move a knob in time, on top of a drawn line, and the engine gets one line', () => {
+  let p = modSong(); const id = p.tracks[0].id, r = MO.putReady(p, id, MO.READY_MODS.find((x) => x.id === 'pump')!); assert.ok(typeof r !== 'string'); p = r.project; parseProject(JSON.stringify(p));
+  const line = MO.modLines(p, p.tracks[0]); assert.equal(line.length, 1); const at = (f: number) => valueOn(line[0].points, f); assert.ok(at(24000 * 3 + 200) < -6, String(at(72200))); assert.ok(at(24000 * 3 + 22000) > -1); assert.ok(line[0].points.every((q, i, a) => !i || q.frame > a[i - 1].frame));
+  const e = engineLanes(p, p.tracks[0]); assert.equal(e.length, 1); assert.equal(e[0].target, 'gain');
+  const drawn = setPoints(p, id, 'gainDb', [{ frame: 0, value: -12, curve: 'linear' }]); assert.ok(valueOn(MO.modLines(drawn, drawn.tracks[0])[0].points, 24000 * 3 + 23000) < -11); assert.equal(engineLanes(drawn, drawn.tracks[0]).length, 1);
+  const off = MO.changeMod(p, id, r.mod, { on: false }); assert.equal(engineLanes(off, off.tracks[0]).length, 0);
+  const l = MO.toLine(p, id, r.mod, 'gainDb'); assert.equal(MO.modsOf(l, id)[0].knobs.length, 0); assert.ok(Math.abs(valueOn(pointsOf(l.tracks[0], 'gainDb'), 72000 + 3000) - at(75000)) < 1.5); parseProject(JSON.stringify(l));
+});
+test('modulators: every ready one works, always the same way, and stays small however fast and long', () => {
+  let p = modSong(); p = addImport(p, { id: 'v', file: 'audio/v.wav', kind: 'recording', name: 'Vocal', channels: 1, frames: 48000 * 280, sampleRate: 48000 }, 'voice'); const id = p.tracks[0].id, whole = WHOLE;
+  for (const x of MO.READY_MODS) { const r = MO.putReady(p, id, x); assert.ok(typeof r !== 'string', x.id); MO.learn('b', Array.from({ length: 2000 }, (_, i) => (i % 400 < 200 ? 0.5 : 0))); MO.learn('v', Array.from({ length: 56000 }, (_, i) => (i % 800 < 400 ? 0.6 : 0))); parseProject(JSON.stringify(r.project)); const t = r.project.tracks[0], a = MO.modLines(r.project, t); if (x.mod.kind !== 'macro') { assert.ok(a.length === x.knobs.length && a[0].points.length > 2, x.id); } assert.deepEqual(a, MO.modLines(JSON.parse(JSON.stringify(r.project)), t), x.id); }
+  const voice = p.tracks[1].id, fast = MO.putReady(p, voice, { ...MO.READY_MODS.find((x) => x.id === 'gate')!, mod: { kind: 'wave', wave: 'sine', rate: 8 } }); assert.ok(typeof fast !== 'string'); const n = MO.modLines(fast.project, fast.project.tracks[1])[0].points.length; assert.ok(n < 26000 && n > 5000, String(n));
+  const w = MO.putReady(p, whole, MO.READY_MODS[0]); assert.ok(typeof w !== 'string'); assert.equal(engineLanes(w.project, wholeOf(w.project))[0].target, 'gain'); assert.equal(typeof MO.putReady(p, whole, MO.READY_MODS.find((x) => x.id === 'wobble')!), 'string');
+});
+test('modulators: what follows a voice steps back while it sings, and a macro can be moved by a line', () => {
+  let p = modSong(); p = addImport(p, { id: 'v2', file: 'audio/v2.wav', kind: 'recording', name: 'Vocal', channels: 1, frames: 480000, sampleRate: 48000 }, 'voice'); const id = p.tracks[0].id; assert.equal(MO.unheard(p).length, 0);
+  const r = MO.putReady(p, id, MO.READY_MODS.find((x) => x.id === 'duckvoice')!); assert.ok(typeof r !== 'string'); assert.deepEqual(MO.unheard(r.project), ['v2']); MO.learn('v2', Array.from({ length: 2000 }, (_, i) => (i >= 400 && i < 1200 ? 0.5 : 0))); const q = JSON.parse(JSON.stringify(r.project)) as Project, a = MO.modLines(q, q.tracks[0])[0].points; assert.ok(valueOn(a, 48000) > -0.5); assert.ok(valueOn(a, 240000) < -3, String(valueOn(a, 240000))); assert.ok(valueOn(a, 460000) > -1);
+  const b = MO.putReady(p, id, MO.READY_MODS.find((x) => x.id === 'build')!); assert.ok(typeof b !== 'string'); const t = b.project.tracks[0]; assert.ok(targetOf(b.project, t, `mods/${b.mod}/value`)); const m = setPoints(b.project, id, `mods/${b.mod}/value`, [{ frame: 0, value: 0, curve: 'linear' }, { frame: 240000, value: 1, curve: 'linear' }]), lane = engineLanes(m, m.tracks[0]); assert.equal(lane.length, 3); assert.ok(lane.some((l) => l.target.endsWith(':sweep')));
+  const c = copyTrack(m, id), e = c.tracks.find((x) => x.id !== id && x.mods)!; assert.ok(e.mods![0].knobs.every((k) => !k.target.startsWith('effects') || e.effects.some((f) => k.target.includes(f.id))));
+  assert.throws(() => parseProject(JSON.stringify({ ...m, tracks: m.tracks.map((x) => (x.mods ? { ...x, mods: [{ ...x.mods[0], phase: 9 }] } : x)) })));
 });

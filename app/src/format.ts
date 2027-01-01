@@ -111,8 +111,8 @@ export interface TimeFx { id: string; track: string; kind: string; startFrame: n
 /** The mixer as it stood at a moment, see snapshots.ts. */
 /** Another order of the same song. The one that is open has nothing in `held`, because it is the song itself. */
 export interface SongOrder { id: string; name: string; held?: { tracks: { id: string; clips: (AudioClip | MidiClip)[]; takeGroups: TakeGroup[]; automation: AutomationLane[] }[]; parts?: SongPart[]; timeFx?: TimeFx[]; lines: AutomationLane[] } }
-export interface SnapshotTrack { /** Since 0.16: what it is, so a group or a shared effect that was deleted can come back, where it goes, and its lines. */ type?: Track['type']; name?: string; color?: string; out?: string; outOff?: boolean; sends?: Send[]; automation?: AutomationLane[]; id: string; gainDb: number; pan: number; mute: boolean; solo: boolean; effects: Effect[]; effectsOff?: boolean; blend?: number; preset?: { id: string; edited?: boolean }; tune?: Tune }
-export interface Snapshot { id: string; name: string; note?: string; at: string; master: { gainDb: number; finish?: Finish; automation?: AutomationLane[] }; tracks: SnapshotTrack[] }
+export interface SnapshotTrack { mods?: Mod[]; /** Since 0.16: what it is, so a group or a shared effect that was deleted can come back, where it goes, and its lines. */ type?: Track['type']; name?: string; color?: string; out?: string; outOff?: boolean; sends?: Send[]; automation?: AutomationLane[]; id: string; gainDb: number; pan: number; mute: boolean; solo: boolean; effects: Effect[]; effectsOff?: boolean; blend?: number; preset?: { id: string; edited?: boolean }; tune?: Tune }
+export interface Snapshot { id: string; name: string; note?: string; at: string; master: { gainDb: number; finish?: Finish; automation?: AutomationLane[]; mods?: Mod[] }; tracks: SnapshotTrack[] }
 /** What was set by hand for Vocal Align: a word of this track that belongs to a word of the lead, and places that stay as they were sung. Both are places in the recordings, so they go along with their clips. */
 export interface AlignMarks { pins: { guide: Spot; voice: Spot }[]; leave: { asset: string; from: number; to: number }[] }
 /** A moment in a recording. */
@@ -137,6 +137,7 @@ export interface Track {
   preset?: { id: string; edited?: boolean }; // where the effects came from, and whether they were changed since
   blend?: number; // 0 to 1, how much of all effects together is heard. Left out: all of it
   automation: AutomationLane[];
+  mods?: Mod[]; // what moves its knobs by itself
   out?: string; // the group it plays into. Left out: the whole song
   outOff?: boolean; // it goes nowhere but into its shared effects
   align?: AlignMarks;
@@ -152,6 +153,8 @@ export interface Track {
 export interface Origin { asset: string; from: number; length: number; semitones: number; speed: number; reverse: boolean; denoise: number }
 /** A voice that was put onto another one. `from` is the frame of the first recording its sound begins with, `guide` the track it follows. */
 export interface Aligning { asset: string; from: number; guide: string; timing: number; pitch: number; loudness: number }
+/** Something that moves knobs by itself. See mods.ts. */
+export interface Mod { id: string; name?: string; kind: 'wave' | 'steps' | 'random' | 'follow' | 'macro'; on: boolean; /** A place in RATES. */ rate: number; wave: 'sine' | 'tri' | 'saw' | 'fall' | 'square' | 'duck'; phase: number; steps: number[]; smooth: number; seed: number; /** The track it listens to, '' is its own. */ from: string; sense: number; attack: number; release: number; /** Of a macro. */ value: number; knobs: { target: string; /** -1 to 1, of the whole way of the knob. */ depth: number }[] }
 export interface Asset {
   id: string;
   file: string; // inside the project folder, always with "/"
@@ -180,7 +183,7 @@ export interface Project {
   tempoMap: { tick: number; bpm: number }[];
   timeSignatures: { tick: number; numerator: number; denominator: number }[];
   key?: SongKey;
-  master: { gainDb: number; effects: Effect[]; automation: AutomationLane[]; finish?: Finish };
+  master: { gainDb: number; effects: Effect[]; automation: AutomationLane[]; finish?: Finish; mods?: Mod[] };
   assets: Asset[];
   tracks: Track[];
   lyrics: LyricSection[];
@@ -403,7 +406,18 @@ function validate(p: Json): void {
   if (!p.master) bad('master');
   num(p.master.gainDb, 'master volume', -200, 24);
   effects(p.master.effects, 'master');
-  lanes(p.master.automation, 'master');
+  const mods = (v: unknown, where: string): void => {
+    if (v === undefined) return;
+    const ids = new Set<string>();
+    for (const m of list(v, `${where} movements`)) {
+      unique(ids, m.id, 'movement');
+      if (!['wave', 'steps', 'random', 'follow', 'macro'].includes(m.kind) || typeof m.on !== 'boolean' || typeof m.wave !== 'string' || typeof m.from !== 'string') bad('movement');
+      int(m.rate, 'movement'); num(m.phase, 'movement', 0, 1); num(m.smooth, 'movement', 0, 1); num(m.seed, 'movement'); num(m.sense, 'movement', 0, 1); num(m.attack, 'movement', 0, 10000); num(m.release, 'movement', 0, 10000); num(m.value, 'movement', 0, 1);
+      if (list(m.steps, 'movement steps').some((x) => typeof x !== 'number' || !Number.isFinite(x)) || m.steps.length > 32) bad('movement steps');
+      for (const k of list(m.knobs, 'movement knobs')) { if (typeof k.target !== 'string') bad('movement knob'); num(k.depth, 'movement knob', -1, 1); }
+    }
+  };
+  lanes(p.master.automation, 'master'); mods(p.master.mods, 'master');
   if (p.master.finish !== undefined) { const f = p.master.finish ?? bad('mastering'); if (typeof f.on !== 'boolean' || typeof f.color !== 'string' || typeof f.mix !== 'string') bad('mastering'); num(f.amount, 'mastering amount', 0, 1); num(f.lufs, 'mix loudness', -200, 30); }
   // A shared project must never reach outside its own folder.
   const inside = (v: unknown, what: string) => { if (typeof v !== 'string' || !v || /^[/\\]|^[a-z]+:|\\|(^|\/)\.\.?(\/|$)|\0/i.test(v)) bad(what); };
@@ -481,7 +495,7 @@ function validate(p: Json): void {
     if ((t.out !== undefined && typeof t.out !== 'string') || (t.outOff !== undefined && typeof t.outOff !== 'boolean')) bad('track group');
     if (t.align !== undefined) { for (const x of list(t.align?.pins, 'align marks')) for (const q of [x.guide, x.voice]) { if (typeof q?.asset !== 'string') bad('align mark'); int(q.at, 'align mark'); } for (const x of list(t.align.leave, 'align marks')) { if (typeof x.asset !== 'string') bad('align mark'); int(x.from, 'align mark'); int(x.to, 'align mark', x.from + 1); } }
     if (t.sends !== undefined) for (const s of list(t.sends, 'track shares')) { if (typeof s.to !== 'string' || (s.before !== undefined && typeof s.before !== 'boolean') || (s.off !== undefined && typeof s.off !== 'boolean')) bad('track share'); num(s.gainDb, 'track share', -200, 24); }
-    effects(t.effects, 'track'); lanes(t.automation, 'track');
+    effects(t.effects, 'track'); lanes(t.automation, 'track'); mods(t.mods, 'track');
     for (const g of list(t.takeGroups, 'take groups')) {
       unique(clipIds, g.id, 'take group id');
       int(g.startFrame, 'take group start'); int(g.lengthFrames, 'take group length'); num(g.gainDb, 'take group volume', -200, 24); int(g.fadeInFrames, 'fade in'); int(g.fadeOutFrames, 'fade out'); fades(g);
