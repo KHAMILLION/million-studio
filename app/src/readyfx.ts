@@ -132,7 +132,7 @@ export const READY = {
     ['Ad-lib', 'Empty arena', [1, 5.5, 0.3, 0.4, 0.6, 70, 250, 0.4]], ['Beat', 'Behind the drums', [0.5, 1.8, 0.2, 0.5, 0.16, 0, 200, 0]], ['Ideas', 'Cathedral at night', [1, 9, 0.5, 0.5, 0.45, 50, 150, 0]], ['Ideas', 'Never comes back', [1, 15, 1, 0.3, 0.6, 0, 200, 0]],
   ]),
   spring: table('decaySec bounce damping mix preMs lowCutHz duck', [
-    ['Lead', 'Old amplifier', [2.2, 0.6, 0.4, 0.3, 0, 150, 0]], ['Lead', 'Soul singer', [1.6, 0.4, 0.5, 0.22, 10, 200, 0]], ['Rap', 'Short boing', [0.9, 0.8, 0.3, 0.25, 0, 250, 0]], ['Backing', 'Surf', [3, 0.7, 0.2, 0.45, 0, 200, 0]], ['Ad-lib', 'Dub splash', [3.5, 1, 0.3, 0.65, 0, 250, 0.4]], ['Ad-lib', 'Dropped the box', [5, 0.95, 0, 0.9, 0, 120, 0]],
+    ['Lead', 'Old amplifier', [2.2, 0.6, 0.4, 0.3, 0, 150, 0]], ['Lead', 'Soul singer', [1.6, 0.4, 0.5, 0.22, 10, 200, 0]], ['Rap', 'Short boing', [0.9, 0.8, 0.3, 0.25, 0, 250, 0]], ['Backing', 'Surf', [3, 0.7, 0.2, 0.45, 0, 200, 0]], ['Ad-lib', 'Dub splash', [3.5, 1, 0.3, 0.65, 0, 250, 0.4]], ['Ad-lib', 'Dropped the box', [5, 0.95, 0, 0.6, 0, 120, 0]],
     ['Beat', 'Reggae snare', [1.8, 0.8, 0.35, 0.28, 0, 250, 0]], ['Beat', 'Dusty spring', [1.2, 0.5, 0.8, 0.25, 0, 150, 0]], ['Ideas', 'Long wire', [6, 0.9, 0.5, 0.6, 30, 200, 0]],
   ]),
   crush: table('bits rateHz tone mix smooth', [

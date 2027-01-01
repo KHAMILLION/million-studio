@@ -4,9 +4,9 @@
 
 import * as Sharing from 'expo-sharing';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, Image, PanResponder, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import { Animated, Easing, Image, PanResponder, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
-import { blendOf, changeEffect, clearEffects, fxOn, GROUPS, MOST_UNITS, moveEffect, noteName, paramsFor, placeOf, PRESETS, setBlend, settingOf, TABS, readyOf, unitOf, UNITS, USES, valueAt, type Knob, type Preset, type Unit, typed, typedIn } from '../effects';
+import { blendOf, changeEffect, clearEffects, EQ_BANDS, wholeParams, fxOn, GROUPS, MOST_UNITS, moveEffect, noteName, paramsFor, placeOf, PRESETS, setBlend, settingOf, TABS, readyOf, unitOf, UNITS, USES, valueAt, type Knob, type Preset, type Unit, typed, typedIn } from '../effects';
 import { engine } from '../engine';
 import type { Effect, Track } from '../format';
 import type { LaterId } from '../later';
@@ -27,6 +27,7 @@ import { canListen, isSound } from '../routes';
 import { KnobDots } from '../ui/KnobDots';
 import { Num } from '../ui/Num';
 import { useLinedParams } from '../ui/lined';
+import { dbOf, NOTHING, useSeen } from '../ui/seen';
 import { UnitPicture } from '../ui/Unit';
 import { Beside, STANDING, useRoom } from './Mixer';
 import { PanelTop } from './Panels';
@@ -170,13 +171,13 @@ function Value({ knob, value, text, onTurn, onDone, small, track, effect }: { tr
 }
 
 export function Rack() {
-  const v = useStudio(), st = studio(), track = st.track(), { width: all, height, wide: flat } = useScreen(), after = useRef(false), menu = usePresetMenu(() => { if (after.current) { after.current = false; st.back(); } }), [more, setMore] = useState(false);
+  const v = useStudio(), st = studio(), track = st.track(), { width: all, height, wide: flat } = useScreen(), after = useRef(false), menu = usePresetMenu(() => { if (after.current) { after.current = false; st.back(); } }), [more, setMore] = useState(false), [band, setBand] = useState(0);
   // While a finger turns something, the picture and the sliders below follow each other. Twenty times a second is enough for the eye; the engine hears every step.
   const [live, setLive] = useState<Effect['params'] | null>(null), drawn = useRef(0);
   const at = track?.effects.findIndex((e) => e.id === v.unit) ?? -1, e = track?.effects[at], unit = e && unitOf(e.type), lined = useLinedParams(track, e);
   useEffect(() => { st.watchUnit(); }, [v.unit, v.project.tracks, v.mode]);
-  useEffect(() => () => engine.watchEffect(-2, -1), []);
-  useEffect(() => { setMore(false); setLive(null); }, [v.unit]);
+  useEffect(() => () => { engine.watchEffect(-2, -1); const a = studio().view.alone; if (a) studio().hearAlone(a.unit, 0); }, []);
+  useEffect(() => { setMore(false); setLive(null); setBand(0); }, [v.unit]);
   const out = async () => { const way = await st.leavingRack(); after.current = way === 'name'; if (way === 'name') menu.save(); else if (way === 'go') st.back(); }, leave = useRef(out); leave.current = out;
   useEffect(() => { st.rackOut = () => void leave.current(); return () => { st.rackOut = null; }; }, [st]);
   if (v.rack === 'add') return <AddEffect />;
@@ -189,7 +190,7 @@ export function Rack() {
     for (const [key, x] of Object.entries(all)) if (Math.abs(x - (lined[key] ?? NaN)) > 1e-9 || !(key in lined)) { if (!st.fxKnob(track.id, e.id, key, x, !done)) { params[key] = x; rest = true; } }
     if (rest || done && !Object.keys(all).some((key) => all[key] !== lined[key])) st.fx(changeEffect(v.project, track.id, e.id, { params, enabled: true }), done ? 'Changed effects' : '', !done); };
   const step = (by: number) => { const n = (settingOf(e, bpm) + by + unit.settings.length + (settingOf(e, bpm) < 0 && by < 0 ? 1 : 0)) % unit.settings.length; engine.feel(); turn({ ...lined, ...paramsFor(unit.settings[n], bpm) }, true); };
-  const which = settingOf(e, bpm);
+  const which = settingOf(e, bpm), whole = wholeParams(unit, now), alone = v.alone?.unit === e.id ? v.alone.n : 0;
   const text = (n: Knob) => (x: number) => { const beat = n.key.startsWith('time') ? noteName(bpm, x) : ''; return beat || n.show(x); };
   const save = <Tap label="Save as my preset" onPress={() => { after.current = false; menu.save(); }} style={s.chip}><Txt style={s.chipText}>Save</Txt></Tap>, dots = <View style={{ marginRight: -8 }}><Dots label="Options for these effects" onPress={() => menu.show('chain')} /></View>;
   const chain = <><Strip track={track} unit={v.unit} /><Tap label="Add effect" disabled={track.effects.length >= MOST_UNITS} onPress={() => st.set({ rack: 'add' })} style={s.add}><Icon name="plus" size={21} /></Tap></>;
@@ -197,7 +198,7 @@ export function Rack() {
           <View style={s.name}><Toggle color={colorOfTrack(track)} label={unit.name} value={e.enabled && !track.effectsOff} onChange={(enabled) => { engine.feel(); st.fx(changeEffect(v.project, track.id, e.id, { enabled }), 'Changed effects'); }} /><View style={u.grow}><Txt lines={1} style={{ fontSize: 16, fontWeight: '700' }}>{unit.name}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{unit.kind}</Txt></View>
             <UnitHelp unit={unit} /><Star id={unit.id} name={unit.name} color={colorOfTrack(track)} /><Bare icon="trash" label={`Remove ${unit.name}`} onPress={() => st.removeUnit(e.id)} /></View>
   ), picture = (
-          <View style={[{ alignItems: 'center', marginTop: 2 }, (!e.enabled || !!track.effectsOff) && { opacity: 0.55 }]}><UnitPicture key={unit.id} unit={unit} effect={{ ...e, params: now, enabled: e.enabled && !track.effectsOff }} W={W} bpm={bpm} onTurn={turn} onSwitch={() => st.fx(changeEffect(v.project, track.id, e.id, { enabled: !e.enabled }), 'Changed effects')} /></View>
+          <View style={[{ alignItems: 'center', marginTop: 2 }, (!e.enabled || !!track.effectsOff) && { opacity: 0.55 }]}><UnitPicture key={unit.id} unit={unit} effect={{ ...e, params: whole, enabled: e.enabled && !track.effectsOff }} W={W} bpm={bpm} band={band} onBand={(i) => { setBand(i); if (alone) st.hearAlone(e.id, EQ_BANDS[i].n); }} onTurn={turn} onSwitch={() => st.fx(changeEffect(v.project, track.id, e.id, { enabled: !e.enabled }), 'Changed effects')} /></View>
   ), controls = <>
           <View style={s.bar}>
             <Ready key={e.id} kind={`fx/${unit.id}`} title={unit.name} color={colorOfTrack(track)} items={readyOf(unit, bpm)} groups={USES} now={which < 0 ? '' : unit.settings[which].name} what="Changed effects" disabled={v.mode === 'recording'}
@@ -205,10 +206,14 @@ export function Rack() {
               own={(o) => ({ id: o.id, name: o.name, note: '', group: 'Mine', words: '', own: true, setting: { name: o.name, use: 'Ideas' as const, params: o.data as Effect['params'] } })} mine={() => ({ ...e.params })} />
             <View style={s.steps}><Bare icon="back" size={16} label="Setting before" onPress={() => step(-1)} /><Txt lines={1} style={{ fontSize: 14, fontWeight: '600' }}>{which < 0 ? 'Your own' : unit.settings[which].name}</Txt><Bare icon="right" size={16} label="Next setting" onPress={() => step(1)} /></View>
           </View>
+          {unit.levels && <LevelRows down={unit.levels === 'down'} on={e.enabled && !track.effectsOff} color={colorOfTrack(track)} />}
           {canListen(e.type) && <Listens track={track} effect={e} />}
-          {unit.ways && <Pills style={s.kinds} mark={{ top: 3, bottom: 3, borderRadius: 10 }} value={String(Math.round(e.params[unit.ways.key] ?? 0))} onPick={(k) => { engine.feel(); turn({ ...lined, [unit.ways!.key]: Number(k) }, true); }} items={unit.ways.names.map((label, i) => ({ id: String(i), label, style: { width: (width - 38) / unit.ways!.names.length, height: 36, alignItems: 'center', justifyContent: 'center' }, face: (on) => <Txt style={{ fontSize: 14, fontWeight: '600', color: on ? C.black : C.white }}>{label}</Txt> }))} />}
-          <View style={s.tiles}>{knobs.map((n) => <View key={n.key} style={{ width: (width - 40) / 2 }}><Value track={track.id} effect={e.id} knob={n} small={small} value={now[n.key] ?? n.rest} text={text(n)} onTurn={(x) => turn({ ...lined, [n.key]: x }, false)} onDone={(x) => turn({ ...lined, [n.key]: x }, true)} /></View>)}
+          {unit.ways && <Pills style={s.kinds} mark={{ top: 3, bottom: 3, borderRadius: 10 }} value={String(Math.round(whole[unit.ways.key]))} onPick={(k) => { engine.feel(); turn({ ...lined, [unit.ways!.key]: Number(k) }, true); }} items={unit.ways.names.map((label, i) => ({ id: String(i), label, style: { width: (width - 38) / unit.ways!.names.length, height: 36, alignItems: 'center', justifyContent: 'center' }, face: (on) => <Txt style={{ fontSize: 14, fontWeight: '600', color: on ? C.black : C.white }}>{label}</Txt> }))} />}
+          {unit.id === 'eq' ? <EqBand track={track.id} effect={e.id} unit={unit} p={whole} band={band} alone={alone} width={width} color={colorOfTrack(track)} onBand={(i) => { setBand(i); if (alone) st.hearAlone(e.id, EQ_BANDS[i].n); }} onTurn={turn} /> : <>
+          {unit.alone && <Alone unit={unit} n={alone} color={colorOfTrack(track)} onPick={(n) => st.hearAlone(e.id, n)} />}
+          <View style={s.tiles}>{knobs.map((n) => <View key={n.key} style={{ width: (width - 40) / 2 }}><Value track={track.id} effect={e.id} knob={n} small={small} value={whole[n.key]} text={text(n)} onTurn={(x) => turn({ ...lined, [n.key]: x }, false)} onDone={(x) => turn({ ...lined, [n.key]: x }, true)} /></View>)}
             {unit.knobs.some((n) => n.more) && !more && <Tap label="More controls" onPress={() => setMore(true)} style={[s.tile, s.moreTile, { width: (width - 40) / 2 }]}><Txt style={{ fontSize: 13, fontWeight: '600' }}>More</Txt><Icon name="chev" size={15} /></Tap>}</View>
+          </>}
   </>;
   return (
     <View style={u.grow}>
@@ -223,6 +228,39 @@ export function Rack() {
       {menu.menu}
     </View>
   );
+}
+// ---- What goes in, what comes out ----
+
+const LOW = -48, share = (db: number) => Math.max(0, Math.min(1, (db - LOW) / (6 - LOW)));
+/** A bar with the highest point of the last moment as a number. */
+function LevelRow({ name, db, color, down }: { name: string; db: number; color: string; /** It grows from the right, for how far something is turned down. */ down?: boolean }) {
+  const x = useRef(new Animated.Value(0)).current, top = useRef({ db: -99, at: 0 }), to = down ? Math.min(1, -db / 24) : share(db), t = Date.now();
+  if ((down ? db < top.current.db : db > top.current.db) || t - top.current.at > 1200) top.current = { db, at: t };
+  useEffect(() => { Animated.timing(x, { toValue: to, duration: 90, easing: Easing.out(Easing.quad), useNativeDriver: false }).start(); }, [to, x]);
+  const value = top.current.db, hot = !down && value > -0.1, text = down ? (value < -0.05 ? value.toFixed(1) : '0.0') : value <= LOW ? 'Silent' : value.toFixed(1);
+  return <View accessible accessibilityLabel={`${name}: ${text} dB`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 15 }}><Txt style={{ width: 34, fontSize: 11, color: C.soft }}>{name}</Txt><View style={[{ flex: 1, height: 5, borderRadius: 2.5, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.1)' }, down && { alignItems: 'flex-end' }]}><Animated.View style={{ height: 5, borderRadius: 2.5, backgroundColor: hot ? C.bad : color, width: x.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }} /></View><Txt style={{ width: 40, fontSize: 11, textAlign: 'right', fontVariant: ['tabular-nums'], color: hot ? C.bad : C.white }}>{text}</Txt></View>;
+}
+/** The same lines under every effect that changes how loud a sound is. */
+function LevelRows({ down, on, color }: { down: boolean; on: boolean; color: string }) {
+  const seen = useSeen(), now = on ? seen : NOTHING;
+  return <View style={{ paddingHorizontal: 20, paddingTop: 10 }}><LevelRow name="In" db={dbOf(now.in)} color={C.soft} /><LevelRow name="Out" db={dbOf(now.out)} color={color} />{down && <LevelRow name="Down" db={now.reduction} color={C.warn} down />}</View>;
+}
+/** Headphones for one part of what an effect does. Nothing of it stays when the effect is closed. */
+function Alone({ unit, n, color, onPick }: { unit: Unit; n: number; color: string; onPick: (n: number) => void }) {
+  return <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 7, marginTop: 8 }}>{unit.alone!.names.map((name, i) => <Tap key={name} label={`Hear only: ${name}`} on={n === i + 1} onPress={() => { engine.feel(); onPick(n === i + 1 ? 0 : i + 1); }} style={[s.listens, n === i + 1 && { backgroundColor: color }]}><Icon name="phones" size={15} color={n === i + 1 ? C.ink : C.soft} /><Txt lines={1} style={{ fontSize: 13, fontWeight: '600', color: n === i + 1 ? C.ink : C.white }}>{name}</Txt></Tap>)}</View>;
+}
+/** The equaliser has many knobs, so only those of the chosen band stand here. Choose one in the picture or in the row. */
+function EqBand({ track, effect, unit, p, band, alone, width, color, onBand, onTurn }: { track: string; effect: string; unit: Unit; p: Effect['params']; band: number; alone: number; width: number; color: string; onBand: (i: number) => void; onTurn: (p: Effect['params'], done: boolean) => void }) {
+  const b = EQ_BANDS[band], st = studio(), row = useRef<ScrollViewInstance>(null), places = useRef(new Map<number, number>()), moves = (i: number) => { const x = EQ_BANDS[i]; return x.db ? p[x.db] !== 0 : x.n === 1 ? p[x.hz] > 21 : p[x.hz] < 19900; };
+  useEffect(() => { const x = places.current.get(band); if (x !== undefined) row.current?.scrollTo({ x: Math.max(0, x - width / 2 + 40), animated: true }); }, [band]);
+  const knob = (key: string, name: string) => { const n = unit.knobs.find((o) => o.key === key)!; return <View key={key} style={{ width: (width - 40) / 2 }}><Value track={track} effect={effect} knob={{ ...n, name }} small value={p[key]} text={n.show} onTurn={(x) => onTurn({ ...p, [key]: x }, false)} onDone={(x) => onTurn({ ...p, [key]: x }, true)} /></View>; };
+  const ends = b.n === 1 || b.n === 5, half = { width: (width - 40) / 2 }, button = (label: string, text: string, icon: IconName, on: boolean, go: () => void) => <Tap key={label} label={label} on={on} onPress={() => { engine.feel(); go(); }} style={[s.tile, s.moreTile, half, on && { backgroundColor: color }]}><Icon name={icon} size={16} color={on ? C.ink : C.white} /><Txt style={{ fontSize: 13, fontWeight: '600', color: on ? C.ink : C.white }}>{text}</Txt></Tap>;
+  return <>
+    <Sideways><ScrollView ref={row} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 16, paddingTop: 10 }}>{EQ_BANDS.map((x, i) => <View key={x.n} onLayout={(e) => { places.current.set(i, e.nativeEvent.layout.x); }}><Tap label={x.name} on={i === band} onPress={() => { engine.feel(); onBand(i); }} style={[s.group, { height: 32, flexDirection: 'row', alignItems: 'center', gap: 6 }, i === band && { backgroundColor: C.white }]}>{moves(i) && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: i === band ? C.black : color }} />}<Txt style={{ fontSize: 13, fontWeight: '600', color: i === band ? C.black : C.white }}>{x.name}</Txt></Tap></View>)}</ScrollView></Sideways>
+    <View style={s.tiles}>{knob(b.hz, ends ? 'Cuts at' : 'Place')}{b.db && knob(b.db, 'Gain')}{b.q && knob(b.q, 'Width')}
+      {b.n === 1 && button('Steep low cut', 'Steep', 'cFast', p.steep >= 0.5, () => onTurn({ ...p, steep: p.steep >= 0.5 ? 0 : 1 }, true))}
+      {button(ends ? 'Hear what it takes away' : `Hear only ${b.name}`, ends ? 'What is cut' : 'Only this', 'phones', alone === b.n, () => st.hearAlone(effect, alone === b.n ? 0 : b.n))}</View>
+  </>;
 }
 /** What a compressor or a gate reacts to: its own sound, or another track, like a kick that makes room for itself. */
 function Listens({ track, effect }: { track: Track; effect: Effect }) {

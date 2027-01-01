@@ -25,7 +25,7 @@ export interface Unit {
   settings: Setting[];
   words: string; // what else people call it, for the search
   /** A choice between a few ways to work, shown as buttons under the picture. */
-  ways?: { key: string; rest: number; names: string[]; help: string };
+  ways?: { key: string; rest: number; names: string[]; help: string; /** What its line is called. */ name?: string };
   /** What can be heard alone while the song plays: one band, or what an effect takes away. Never saved. */
   alone?: { names: string[]; help: string };
   /** It changes how loud a sound is, so its levels stand under it. `down`: it also says how far it turns down. */
@@ -75,7 +75,7 @@ export const UNITS: Unit[] = [
     settings: READY.gate },
   { id: 'limit', type: 'million.limiter', name: 'Milli Limit', kind: 'Limiter', about: 'Louder, and never over the top', group: 'Dynamics', words: 'limiter loud peak ceiling maximizer clipping',
     knobs: [k('gainDb', 'Drive', -12, 24, 0, db, 'Pushes the sound into the ceiling. More is louder and denser.'), k('ceilingDb', 'Ceiling', -12, 0, -1, db, 'Nothing gets louder than this.'), k('releaseMs', 'Release', 10, 1000, 150, ms, 'How quickly it lets go after a peak.', { log: true })], levels: 'down', old: { truePeak: 0 },
-    ways: { key: 'truePeak', rest: 1, names: ['Samples', 'True peak'], help: 'Between two samples the real wave can be a little higher than both. True peak holds that down as well, so a phone or a streaming service never distorts it.' },
+    ways: { key: 'truePeak', name: 'Peaks', rest: 1, names: ['Samples', 'True peak'], help: 'Between two samples the real wave can be a little higher than both. True peak holds that down as well, so a phone or a streaming service never distorts it.' },
     settings: READY.limit },
   { id: 'space', type: 'million.reverb', name: 'Milli Space', kind: 'Reverb', about: 'Springs, rooms and long halls', group: 'Reverb', words: 'reverb room hall plate echo ambience wet church space',
     knobs: [k('decaySec', 'Size', 0.2, 8, 1.6, (n) => `${n.toFixed(1)} s`, 'How long the room goes on sounding.', { log: true }), k('damping', 'Damping', 0, 1, 0.4, pc, 'Makes the room darker and softer.'), mix(0.2)],
@@ -130,7 +130,7 @@ export const UNITS: Unit[] = [
     knobs: [k('age', 'Age', 0, 1, 0.5, pc, 'Takes the top and the bottom away, as cheap and old machines do.'), k('wobble', 'Wobble', 0, 1, 0.3, pc, 'The pitch drifts like a worn tape.'), k('dust', 'Dust', 0, 1, 0.2, pc, 'Hiss and crackle. Only while something plays.'), mix(1)],
     settings: READY.lofi },
   { id: 'shimmer', type: 'million.shimmer', name: 'Milli Shimmer', kind: 'Rising reverb', about: 'A room that climbs an octave', group: 'Reverb', words: 'space reverb octave up shimmer ambient pad freeze infinite drone texture heaven angel dream',
-    ways: { key: 'freeze', rest: 0, names: ['Flowing', 'Frozen'], help: 'Frozen holds what is in the room right now for as long as it is on.' },
+    ways: { key: 'freeze', name: 'Freeze', rest: 0, names: ['Flowing', 'Frozen'], help: 'Frozen holds what is in the room right now for as long as it is on.' },
     knobs: [k('decaySec', 'Size', 0.5, 12, 4, (n) => `${n.toFixed(1)} s`, 'How long the room goes on sounding.', { log: true }), k('shine', 'Shine', 0, 1, 0.5, pc, 'How much comes back an octave higher each time round.'), mix(0.35)],
     settings: READY.shimmer },
   { id: 'backwards', type: 'million.backwards', name: 'Milli Backwards', kind: 'Reverse echo', about: 'Plays the last moment in reverse', group: 'Delay', words: 'reverse backwards delay echo reversed suck swell psychedelic space',
@@ -155,11 +155,11 @@ export const UNITS: Unit[] = [
     knobs: [long(0.5, 6, 2.2), k('bounce', 'Bounce', 0, 1, 0.6, pc, 'How far the spring tears a sound apart. More is more boing.'), mix(0.3), damp(0.4, true), ...walls(0, 150)],
     settings: READY.spring },
   { id: 'crush', type: 'million.crush', name: 'Milli Bits', kind: 'Bit crusher', about: 'First samplers and game machines', group: 'Distortion', words: 'bitcrusher bit crusher crush 8 bit 8bit digital lofi game console sampler sample rate alias downsample', levels: 'plain',
-    ways: { key: 'smooth', rest: 0, names: ['Raw', 'Smooth'], help: 'Raw keeps the harsh tones that come with it. Smooth takes most of them out.' },
+    ways: { key: 'smooth', name: 'Sound', rest: 0, names: ['Raw', 'Smooth'], help: 'Raw keeps the harsh tones that come with it. Smooth takes most of them out.' },
     knobs: [k('bits', 'Bits', 1, 16, 8, (n) => n.toFixed(1), 'How many steps of loudness there are. 16 is a CD, 8 an old game, 2 is rubble.'), k('rateHz', 'Rate', 500, 48000, 12000, hz, 'How many pictures of the sound are taken each second. Few sound like metal and stone.', { log: true }), k('tone', 'Tone', 0, 1, 1, pc, 'Closes the top behind it.'), mix(1)],
     settings: READY.crush },
   { id: 'rotary', type: 'million.rotary', name: 'Milli Rotary', kind: 'Rotary speaker', about: 'A horn and a drum that turn', group: 'Modulation', words: 'rotary leslie organ speaker spinning turning doppler gospel horn vibrato tremolo',
-    ways: { key: 'speed', rest: 0, names: ['Slow', 'Fast', 'Stop'], help: 'The horn and the drum are heavy. They need a moment to get to another speed, and that is the best part.' },
+    ways: { key: 'speed', name: 'Speed', rest: 0, names: ['Slow', 'Fast', 'Stop'], help: 'The horn and the drum are heavy. They need a moment to get to another speed, and that is the best part.' },
     knobs: [k('depth', 'Depth', 0, 1, 0.6, pc, 'How close the microphones stand to what turns.'), k('drive', 'Drive', 0, 1, 0.25, pc, 'Heats the tubes of the cabinet.'), k('horn', 'Horn', 0, 1, 0.5, pc, 'To the left more of the deep drum, to the right more of the bright horn.'), mix(1)],
     settings: READY.rotary },
   { id: 'ring', type: 'million.ring', name: 'Milli Ring', kind: 'Ring modulator', about: 'Bells, robots and bent metal', group: 'Modulation', words: 'ring modulator modulation bell robot dalek metal frequency shifter shift inharmonic alien',

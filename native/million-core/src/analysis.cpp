@@ -74,16 +74,18 @@ Loudness measureLoudness(const std::string& path) {
   return sound.result();
 }
 
-float peakBetween(const std::string& path, int64_t from, int64_t length) {
+float peakBetween(const std::string& path, int64_t from, int64_t length, bool real) {
   WavReader in;
   std::string error;
   if (!in.open(path, error)) return -1;
   std::vector<float> x(size_t(4096 * in.channels()));
   float top = 0;
+  TopBetween between[2];
+  const int ch = in.channels();
   for (int64_t at = std::max<int64_t>(0, from), end = std::min(in.frames(), from + length); at < end;) {
     const int64_t got = in.read(at, x.data(), std::min<int64_t>(4096, end - at));
     if (got <= 0) return -1;
-    for (int64_t i = 0; i < got * in.channels(); ++i) top = std::max(top, std::fabs(x[size_t(i)]));
+    for (int64_t i = 0; i < got * ch; ++i) { top = std::max(top, std::fabs(x[size_t(i)])); if (real) top = std::max(top, between[(i % ch) & 1].run(x[size_t(i)])); }
     at += got;
   }
   return top;
@@ -129,7 +131,7 @@ FinishResult finishWav(const std::string& wav, const std::string& target, const 
   if (length <= 0) return fail("There is nothing to export here");
   double gain = 1;
   if (s.normalise) {
-    const float peak = peakBetween(wav, from, length);
+    const float peak = peakBetween(wav, from, length, true);
     if (peak > 1e-5f) gain = 0.891251 / peak;  // -1 dB
   }
   const int inCh = in.channels(), ch = s.channels;

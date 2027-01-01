@@ -9,7 +9,7 @@ import type { IconName } from './ui/icons';
 // anything, and every one says "Later".
 
 export type LaterId = 'automation' | 'routing' | 'align' | 'warp' | 'timefx' | 'modulators' | 'chords' | 'snapshots' | 'suite' | 'slicer' | 'arranger'
-  | 'drums' | 'instrument' | 'roll' | 'library' | 'keys' | 'hearing' | 'calibrate' | 'keyboard' | 'history';
+  | 'drums' | 'instrument' | 'roll' | 'library' | 'keys' | 'calibrate' | 'keyboard' | 'history';
 export interface Coming { id: LaterId; name: string; note: string; icon: IconName; /** Works already. */ ready?: boolean }
 /** The tools for people who know what they are after. They have the Advanced tab to themselves. */
 export const PRO: Coming[] = [
@@ -31,7 +31,6 @@ export const OTHERS: Coming[] = [
   { id: 'instrument', name: 'Instruments', note: 'Synth, keys, bass, sampler', icon: 'keys' },
   { id: 'roll', name: 'Piano roll', note: 'Write notes by hand', icon: 'keys' },
   { id: 'library', name: 'Sound library', note: 'Our sounds and yours', icon: 'folder' },
-  { id: 'hearing', name: 'Hear yourself', note: 'Your voice in your earphones', icon: 'phones' },
   { id: 'calibrate', name: 'Input level', note: 'Find the right distance', icon: 'mic', ready: true },
   { id: 'keyboard', name: 'MIDI keyboard', note: 'Play with real keys', icon: 'keys' },
   { id: 'history', name: 'Level history', note: 'How loud every part was', icon: 'tracks', ready: true },

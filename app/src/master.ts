@@ -29,7 +29,7 @@ export function masterChain(f: Finish | undefined): Fx[] {
     // It starts to work a little above the average, however loud the mix is.
     { type: 'million.compressor', enabled: on, params: { thresholdDb: Math.max(-60, Math.min(0, lufs + 5)), ratio: c.glue[0], attackMs: c.glue[1], releaseMs: c.glue[2], makeupDb: 0 } },
     // A limiter takes back some of what it is given, the more the louder it gets.
-    { type: 'million.limiter', enabled: on, params: { gainDb: Math.max(-24, Math.min(24, targetOf(amount) + Math.max(0, targetOf(amount) + 13) * 0.35 - lufs - c.lift)), ceilingDb: -1, releaseMs: 150 } },
+    { type: 'million.limiter', enabled: on, params: { gainDb: Math.max(-24, Math.min(24, targetOf(amount) + Math.max(0, targetOf(amount) + 13) * 0.35 - lufs - c.lift)), ceilingDb: -1, releaseMs: 150, truePeak: 1 } },
   ];
 }
 

@@ -18,7 +18,7 @@ export const fromSlider = (x: number): number => Math.round((x >= 1 ? 12 : x <= 
 export const dbText = (n: number): string => (n <= -59.5 ? 'Off' : `${n > 0 ? '+' : ''}${n.toFixed(1)}`);
 
 /** One knob that can have a line. `now` is where it stands without one, and `place` its height on the lane, 0 to 1. */
-export interface Target { id: string; name: string; short: string; group: string; now: number; place: (v: number) => number; value: (x: number) => number; show: (v: number) => string; step?: boolean; straight?: boolean; /** A value as it is typed, and back. */ text: (v: number) => string; read: (n: number) => number }
+export interface Target { id: string; name: string; short: string; group: string; now: number; place: (v: number) => number; value: (x: number) => number; show: (v: number) => string; step?: boolean; /** How many steps it has, when more than on and off. */ steps?: number; straight?: boolean; /** A value as it is typed, and back. */ text: (v: number) => string; read: (n: number) => number }
 const even = (min: number, max: number) => ({ place: (v: number) => Math.max(0, Math.min(1, (v - min) / (max - min))), value: (x: number) => min + Math.max(0, Math.min(1, x)) * (max - min), straight: true });
 const pc = (n: number) => `${Math.round(n * 100)}%`;
 const side = (v: number) => (Math.abs(v) < 0.005 ? 'Middle' : `${Math.round(Math.abs(v) * 100)} ${v < 0 ? 'left' : 'right'}`);
@@ -43,6 +43,7 @@ export function targetsOf(p: Project, t: Track): Target[] {
     if (!u) continue;
     const n = (seen.get(u.name) ?? 0) + 1, group = n > 1 ? `${u.name} ${n}` : u.name; seen.set(u.name, n);
     for (const k of u.knobs) out.push({ id: `effects/${e.id}/${k.key}`, name: k.name, short: k.name, group, now: e.params[k.key] ?? k.rest, place: (v) => placeOf(k, v), value: (x) => knobValue(k, x), show: k.show, straight: !k.log, text: (v) => short(v * typed(k)), read: (n) => typedIn(k, n) });
+    if (u.ways) { const w = u.ways, n = w.names.length; out.push({ id: `effects/${e.id}/${w.key}`, name: w.name ?? 'Kind', short: w.name ?? 'Kind', group, now: e.params[w.key] ?? u.old?.[w.key] ?? w.rest, place: (v) => 0.16 + (0.68 * Math.round(v)) / (n - 1), value: (x) => Math.max(0, Math.min(n - 1, Math.round(((x - 0.16) / 0.68) * (n - 1)))), show: (v) => w.names[Math.max(0, Math.min(n - 1, Math.round(v)))], step: true, steps: n, ...within(0, n - 1) }); }
     out.push({ id: `effects/${e.id}/on`, name: 'On and off', short: 'On, off', group, now: e.enabled ? 1 : 0, place: (v) => (v >= 0.5 ? 0.82 : 0.18), value: (x) => (x >= 0.5 ? 1 : 0), show: (v) => (v >= 0.5 ? 'On' : 'Off'), step: true, ...within(0, 1) });
   }
   return out;

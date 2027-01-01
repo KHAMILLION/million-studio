@@ -41,7 +41,9 @@ export type Page = '' | 'recording' | 'engine' | LaterId; // what is open in a t
 /** In the effects: the chain, the list to add from, or nothing but the presets. */
 export type Rack = '' | 'chain' | 'add';
 /** One line of a voice that is sung again: only what lies between the two places is recorded. */
-export interface Fix { trackId: string; start: number; end: number }
+export interface Fix { trackId: string; start: number; end: number; /** Two places set by hand, not a line that was found. */ punch?: boolean }
+/** The end of a recording that goes on until it is stopped. */
+const OPEN_END = 1e12;
 export type Inner = '' | 'advanced' | 'notes'; // how deep in pitch correction
 export type Panel = '' | 'sounds' | 'voice' | 'effects' | 'pitch' | 'takes' | 'master' | 'tuner';
 export type Mode = 'stopped' | 'playing' | 'recording';
@@ -75,6 +77,8 @@ export interface View {
   panel: Panel;
   inner: Inner;
   rack: Rack;
+  /** Heard alone for as long as its effect is open: one band, or what an effect takes away. Never saved. */
+  alone: { unit: string; n: number } | null;
   unit: string; // the effect that is open in the chain
   mixer: boolean;
   strip: boolean; // the mixer strip of the chosen track, beside or under what is open
@@ -108,7 +112,7 @@ interface Step { p: Project; what: string }
 export class Studio {
   readonly phone: DeviceInfo = engine.deviceInfo();
   view: View = {
-    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', heard: '', message: '', good: false, copied: null, many: [], spot: false, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', inner: '', rack: '', unit: '', mixer: false, strip: false, lines: {}, time: '', dot: null, writing: false, fix: null, round: 0, trackId: '', regionId: '', snap: true, zoom: 48,
+    project: createProject('New song'), mode: 'stopped', counting: 0, busy: '', heard: '', message: '', good: false, copied: null, many: [], spot: false, alone: null, metered: '', action: null, tool: null, version: '', tab: 'tracks', page: '', panel: '', inner: '', rack: '', unit: '', mixer: false, strip: false, lines: {}, time: '', dot: null, writing: false, fix: null, round: 0, trackId: '', regionId: '', snap: true, zoom: 48,
     click: false, canUndo: false, canRedo: false, lastTake: '', settings: {},
   };
   clock: Clock = { position: 0, output: 0, input: 0, mode: 'stopped', at: 0, glide: null, hand: false, mark: 0, touched: 0 };
@@ -205,6 +209,8 @@ export class Studio {
   /** Runs one piece of work at a time and turns any problem into words. */
   run = async (busy: string, work: () => Promise<unknown>): Promise<boolean> => {
     if (this.working) return false;
+    // The way to the earphones may just be opening. A tap on Record waits that moment and is not lost.
+    if (this.opening) { this.working = true; await this.opening; this.working = false; }
     this.working = true;
     this.set({ busy });
     try { await work(); return true; }
@@ -223,7 +229,7 @@ export class Studio {
     this.past = []; this.future = []; this.forgetPeaks(); this.changes = []; this.newest = null; this.toolBase = null; this.settle(); this.scrubbing = false; this.saved = project;
     const track = project.tracks.find((t) => t.id === at.trackId) ?? project.tracks.find((t) => t.role === 'voice') ?? project.tracks[0];
     this.trail = []; this.left = false;
-    this.set({ tab: 'tracks', panel: '', mixer: false, regionId: '', lastTake: '', strip: false, lines: linesIn(project), time: '', dot: null, writing: false, fix: null, round: 0, canUndo: false, canRedo: false, tool: null, version: '', message: '', action: null, copied: null, many: [], spot: false, metered: '', ...at, project, trackId: track?.id ?? '' });
+    this.set({ tab: 'tracks', panel: '', mixer: false, regionId: '', lastTake: '', strip: false, lines: linesIn(project), time: '', dot: null, writing: false, fix: null, round: 0, canUndo: false, canRedo: false, tool: null, version: '', message: '', action: null, copied: null, many: [], spot: false, alone: null, metered: '', ...at, project, trackId: track?.id ?? '' });
     this.trail = [];
     this.applyMeter();
     this.tick({ position, mark: position, output: 0, input: 0, mode: 'stopped' });
@@ -745,6 +751,17 @@ export class Studio {
     this.set({ fix: { trackId: track.id, start: Math.round(start), end: Math.round(end) }, trackId: track.id, regionId: '', tab: 'tracks', panel: '', mixer: false });
     if (this.view.mode === 'stopped') this.seek(start);
   };
+  /** Recording starts and stops by itself at two places: the loop, or the bar at the playhead. */
+  punch = async (): Promise<void> => {
+    if (this.view.mode === 'recording') return;
+    const p = this.view.project, l = E.loopOf(p), bar = E.framesPerBar(p), here = Math.floor(this.clock.position / bar + 0.001) * bar;
+    let track = this.track();
+    if (!track || track.role === 'beat' || track.type !== 'audio') track = p.tracks.find((t) => t.role !== 'beat' && t.type === 'audio');
+    if (!track) { if (this.full()) return; track = E.voiceTrack(p); this.put(E.addTrack(p, track), false); }
+    this.set({ fix: { trackId: track.id, start: Math.round(l.on ? l.start : here), end: Math.round(l.on ? l.end : here + bar), punch: true }, trackId: track.id, regionId: '', tab: 'tracks', panel: '', mixer: false });
+  };
+  /** Puts one of the two places where the song stands. */
+  punchHere = (end: 0 | 1): void => { const f = this.view.fix, at = Math.round(this.clock.position), least = 9600; if (!f) return; engine.feel('press'); if (end) this.setFix(Math.min(f.start, Math.max(0, at - least)), at); else this.setFix(at, Math.max(f.end, at + least)); };
   setFix = (start: number, end: number): void => { const f = this.view.fix; if (f) this.set({ fix: { ...f, start: Math.max(0, Math.round(start)), end: Math.max(Math.round(start) + 4800, Math.round(end)) } }); };
   /** The line before or behind this one. */
   stepFix = async (way: number): Promise<void> => {
@@ -903,7 +920,17 @@ export class Studio {
     this.say(`Removed ${F.unitOf(t.effects[at].type)?.name ?? 'an effect'}`, { label: 'Undo', run: () => { this.undo(); this.set({ unit: id, rack: 'chain' }); } });
   };
   /** Points the engine's eye at the unit that is open, so its picture can move. */
-  watchUnit = (): void => { const t = this.track(), at = this.view.rack === 'chain' && t ? t.effects.findIndex((e) => e.id === this.view.unit) : -1; engine.watchEffect(at < 0 ? -2 : this.index(t!.id), at); };
+  watchUnit = (): void => {
+    const t = this.track(), at = this.view.rack === 'chain' && t ? t.effects.findIndex((e) => e.id === this.view.unit) : -1, a = this.view.alone;
+    engine.watchEffect(at < 0 ? -2 : this.index(t!.id), at);
+    if (a && at >= 0 && a.unit === this.view.unit) { if (this.view.mode !== 'stopped') engine.setEffectParams(this.index(t!.id), at, { listen: a.n }); } else if (a) this.hearAlone(a.unit, 0);
+  };
+  /** Lets one band, or what an effect takes away, be heard alone. 0 brings everything back. */
+  hearAlone = (unit: string, n: number): void => {
+    const t = this.view.project.tracks.find((x) => x.effects.some((e) => e.id === unit));
+    this.set({ alone: n ? { unit, n } : null });
+    if (t && this.view.mode !== 'stopped') engine.setEffectParams(this.index(t.id), t.effects.findIndex((e) => e.id === unit), { listen: n });
+  };
 
   // ---- Mastering ----
   private turnMaster(p: Project): void {
@@ -942,6 +969,49 @@ export class Studio {
 
   // ---- The tuner ----
   private ears = false;
+
+  // ---- Hearing oneself ----
+  private opening: Promise<void> | null = null;
+  private rehearsing = false; // only the microphone is heard, nothing plays
+  /** Through the speaker it would howl, and through the air it comes far too late. */
+  private wire = (): boolean => engine.deviceInfo().headphones === 'wired';
+  /** Opens or closes the way from the microphone to the earphones, for what starts next. */
+  private async openMouth(recordOn: string): Promise<boolean> {
+    const { hear, hearDb, input } = this.view.settings, track = this.view.project.tracks.find((t) => t.id === (recordOn || this.view.trackId)), wanted = !!hear && !!track && track.type === 'audio' && track.role !== 'beat' && (!!recordOn || this.view.panel === 'voice') && this.wire();
+    const on = wanted && await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+    if (on && !recordOn) { const kind = track!.input ?? input ?? 'phone'; engine.setInputDevice(engine.inputs().find((x) => x.kind === kind)?.id ?? 0); }
+    engine.setMouth(on ? Math.pow(10, (hearDb ?? 0) / 20) : 0, on ? this.index(track!.id) : -1);
+    return on;
+  }
+  /** While the voice panel is open and nothing plays, the singer hears himself all the same. */
+  rehearse = async (on: boolean): Promise<void> => {
+    if (!on || !this.view.settings.hear || !this.wire()) { if (this.rehearsing) { this.rehearsing = false; await engine.stop().catch(() => {}); } if (this.view.mode !== 'recording') engine.setMouth(0, -1); return; }
+    if (this.rehearsing || this.working || this.view.mode !== 'stopped' || this.view.panel !== 'voice') return;
+    if (this.opening) return;
+    this.opening = (async () => {
+      await this.load();
+      if (!await this.openMouth('') || this.view.panel !== 'voice') return;
+      this.rehearsing = await engine.rehearse().then(() => true, () => false);
+    })().catch(() => {});
+    await this.opening;
+    this.opening = null;
+    if (this.rehearsing && this.view.panel !== 'voice') await this.rehearse(false);
+  };
+  toggleHear = async (): Promise<void> => {
+    engine.feel();
+    const on = !this.view.settings.hear;
+    if (on) {
+      const way = engine.deviceInfo().headphones;
+      if (way !== 'wired') { this.say(way === 'bluetooth' ? 'Bluetooth is too late for this. Plug in earphones with a wire' : 'Plug in earphones first. Through the speaker it would howl'); return; }
+      if ((await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) !== PermissionsAndroid.RESULTS.GRANTED) { this.say('This needs the microphone. Allow it in Android settings'); return; }
+    }
+    await this.changeSettings({ hear: on });
+    if (!on) { engine.setMouth(0, -1); if (this.rehearsing) await this.rehearse(false); return; }
+    // The microphone is opened together with the sound, so a playing song starts once more.
+    if (this.view.mode === 'playing' && this.view.panel === 'voice') await this.reload(); else await this.rehearse(true);
+  };
+  /** How late the voice reaches the ear, in ms, as the phone itself tells it. -1 while nothing is open. */
+  hearMs = (): number => (this.view.settings.hear && (this.rehearsing || this.view.mode !== 'stopped') ? engine.status().delayMs : -1);
   /** Listens to the microphone, or lets go of it. */
   tuner = (on: boolean): Promise<void> => this.listening(on, () => this.view.panel === 'tuner');
   /** The page that finds the right distance to the microphone. It is over when the page is gone. */
@@ -1223,7 +1293,7 @@ export class Studio {
   // ---- Sound ----
   private song(all: Project, recordOn = '') {
     // A line that is sung again is silent only where it is sung.
-    const f = recordOn ? this.view.fix : null, p = f ? E.silentPart(all, f.trackId, f.start, f.end) : all, { song, skipped } = toEngineSong(p, S.assetUri(p));
+    const f = recordOn ? this.part : null, p = f ? E.silentPart(all, f.trackId, f.start, f.end) : all, { song, skipped } = toEngineSong(p, S.assetUri(p));
     song.click = this.clickVolume();
     // While a new take of a part is sung, the earlier ones on that track are quiet.
     if (!f) p.tracks.forEach((t, i) => { if (t.id === recordOn) song.tracks[i].mute = true; });
@@ -1233,6 +1303,7 @@ export class Studio {
   private clickVolume = () => (this.view.click ? 0.05 + (this.view.settings.clickVolume ?? 0.5) * 0.7 : 0);
   private clickSound = () => CLICKS.find((x) => x.id === this.view.settings.clickSound)?.n ?? 0;
   private applyClick(): void { engine.setClickSound(this.clickSound()); engine.setClick(this.clickVolume()); }
+  private part: Fix | null = null; // where the recording that begins now will lie
   private trying: ReturnType<typeof setTimeout> | null = null;
   /** Another sound for the metronome. It is heard at once, for one bar when nothing plays. */
   setClickSound = async (id: string): Promise<void> => {
@@ -1250,6 +1321,7 @@ export class Studio {
     if (this.trying) { clearTimeout(this.trying); this.trying = null; await engine.stop().catch(() => {}); if (this.view.heard) this.set({ heard: '' }); }
     engine.setClickSound(this.clickSound());
     if (this.ears) await this.tuner(false);
+    if (this.rehearsing) { this.rehearsing = false; await engine.stop().catch(() => {}); }
     if (this.view.panel === 'tuner') this.set({ panel: '' });
     await player().close();
     await this.listen(this.view.project);
@@ -1258,6 +1330,7 @@ export class Studio {
     this.known = new Set(this.view.project.tracks.filter((t) => t.tune).map((t) => t.id));
     this.fxTypes = new Map(this.view.project.tracks.map((t) => [t.id, t.effects.map((e) => e.type).join()]));
     this.applyMeter();
+    await this.openMouth(recordOn);
   }
   private reloading = false;
   /** After an edit during playback: carry on from the same place. */
@@ -1322,18 +1395,21 @@ export class Studio {
     this.forgetPeaks();
     // With the loop on, the part comes round until Stop, and every round is a take.
     // For one line, the song begins a little earlier, so the singer can come in.
-    const l = E.loopOf(p), round = l.on && !fix ? l.end - l.start : 0, lead = Math.max(96000, Math.round(E.framesPerBar(p))), from = fix ? Math.max(0, fix.start - lead) : round ? l.start : Math.max(0, Math.round(this.clock.position)), target = S.newAudioFile(p);
+    const l = E.loopOf(p), round = l.on && !fix ? l.end - l.start : 0, lead = Math.max(96000, Math.round(E.framesPerBar(p))), at = Math.max(0, Math.round(this.clock.position)), ahead = round ? 0 : Math.round(E.framesPerBar(p) * (this.view.settings.leadBars ?? 0)), from = fix ? Math.max(0, fix.start - Math.max(lead, ahead)) : round ? l.start : Math.max(0, at - ahead), target = S.newAudioFile(p);
+    // With a lead the recording runs from there on, but only what is sung from the chosen place is laid on the track. The rest can be pulled out later.
+    this.part = fix ?? (ahead && from < at ? { trackId: track.id, start: at, end: OPEN_END } : null);
+    const part = this.part;
     const chosen = track.input ?? this.view.settings.input ?? 'phone', input = engine.inputs().find((x) => x.kind === chosen);
     engine.setInputDevice(input ? input.id : 0);
     if (!input && (track.input ?? this.view.settings.input)) this.say(chosen === 'phone' ? 'The phone microphone was not found. Another one is used.' : 'That microphone is not plugged in. Another one is used.');
     await this.load(track.id);
     // From here on the take is safe: if the app dies, this note brings it back.
     await this.guard();
-    await S.beginTake(p, { id: target.id, file: target.file, startFrame: from, trackId: track.id, delayMs: now.headphones === 'none' ? this.view.settings.speakerDelayMs : undefined, ...(round ? { round } : {}), ...(fix ? { part: { start: fix.start, end: fix.end } } : {}) });
+    await S.beginTake(p, { id: target.id, file: target.file, startFrame: from, trackId: track.id, delayMs: now.headphones === 'none' ? this.view.settings.speakerDelayMs : undefined, ...(round ? { round } : {}), ...(part ? { part: { start: part.start, end: part.end } } : {}) });
     await this.writeSession();
     if (round) engine.setLoop(l.start, l.end);
-    try { await engine.record(target.uri, from, fix && fix.start - from >= 48000 ? 0 : this.view.settings.countInBars ?? 1, round > 0); } catch (e) { S.endTake(p); throw e; }
-    this.take = { id: target.id, file: target.file, trackId: track.id, from, round, part: fix ? { start: fix.start, end: fix.end } : null };
+    try { await engine.record(target.uri, from, part && part.start - from >= 48000 ? 0 : this.view.settings.countInBars ?? 1, round > 0); } catch (e) { S.endTake(p); throw e; }
+    this.take = { id: target.id, file: target.file, trackId: track.id, from, round, part: part ? { start: part.start, end: part.end } : null };
     this.set({ round: round ? 1 : 0 });
     this.tick({ position: from, mark: from });
     this.begin('recording');
@@ -1358,11 +1434,12 @@ export class Studio {
     if (this.reloading || this.stopping) return;
     const s = engine.status(), recording = this.view.mode === 'recording';
     if (recording && this.take) {
-      const left = this.take.from - s.position, counting = left > 0 ? Math.ceil(left / E.framesPerBeat(this.view.project) - 0.001) : 0;
+      // Before a marked place the last bar is counted down as well.
+      const early = this.take.part ? this.take.part.start - s.position : 0, left = early > 0 && early <= E.framesPerBar(this.view.project) + 480 ? early : this.take.from - s.position, counting = left > 0 ? Math.ceil(left / E.framesPerBeat(this.view.project) - 0.001) : 0;
       if (counting !== this.view.counting) this.set({ counting });
       const last = this.livePeaks[this.livePeaks.length - 1];
       if (last && s.position < last.frame - 480) { this.forgetPeaks(); this.set({ round: this.view.round + 1 }); }
-      if ((!left || left < 0) && (!this.take.part || (s.position >= this.take.part.start && s.position < this.take.part.end))) { this.livePeaks.push({ frame: s.position, peak: s.inputPeak }); engine.songSung(s.position, Math.pow(Math.min(1, s.inputPeak), 0.72)); }
+      if (this.take.from <= s.position && (!this.take.part || (s.position >= this.take.part.start && s.position < this.take.part.end))) { this.livePeaks.push({ frame: s.position, peak: s.inputPeak }); engine.songSung(s.position, Math.pow(Math.min(1, s.inputPeak), 0.72)); }
       // Half a second more than the line, for the delay of the microphone.
       if (this.take.part && s.position >= this.take.part.end + 24000) { void this.stop(); return; }
     }
@@ -1397,17 +1474,18 @@ export class Studio {
     const delay = (wired ? reported ?? own : own ?? reported) ?? 0;
     const count = p.assets.filter((a) => a.kind === 'recording').length + 1;
     const next = take.part ? E.addFix(p, { id: take.id, file: take.file, kind: 'recording', name: `Take ${count}`, channels: 1, frames: result.frames, sampleRate: 48000 }, result.startFrame, take.part, delay, take.trackId) : take.round ? E.addRounds(p, { id: take.id, file: take.file, kind: 'recording', name: '', channels: 1, frames: result.frames, sampleRate: 48000 }, { start: result.startFrame, length: take.round }, delay, count, take.trackId) : E.addTake(p, { id: take.id, file: take.file, kind: 'recording', name: `Take ${count}`, channels: 1, frames: result.frames, sampleRate: 48000 }, result.startFrame, delay, take.trackId);
-    this.edit(next, take.part ? 'Sang a line again' : 'Recorded a take');
+    this.edit(next, take.part && take.part.end < OPEN_END ? 'Sang a line again' : 'Recorded a take');
     await this.save();
     S.endTake(p);
     void S.findNotes(next).catch(() => {}); // a tuned track is ready before it is played
     const beat = p.tracks.some((t) => t.role !== 'voice' && t.clips.length);
     if (!beat && (!p.key || !p.tracks.some((t) => t.clips.length))) void this.newKey(next, next.assets.find((a) => a.id === take.id)!, true);
     const region = E.regions(next, next.tracks.find((t) => t.id === take.trackId)!).find((r) => r.group.takes.some((k) => k.asset === take.id));
-    if (take.part) { const again = result.startFrame + result.frames - (delay * 48) >= take.part.start + 4800; this.say(again ? 'New line in place' : 'Stopped before the line', again ? { label: 'Undo', run: this.undo } : null, again); }
+    if (take.part && take.part.end < OPEN_END) { const again = result.startFrame + result.frames - (delay * 48) >= take.part.start + 4800; this.say(again ? (this.view.fix?.punch ? 'Recorded between the marks' : 'New line in place') : 'Stopped before it began', again ? { label: 'Undo', run: this.undo } : null, again); }
     else this.set({ lastTake: region?.id ?? '', regionId: region?.id ?? '' });
     // Ready to listen to what was just sung.
-    this.tick({ position: result.startFrame, mark: result.startFrame });
+    const back = take.part && take.part.end >= OPEN_END ? take.part.start : result.startFrame;
+    this.tick({ position: back, mark: back });
     this.noteSession();
     const problem = [reason, result.ok ? '' : result.error, result.lostFrames ? 'Storage was too slow for a moment, so a little sound is missing.' : ''].filter(Boolean).join(' ');
     if (problem) this.say(problem);

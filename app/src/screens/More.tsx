@@ -80,7 +80,7 @@ export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
         if (last) {
           // The mix is kept as it is, with all its room, until the last step has made of it what was asked for.
           const raw = exportFile(p, 'wav', `${part} mix`);
-          try { await mix(song, raw.uri, 32); next(); await engine.finishWav(raw.uri, wav.uri, last); if (!part && !form.part) { const l = await engine.loudness(raw.uri), peak = form.normalise ? -1 - l.peakDb : 0; setCheck({ ...l, lufs: l.lufs + peak, peakDb: l.peakDb + peak }); } } finally { deleteFile(raw.uri); }
+          try { await mix(song, raw.uri, 32); next(); await engine.finishWav(raw.uri, wav.uri, last); if (!part && !form.part) { const l = await engine.loudness(raw.uri), peak = form.normalise ? -1 - l.trueDb : 0; setCheck({ ...l, lufs: l.lufs + peak, peakDb: l.peakDb + peak, trueDb: l.trueDb + peak }); } } finally { deleteFile(raw.uri); }
         } else { await mix(song, wav.uri, format === 'wav' ? form.bits : 24); if (!part) setCheck(await engine.loudness(wav.uri)); }
         let out = wav;
         if (format !== 'wav') {
@@ -92,8 +92,8 @@ export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
     } finally { setMade(done); list.current?.scrollTo({ y: 0 }); }
   });
   const place = () => st.run('Saving', async () => { let where = ''; for (const f of made) where = await engine.saveToMusic(f.uri, f.name); setPlaced(where.includes('Music/Million Studio') ? 'Saved in your Music folder, under Million Studio.' : `Saved in ${where}`); });
-  const verdict = !check ? '' : check.lufs <= -60 ? 'Silent' : check.peakDb > -1 ? 'Too loud' : check.lufs < -17 ? 'Quiet' : 'Ready';
-  const advice = !check ? 'Measures how loud streaming services will hear your song.' : verdict === 'Silent' ? 'Nothing can be heard in this mix.' : verdict === 'Too loud' ? `The peaks may distort online. Mastering, in the mixer, keeps them safe.` : verdict === 'Quiet' ? 'Quieter than most songs. Mastering, in the mixer, brings it up.' : 'Loudness and peaks are fine for streaming.';
+  const verdict = !check ? '' : check.lufs <= -60 ? 'Silent' : check.trueDb > -0.8 ? 'Too loud' : check.lufs < -17 ? 'Quiet' : 'Ready';
+  const advice = !check ? 'Measures how loud streaming services will hear your song.' : verdict === 'Silent' ? 'Nothing can be heard in this mix.' : verdict === 'Too loud' ? `The peaks may distort online, where the song is made smaller. Mastering, in the mixer, keeps them safe.` : verdict === 'Quiet' ? 'Quieter than most songs. Mastering, in the mixer, brings it up.' : 'Loudness and peaks are fine for streaming.';
   return (
     <View style={u.grow}>
       <Top title="Export" />
@@ -113,10 +113,10 @@ export function Export({ parts: asked = ['full'] }: { parts?: string[] }) {
             <Choice value={form.mono ? 'mono' : 'stereo'} items={[['stereo', 'Stereo'], ['mono', 'Mono']]} onPick={(x) => choose({ mono: x === 'mono' })} />
             <Choice value={form.part ? 'part' : 'all'} items={[['all', 'Whole song'], ['part', `Bar ${bar(loop.start) + 1} to ${Math.max(bar(loop.start) + 1, bar(loop.end))}`]]} onPick={(x) => { if (x === 'part' && part.to - part.from < 4800) { st.say('Nothing is heard in the loop. Move it first'); return; } choose({ part: x === 'part' }); }} />
             {rest && !form.part && <Choice value={form.cut ? 'cut' : 'leave'} items={[['leave', 'Leave remainder'], ['cut', 'Cut remainder']]} onPick={(x) => choose({ cut: x === 'cut' })} />}
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}><View style={u.grow}><Txt style={u.rowTitle}>Normalise</Txt><Txt style={u.note}>Highest peak at -1 dB</Txt></View><Toggle label="Normalise" value={form.normalise} onChange={(normalise) => choose({ normalise })} /></View>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}><View style={u.grow}><Txt style={u.rowTitle}>Normalise</Txt><Txt style={u.note}>True peak at -1 dB</Txt></View><Toggle label="Normalise" value={form.normalise} onChange={(normalise) => choose({ normalise })} /></View>
           </View>}</Card>
         <View style={[s.in, s.gap, { flexDirection: 'row' }]}><View style={u.grow}><Heading>Release check</Heading></View><Txt style={{ fontWeight: '700', color: verdict === 'Ready' ? C.brand : '#FFC24A' }}>{verdict}</Txt></View>
-        <View style={s.in}>{check && <View style={s.pair}><View style={u.grow}><Txt style={u.note}>Loudness</Txt><Txt style={s.number}>{check.lufs.toFixed(1)} LUFS</Txt></View><View style={u.grow}><Txt style={u.note}>Highest peak</Txt><Txt style={s.number}>{check.peakDb.toFixed(1)} dB</Txt></View></View>}<Txt style={{ color: C.soft, lineHeight: 21 }}>{advice}</Txt>{!check && <Button label="Check loudness" disabled={!!v.busy || !minutes} style={{ alignSelf: 'flex-start', marginTop: 12 }} onPress={listen} />}</View>
+        <View style={s.in}>{check && <View style={s.pair}><View style={u.grow}><Txt style={u.note}>Loudness</Txt><Txt style={s.number}>{check.lufs.toFixed(1)} LUFS</Txt></View><View style={u.grow}><Txt style={u.note}>True peak</Txt><Txt style={s.number}>{check.trueDb.toFixed(1)} dB</Txt></View></View>}<Txt style={{ color: C.soft, lineHeight: 21 }}>{advice}</Txt>{!check && <Button label="Check loudness" disabled={!!v.busy || !minutes} style={{ alignSelf: 'flex-start', marginTop: 12 }} onPress={listen} />}</View>
       </KeptScroll>
       <View style={{ padding: 14, paddingTop: 6 }}>
         <Txt style={{ textAlign: 'center', fontSize: 14, color: C.soft, marginBottom: 10 }}>{!minutes ? 'Record or import something first' : files.length ? `About ${size} MB` : 'Pick at least one'}</Txt>

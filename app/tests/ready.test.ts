@@ -97,5 +97,5 @@ test('a song from a template has its tracks, effects and parts, and can be playe
 test('sixty vocal presets, each with a place, a picture and a name of its own', () => {
   assert.ok(PRESETS.length >= 60); assert.equal(new Set(PRESETS.map((x) => x.name)).size, PRESETS.length); assert.equal(new Set(PRESETS.map((x) => x.cover)).size, PRESETS.length);
   for (const x of PRESETS) { assert.ok(x.tabs.length && x.tabs.every((t) => TABS.includes(t)), x.name); assert.ok(x.effects.length <= 12); }
-  for (const t of TABS) assert.ok(PRESETS.filter((x) => x.tabs.includes(t)).length >= 5, t); assert.equal(UNITS.length, 26); void addPart;
+  for (const t of TABS) assert.ok(PRESETS.filter((x) => x.tabs.includes(t)).length >= 5, t); assert.equal(UNITS.length, 35); void addPart;
 });

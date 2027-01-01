@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import { AppState, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
 import { deleteTake, keepChosen, pickTake, regions, setTrack, takeAt } from '../edit';
 import { engine, type Input, type InputKind } from '../engine';
@@ -66,6 +66,23 @@ function MicChoice() {
   const mic = useMicMenu(), short = { [INPUT_NAMES.phone]: 'Phone', [INPUT_NAMES.earphones]: 'Earphones', [INPUT_NAMES.usb]: 'USB' }[mic.name];
   return <><MenuButton label={`Microphone: ${mic.name}`} onPress={mic.show} style={s.mic}><Icon name={mic.name === INPUT_NAMES.earphones ? 'phones' : 'mic'} size={16} /><Txt style={{ fontSize: 14, fontWeight: '600', color: mic.missing ? '#FFC24A' : C.white }}>{short}</Txt></MenuButton>{mic.menu}</>;
 }
+/** Who sings hears himself. Green while it is on, with how late it is, as the phone itself tells it. */
+export function HearButton() {
+  const v = useStudio(), st = studio(), [ms, setMs] = useState(-1), on = !!v.settings.hear;
+  useEffect(() => { if (!on) { setMs(-1); return; } const look = () => setMs(Math.round(st.hearMs())), t = setInterval(look, 1000); look(); return () => clearInterval(t); }, [on, st]);
+  return <Tap label={on ? `You hear yourself${ms > 0 ? `, ${ms} ms late` : ''}` : 'Hear yourself'} on={on} onPress={() => void st.toggleHear()} style={s.hear}><Icon name="phones" size={21} color={on ? C.brand : C.white} /><Txt lines={1} style={{ fontSize: 10, fontWeight: '700', color: on ? C.brand : C.soft }}>{!on ? 'Hear me' : ms > 0 ? `${ms} ms` : 'On'}</Txt></Tap>;
+}
+const LEADS = [0, 1, 2, 4], bars = (n: number) => (!n ? 'Off' : n === 1 ? '1 bar' : `${n} bars`);
+/** Behind the record button: the ways to record. */
+export function RecordMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const v = useStudio(), st = studio(), { hear, leadBars = 0, countInBars = 1 } = v.settings;
+  return <Menu pop title="Ways to record" onClose={onClose} items={open ? [
+    { label: 'Punch in and out', note: 'Starts and stops by itself at two places', icon: 'mic', on: !!v.fix?.punch, onPress: () => (v.fix?.punch ? st.closeFix() : void st.punch()) },
+    { label: 'Hear yourself', note: 'With earphones on a wire', icon: 'phones', on: !!hear, stay: true, onPress: () => void st.toggleHear() },
+    { label: 'Song starts earlier', note: 'You hear it before you come in', icon: 'back', value: bars(leadBars), line: true, stay: true, onPress: () => void st.changeSettings({ leadBars: LEADS[(LEADS.indexOf(leadBars) + 1) % LEADS.length] }) },
+    { label: 'Count in', note: 'Clicks before the song', icon: 'metro', value: bars(countInBars), stay: true, onPress: () => void st.changeSettings({ countInBars: (countInBars + 1) % 3 }) },
+  ] : null} />;
+}
 /**
  * The words beside the microphone. With `auto` they flow by themselves, each
  * line for as long as its syllables need at the tempo of the song. A finger on
@@ -101,6 +118,16 @@ function Words({ list, auto, bpm, perBar, waiting, singing }: { list: LyricSecti
   );
 }
 export function VoicePanel() {
+  const st = studio(), hear = useStudio().settings.hear;
+  // While nothing plays the microphone is open for the ears alone. Away from the app it is closed.
+  useEffect(() => {
+    if (!hear) return;
+    const look = () => void st.rehearse(AppState.currentState !== 'background');
+    look();
+    const t = setInterval(look, 1500), sub = AppState.addEventListener('change', look);
+    return () => { clearInterval(t); sub.remove(); };
+  }, [hear, st]);
+  useEffect(() => () => { void studio().rehearse(false); }, []);
   const lane = useLane(), { width, wide: flat } = useScreen();
   const v = useStudio(), track = v.project.tracks.find((t) => t.id === v.trackId), recording = v.mode === 'recording';
   const last = track && v.lastTake ? regions(v.project, track).find((r) => r.id === v.lastTake) : undefined;
@@ -168,7 +195,7 @@ export function TakesPanel() {
 
 const s = StyleSheet.create({
   grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: 6, backgroundColor: 'rgba(255,255,255,0.3)' }, top: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 14, paddingRight: 6, height: 48 }, pad: { paddingHorizontal: 20 }, between: { flexDirection: 'row', justifyContent: 'space-between' },
-  words: { flex: 1, overflow: 'hidden', paddingHorizontal: 20, paddingTop: 6 }, saved: { fontSize: 22, fontWeight: '700' }, savedNote: { color: C.soft, marginTop: 6, lineHeight: 21 }, wordKind: { alignSelf: 'flex-start', borderRadius: 10, paddingHorizontal: 9, paddingVertical: 2, marginBottom: 6 }, word: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
+  hear: { height: 42, minWidth: 48, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', gap: 1 }, words: { flex: 1, overflow: 'hidden', paddingHorizontal: 20, paddingTop: 6 }, saved: { fontSize: 22, fontWeight: '700' }, savedNote: { color: C.soft, marginTop: 6, lineHeight: 21 }, wordKind: { alignSelf: 'flex-start', borderRadius: 10, paddingHorizontal: 9, paddingVertical: 2, marginBottom: 6 }, word: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
   flow: { width: 52, height: 44, alignItems: 'center', justifyContent: 'center', gap: 2 }, mic: { height: 36, borderRadius: 18, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: C.glass },
   round: { position: 'absolute', right: 20, top: 8, height: 32, borderRadius: 16, paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.brand },
   under: { minHeight: 74, justifyContent: 'center' }, level: { flexDirection: 'row', gap: 3, marginTop: 9 }, levelBit: { flex: 1, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.18)' },

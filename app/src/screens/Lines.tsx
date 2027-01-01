@@ -150,7 +150,7 @@ export function DotTools({ top }: { top: (trackId: string, target: string) => nu
     <View style={[s.tools, { top: y }]}>
       {!g.step && !last && <MenuButton label={`Curve: ${kind?.name ?? 'Straight'}`} onPress={() => setCurves(true)} style={u.bare}><Icon name={CURVE_ICON[key] ?? 'cLinear'} color={color} /></MenuButton>}
       {step && <><Bare icon="minus" label={kind.ask === 'bend' ? 'Bend the other way' : 'Fewer times'} size={16} onPress={() => turn(-1)} /><Txt style={{ minWidth: 26, textAlign: 'center', fontSize: 13, fontWeight: '700' }}>{kind.ask === 'bend' ? `${Math.round(Math.abs(amount) * 100)}` : `${amount}x`}</Txt><Bare icon="plus" label={kind.ask === 'bend' ? 'Bend more' : 'More times'} size={16} onPress={() => turn(1)} /></>}
-      <Tap label={`Value: ${g.show(q.value)}. Type another`} onPress={() => { if (g.step) set(q.value >= 0.5 ? 0 : 1); else setTyping(true); }} style={s.value}><Txt lines={1} style={{ fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{g.show(q.value)}</Txt></Tap>
+      <Tap label={`Value: ${g.show(q.value)}. Type another`} onPress={() => { if (g.step) set((Math.round(q.value) + 1) % (g.steps ?? 2)); else setTyping(true); }} style={s.value}><Txt lines={1} style={{ fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{g.show(q.value)}</Txt></Tap>
       <Bare icon="trash" label="Delete this point" onPress={() => { engine.feel('press'); st.set({ dot: null }); put(points.filter((_x, i) => i !== dot.at), 'Removed a point'); }} />
       <MenuButton label="More for this point" onPress={() => setMore(true)} style={[u.bare, { backgroundColor: C.chip, width: 38, height: 38, marginHorizontal: 2 }]}><Icon name="chev" /></MenuButton>
     </View>

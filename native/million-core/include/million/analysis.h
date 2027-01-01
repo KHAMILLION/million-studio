@@ -43,7 +43,8 @@ class LoudnessOf {
 };
 
 // The highest sample in a part of a file, 0 to 1 (or above). -1 when it cannot be read.
-float peakBetween(const std::string& path, int64_t from, int64_t length);
+// With `real` also between the samples.
+float peakBetween(const std::string& path, int64_t from, int64_t length, bool real = false);
 
 // The last step of an export: a finished mix in the wanted form. `from` and
 // `to` choose a part of it, and 0 for `to` means the end. `normalise` brings

@@ -139,7 +139,7 @@ class Spring : public Effect {
         c.way.push(c.low2 - c.back); c.back += 0.004f * (c.low2 - c.back);
         y[k & 1] += k & 2 ? -c.low2 : c.low2;
       }
-      const float g = 1.8f * mix * waits_.run(std::max(std::fabs(l), std::fabs(r)), duck, rate_);
+      const float g = 1.45f * mix * waits_.run(std::max(std::fabs(l), std::fabs(r)), duck, rate_);
       s[2 * i] = (alone_ ? 0 : l) + g * y[0]; s[2 * i + 1] = (alone_ ? 0 : r) + g * y[1];
     }
   }

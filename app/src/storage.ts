@@ -408,6 +408,9 @@ export interface PhoneSettings {
   level?: Level;
   speakerDelayMs?: number; // measured by the delay test
   countInBars?: number;
+  leadBars?: number; // this many bars of the song are heard before a recording begins
+  hear?: boolean; // who sings hears himself, with a wire in the phone
+  hearDb?: number;
   input?: InputKind; // the chosen microphone; left out: the one of the phone
   clickVolume?: number; // 0 to 1
   clickSound?: string; // the metronome, see CLICKS in studio.ts
