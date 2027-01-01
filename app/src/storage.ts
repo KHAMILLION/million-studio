@@ -6,7 +6,7 @@ import { learn, unheard } from './mods';
 import { Directory, File, Paths } from 'expo-file-system';
 
 import type { Preset } from './effects';
-import { addFix, addRounds, addTake, songLength, unusedSounds } from './edit';
+import { addFix, addRounds, addTake, isMade, songLength, unusedSounds } from './edit';
 import { signOf, type Local, type Phone } from './cloud';
 import { afterWrites, engine, type InputKind, type Level } from './engine';
 import { newId, parseProject, serialiseProject, type Asset, type Project } from './format';
@@ -169,10 +169,19 @@ export function newAudioFile(p: Project): { id: string; file: string; uri: strin
   return { id, file: `audio/${id}.wav`, uri: new File(folder(p.id), 'audio', `${id}.wav`).uri };
 }
 
-/** A sound that is only tried. Four places are used in turn, so nothing piles up. */
+/** A sound that is only tried. Four places are used in turn, so nothing piles up. From 1000 on it is four others, for the tools, so nobody writes into what is being heard. */
 export function roughFile(p: Project, n: number): string {
   ensure(new Directory(folder(p.id), 'cache'));
-  return new File(folder(p.id), 'cache', `try${n % 4}.wav`).uri;
+  return new File(folder(p.id), 'cache', `try${(n >= 1000 ? 4 : 0) + (n % 4)}.wav`).uri;
+}
+
+/** A pad that was heard keeps its sound for the next touch. These places are its own, so nothing that is only tried takes them away. */
+export const PAD_PLACES = 24;
+/** How often the room for such things was emptied. */
+export let emptied = 0;
+export function padFile(p: Project, n: number): string {
+  ensure(new Directory(folder(p.id), 'cache'));
+  return new File(folder(p.id), 'cache', `pad${n % PAD_PLACES}.wav`).uri;
 }
 
 export type ExportType = 'wav' | 'aiff' | 'mp3' | 'm4a';
@@ -224,7 +233,7 @@ export async function copyProject(id: string): Promise<string> {
 }
 /** Erases made sounds that neither the song nor any of its versions uses. */
 export async function tidySounds(p: Project): Promise<Project> {
-  if (!p.assets.some((a) => a.origin || a.aligned)) return p;
+  if (!p.assets.some(isMade)) return p;
   const others = await Promise.all((await listVersions(p.id)).map((v) => readVersion(p.id, v.name))), gone = unusedSounds(p, others);
   if (!gone.length) return p;
   const next = { ...p, assets: p.assets.filter((a) => !gone.includes(a)) };
@@ -314,6 +323,7 @@ const each = (id?: string): Directory[] => (id ? [folder(id)] : root().exists ? 
 export const sizeOf = (id?: string): number => each(id).reduce((sum, d) => sum + (d.exists ? d.size ?? 0 : 0), 0);
 /** Clears finished exports and what the app worked out for itself. It makes the second kind again when it needs it. */
 export async function tidyFiles(id?: string): Promise<void> {
+  emptied++;
   await afterWrites(() => { for (const d of each(id)) for (const name of ['exports', 'cache']) { const x = new Directory(d, name); if (x.exists) x.delete(); } });
 }
 

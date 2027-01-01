@@ -86,12 +86,15 @@ export function barsOfClip(id: string, bars: number, fromLine: boolean): Piece |
 export const assetOfClip = (p: Project, id: string): Asset | undefined => { const c = E.findRegion(p, id)?.region.clips.find((x) => x.type === 'audio'); return c && p.assets.find((a) => a.id === c.asset); };
 export function pieceMade(m: SlicesMade | undefined): Piece | null { const a = m && song().assets.find((x) => x.id === m.piece.asset); return a ? { ...m.piece, asset: a, start: 0 } : null; }
 const made = new Map<string, { uri: string; frames: number }>();
+let pads = 0, emptied = 0;
 /** One pad. What was made once is heard at once the next time. */
-export const hearPad = (plan: SlicePlan, i: number, x: Piece, step?: Step): Promise<void> => hear(`pad${i}`, async (uri) => {
-  const { rows, frames } = padRow(plan, i, x, step), text = rowText(rows), key = `${x.asset.id}|${text}`, known = made.get(key);
+export const hearPad = (plan: SlicePlan, i: number, x: Piece, step?: Step): Promise<void> => hear(`pad${i}`, async () => {
+  const { rows, frames } = padRow(plan, i, x, step), text = rowText(rows), key = `${song().id}|${x.asset.id}|${text}`;
+  if (emptied !== S.emptied) { emptied = S.emptied; made.clear(); }
+  const known = made.get(key);
   if (known) return known;
-  const r = await engine.playSlices(uriOf(x.asset), uri, frames, x.voice, text), one = { uri, frames: r.frames };
-  if (made.size > 60) made.clear();
+  const uri = S.padFile(song(), pads++), r = await engine.playSlices(uriOf(x.asset), uri, frames, x.voice, text), one = { uri, frames: r.frames };
+  for (const [k, y] of made) if (y.uri === uri) made.delete(k); // its place was taken
   made.set(key, one); return one;
 }, true);
 const beat = () => E.framesPerBeat(song());
