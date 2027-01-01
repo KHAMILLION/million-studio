@@ -64,6 +64,10 @@ bool parseTune(const std::string& text, TuneSettings& out);
 bool parseEdits(const std::string& text, std::vector<NoteEdit>& out);
 // The settings at one place of the recording, for knobs that move through the song.
 struct TuneMove { int64_t frame = 0; float speedMs = 20, amount = 1, humanize = 0, vibrato = 0, tone = 0, hold = 0, others = 1, own = 1; };  // others: the volume of the other voices, own: of the voice itself
+// From here on other notes are allowed: for the voice itself, and for the other voices, which sing the chord.
+struct TuneChord { int64_t frame = 0; unsigned lead = 0xFFF, others = 0xFFF; };
+/** Reads `frame,lead,others;` rows, in order. */
+bool parseChords(const std::string& text, std::vector<TuneChord>& out);
 /** Reads `frame,speed,amount,humanize,vibrato,tone,hold,others,own;` rows, in order. */
 bool parseMoves(const std::string& text, std::vector<TuneMove>& out);
 
@@ -79,7 +83,7 @@ struct TunedNote {
 // song plays. It is never changed afterwards, so threads may share it.
 class TunePlan {
  public:
-  TunePlan(std::shared_ptr<const PitchTrack> pitch, const TuneSettings& s, std::vector<NoteEdit> edits, const std::vector<TuneMove>& moves = {});
+  TunePlan(std::shared_ptr<const PitchTrack> pitch, const TuneSettings& s, std::vector<NoteEdit> edits, const std::vector<TuneMove>& moves = {}, const std::vector<TuneChord>& chords = {});
   // The same, but every look has the note it should have. MIDI, 0 leaves it.
   static std::shared_ptr<const TunePlan> toward(std::shared_ptr<const PitchTrack> pitch, const std::vector<float>& midi);
   const PitchTrack& pitch() const { return *pitch_; }

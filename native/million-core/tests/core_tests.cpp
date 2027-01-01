@@ -15,6 +15,7 @@
 #include "million/pitch.h"
 #include "million/tempo.h"
 #include "million/align.h"
+#include "million/slices.h"
 #include "million/sounds.h"
 #include "million/treat.h"
 
@@ -1486,6 +1487,45 @@ TEST(tuneMoves, "Tuning: a line on the autotune knob switches between free and h
 TEST(speed, "Speed: how much faster than real time 8 tracks with 17 effects render") {
   auto song = eightTracks(60, true); auto a = std::chrono::steady_clock::now(); CHECK(Engine::exportWav(song, tmp("s.wav"), 16).ok);
   const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count(); std::cout << "    " << int(60 / s) << " times real time on this computer\n";
+}
+
+// ---- Slicer, Time Warp, chords ----
+static std::vector<float> drumLoop(double bpm, int beats, std::vector<int64_t>& hits) {
+  // A low kick on the beat, a bright hat between, each dying away.
+  const int64_t beat = int64_t(48000 * 60 / bpm); std::vector<float> x(size_t(beat * beats), 0.0f); uint32_t seed = 7;
+  for (int i = 0; i < beats * 2; ++i) { const int64_t at = i * beat / 2; hits.push_back(at); for (int64_t k = 0; k < beat / 2 && at + k < int64_t(x.size()); ++k) { const double t = double(k) / 48000; seed = seed * 1664525u + 1013904223u; const double noise = double(seed) / 2147483648.0 - 1; x[size_t(at + k)] += float(i % 2 ? 0.25 * noise * std::exp(-t * 60) : 0.7 * std::sin(6.283 * (55 + 60 * std::exp(-t * 40)) * t) * std::exp(-t * 14)); } }
+  return x;
+}
+TEST(hits, "Slicer: every hit of a loop is found where it begins, and silence has none") {
+  std::vector<int64_t> real; const auto x = drumLoop(104, 16, real); saveWav(tmp("loop.wav"), x, 1); std::string e; const auto h = findHits(tmp("loop.wav"), 0, int64_t(x.size()), e); CHECK(e.empty()); int right = 0; double worst = 0; for (int64_t r : real) { double best = 1e9; for (auto& f : h) best = std::min(best, std::fabs(double(f.at - r))); if (best < 720) { ++right; worst = std::max(worst, best); } } std::cout << "    " << right << " of " << real.size() << " hits, " << h.size() << " found, the worst " << worst / 48 << " ms beside it\n"; CHECK(right >= int(real.size()) - 1); CHECK(h.size() <= real.size() + 1);
+  saveWav(tmp("none.wav"), std::vector<float>(48000), 1); CHECK(findHits(tmp("none.wav"), 0, 48000, e).empty());
+}
+TEST(slices, "Slicer: pieces lie in the new order exactly as they were, and pitch, side, fades and backwards do what they say") {
+  std::vector<int64_t> real; const auto x = drumLoop(120, 4, real); saveWav(tmp("loop.wav"), x, 1); std::vector<Slice> s; CHECK(parseSlices("12000,12000,0,12000,0,1,0,0,0,0,0;0,12000,12000,12000,0,0.5,-1,0,0,0,0;0,12000,24000,12000,0,1,0,0,0,0,1;", s)); CHECK(s.size() == 3); CHECK(playSlices(tmp("loop.wav"), tmp("sl.wav"), s, 48000, false).ok); const auto y = loadWav(tmp("sl.wav")); CHECK(y.size() == 96000); double off = 0, left = 0, back = 0; for (int i = 20; i < 11900; ++i) { off = std::max(off, std::fabs(double(y[size_t(2 * i)]) - x[size_t(12000 + i)])); left = std::max(left, std::fabs(double(y[size_t(2 * (12000 + i))]) - 0.5 * x[size_t(i)]) + std::fabs(double(y[size_t(2 * (12000 + i) + 1)]))); back = std::max(back, std::fabs(double(y[size_t(2 * (24000 + i))]) - x[size_t(11999 - i)])); } CHECK(off < 1e-3); CHECK(left < 1e-3); CHECK(back < 1e-3);
+  saveWav(tmp("h.wav"), sine(440, 48000, 0.5f), 1); CHECK(parseSlices("0,24000,0,24000,12,1,0,0,0,0,0;0,24000,24000,24000,0,1,0,0,0,-1,0;", s)); CHECK(playSlices(tmp("h.wav"), tmp("sl.wav"), s, 48000, false).ok); { const auto z = side(loadWav(tmp("sl.wav")), 0); int n = 0; for (int i = 4800; i < 9600; ++i) n += z[size_t(i)] < 0 && z[size_t(i + 1)] >= 0; NEAR(n * 10.0, 880, 11); double a = 0; for (int i = 30000; i < 40000; ++i) a = std::max(a, std::fabs(double(z[size_t(i)]))); CHECK(a < 0.2); CHECK(a > 0.02); } CHECK(!parseSlices("1,2,3;", s)); CHECK(!playSlices(tmp("h.wav"), tmp("no.wav"), {}, 48000, false).ok);
+}
+TEST(warps, "Time Warp: every marked place lands where it was pulled to, in all four kinds, and only Tape changes the pitch") {
+  // Bleeps of one note, off the beat. The marks bring them onto it.
+  const double hz = 500; std::vector<int64_t> late = {0, 26000, 45000, 74000, 96000}, right = {0, 24000, 48000, 72000, 96000}; std::vector<float> x(96000, 0.0f); for (size_t i = 0; i + 1 < late.size(); ++i) for (int64_t k = 0; k < 14000; ++k) x[size_t(late[i] + k)] = float(0.5 * std::sin(6.283185307 * hz * double(k) / 48000) * std::min({1.0, double(k) / 200, double(14000 - k) / 2000})); saveWav(tmp("w.wav"), x, 1);
+  for (auto kind : {WarpKind::Voice, WarpKind::Beats, WarpKind::Song, WarpKind::Tape}) {
+    Warp w; w.source = tmp("w.wav"); w.length = 96000; w.kind = kind; for (size_t i = 0; i < late.size(); ++i) w.pins.push_back({late[i], right[i]}); const auto r = warp(w, tmp("wo.wav")); CHECK(r.ok); CHECK(r.frames == 96000); const auto y = loadWav(tmp("wo.wav")); double worst = 0, tone = 0;
+    for (size_t i = 1; i + 1 < right.size(); ++i) { double top = 0; for (int64_t k = right[i] - 3000; k < right[i] + 9000; ++k) top = std::max(top, std::fabs(double(y[size_t(k)]))); int64_t at = right[i] - 3000; while (at < right[i] + 9000 && std::fabs(double(y[size_t(at)])) < 0.35 * top) ++at; worst = std::max(worst, std::fabs(double(at - right[i])) / 48); int n = 0; for (int64_t k = right[i] + 2400; k < right[i] + 7200; ++k) n += y[size_t(k)] < 0 && y[size_t(k + 1)] >= 0; tone = std::max(tone, std::fabs(n * 10.0 - hz)); }
+    std::cout << "    kind " << int(kind) << ": places within " << worst << " ms, the note within " << tone << " Hz\n"; CHECK(worst < (kind == WarpKind::Beats || kind == WarpKind::Tape ? 8 : 24)); if (kind != WarpKind::Tape) CHECK(tone <= 20); else CHECK(tone > 20);
+  }
+  Warp bad; bad.source = tmp("w.wav"); bad.length = 96000; bad.pins = {{0, 0}, {5000, 9000}, {4000, 12000}}; CHECK(!warp(bad, tmp("wo.wav")).ok);
+  // Twice as long without a hole in it.
+  Warp w; w.source = tmp("w.wav"); w.length = 96000; w.pins = {{0, 0}, {96000, 192000}}; CHECK(warp(w, tmp("wo.wav")).ok); CHECK(loadWav(tmp("wo.wav")).size() == 192000);
+}
+TEST(chordsOf, "Chords: a beat with drums and a melody over it gives its chords, major, minor and sevenths, at the right beats") {
+  struct C { int root; const char* kind; std::vector<int> notes; }; const std::vector<C> all = {{9, "m", {57, 60, 64}}, {5, "", {53, 57, 60}}, {0, "", {60, 64, 67}}, {7, "7", {55, 59, 62, 65}}, {2, "m7", {50, 53, 57, 60}}, {4, "m", {52, 55, 59}}, {5, "maj7", {53, 57, 60, 64}}, {0, "", {48, 52, 55}}}; const int64_t beat = 24000; std::vector<int64_t> h; auto x = drumLoop(120, 32, h); for (float& v : x) v *= 0.6f;
+  const int tune[] = {76, 74, 72, 76, 77, 76, 72, 69, 67, 72, 76, 79, 74, 71, 74, 77, 74, 77, 81, 77, 76, 74, 71, 76, 77, 76, 72, 76, 72, 67, 72, 64}; for (size_t c = 0; c < all.size(); ++c) { auto notes = all[c].notes; notes.push_back(36 + all[c].root); for (int n : notes) for (int64_t k = 0; k < beat * 4; ++k) { const double t = double(k) / 48000, f = 440 * std::pow(2, (n - 69) / 12.0); double s = 0; for (int o = 1; o < 5; ++o) s += std::sin(6.283185307 * f * o * t) / (o * o); x[size_t(int64_t(c) * beat * 4 + k)] += float(0.07 * s * std::min(1.0, t * 50)); } }
+  for (int i = 0; i < 32; ++i) for (int64_t k = 0; k < beat; ++k) x[size_t(i * beat + k)] += float(0.05 * std::sin(6.283185307 * 440 * std::pow(2, (tune[i] - 69) / 12.0) * double(k) / 48000) * std::exp(-double(k) / 20000)); saveWav(tmp("ch.wav"), x, 1); std::string e; const auto f = findChords(tmp("ch.wav"), 0, double(beat), 32, 4, e); CHECK(e.empty()); int good = 0, kinds = 0; for (int b = 0; b < 32; ++b) for (auto& c : f) if (b >= c.beat && b < c.beat + c.beats) { const C& want = all[size_t(b / 4)]; const bool root = c.root == want.root && (c.kind.substr(0, 1) == "m" && c.kind != "maj7") == (std::string(want.kind).substr(0, 1) == "m" && std::string(want.kind) != "maj7"); good += root; kinds += root && c.kind == want.kind; }
+  for (auto& c : f) std::cout << "    beat " << c.beat << ", " << c.beats << " long: " << (c.root < 0 ? -1 : c.root) << c.kind << " " << c.sure << "\n"; CHECK(good >= 29); CHECK(kinds >= 24); saveWav(tmp("none.wav"), std::vector<float>(48000 * 4), 1); const auto n = findChords(tmp("none.wav"), 0, 24000, 8, 4, e); CHECK(n.size() == 1 && n[0].root == -1);
+}
+TEST(tuneChords, "Tuning: other voices sing the chord that sounds, and the voice itself only the notes that fit") {
+  // A held E. Over C the voice above is G, over A minor A.
+  auto x = sine(329.63, 48000 * 4, 0.4f); for (size_t i = 0; i < x.size(); ++i) for (int h = 2; h < 6; ++h) x[i] += float(0.2 / h * std::sin(6.283185307 * 329.63 * h * double(i) / 48000)); saveWav(tmp("e.wav"), x, 1); auto p = std::make_shared<PitchTrack>(); std::string e; CHECK(analysePitch(tmp("e.wav"), *p, e)); TuneSettings s; s.speedMs = 0; s.notes = 0xAB5; s.lead = 0; s.voices.push_back({4, 1, 0, 0, 0, 0}); std::vector<TuneChord> c; CHECK(parseChords("0,2741,145;96000,2741,529;", c)); CHECK(c.size() == 2); const TunePlan plan(p, s, {}, {}, c); WavReader in; CHECK(in.open(tmp("e.wav"), e)); TuneReader r; std::vector<float> y(48000 * 4 * 2); for (int64_t at = 0; at < 48000 * 4; at += 4096) r.read(in, plan, at, y.data() + at * 2, int(std::min<int64_t>(4096, 48000 * 4 - at)));
+  const auto hz = [&](int a) { int n = 0; for (int k = a; k < a + 24000; ++k) n += y[size_t(2 * k)] < 0 && y[size_t(2 * k + 2)] >= 0; return n * 2.0; }; std::cout << "    over C " << hz(30000) << " Hz, over A minor " << hz(130000) << " Hz\n"; NEAR(hz(30000), 392, 8); NEAR(hz(130000), 440, 8); CHECK(!parseChords("5,1;", c)); CHECK(!parseChords("50,1,1;20,1,1;", c));
 }
 
 int main(int argc, char** argv) {

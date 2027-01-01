@@ -629,6 +629,45 @@ Loudness Engine::measureMix(const SongSpec& song, const std::function<bool(float
   return sound.result();
 }
 
+Engine::Tone Engine::measureTone(const SongSpec& song, const std::function<bool(float)>& progress) {
+  Tone t;
+  SongSpec bare = song;
+  bare.master.clear(); bare.masterLanes.clear(); bare.masterGain = 1; bare.click = 0;
+  const int64_t end = bare.endFrame(), piece = kRate * 6, settle = kRate / 2;
+  if (end <= 0) { t.error = "There is nothing to measure yet"; return t; }
+  const int places = end > piece * 8 ? 7 : 1;
+  LoudnessOf sound;
+  std::vector<float> x(kMaxBlock * 2);
+  double low = 0, mid = 0, high = 0, e[4] = {}, side = 0, middle = 0, whole = 0; float top = 0;
+  const auto share = [](double hz) { return 1 - std::exp(-2 * 3.14159265358979 * hz / kRate); };
+  const double a = share(130), b = share(1800), c = share(7000);
+  for (int k = 0; k < places; ++k) {
+    const int64_t at = places == 1 ? 0 : int64_t((k + 0.5) / places * double(end)) - piece / 2, first = std::max<int64_t>(0, at - settle), last = places == 1 ? end : at + piece;
+    Session session(bare, std::make_shared<MixControls>(bare), first, kMaxBlock * 8);
+    if (!session.open(t.error)) return t;
+    for (int64_t f = first; f < last; f += kMaxBlock) {
+      while (session.fill()) {}
+      session.process(nullptr, x.data(), kMaxBlock);
+      if (f < at) continue;
+      sound.add(x.data(), kMaxBlock);
+      for (int i = 0; i < kMaxBlock; ++i) {
+        const double l = x[size_t(2 * i)], r = x[size_t(2 * i + 1)], m = (l + r) / 2, s = (l - r) / 2;
+        low += a * (m - low); mid += b * (m - mid); high += c * (m - high);
+        e[0] += low * low; e[1] += (mid - low) * (mid - low); e[2] += (high - mid) * (high - mid); e[3] += (m - high) * (m - high);
+        middle += m * m; side += s * s; whole += (l * l + r * r) / 2; top = std::max({top, std::fabs(float(l)), std::fabs(float(r))});
+      }
+    }
+    sound.gap();
+    if (progress && !progress(float(k + 1) / float(places))) { t.error = "Cancelled"; return t; }
+  }
+  const Loudness loud = sound.result();
+  double sum = 1e-12; for (double v : e) sum += v;
+  const auto db = [&](double v) { return 10 * std::log10(v / sum + 1e-9); };
+  t.ok = loud.ok; t.error = loud.error; t.lufs = loud.lufs; t.low = db(e[0]); t.body = db(e[1]); t.clear = db(e[2]); t.air = db(e[3]);
+  t.sides = 10 * std::log10((side + 1e-12) / (middle + 1e-12)); t.punch = 20 * std::log10(std::max(1e-6f, top)) - 10 * std::log10(whole / std::max<double>(1, double(places == 1 ? end : piece * places)) + 1e-12);
+  return t;
+}
+
 Engine::SongLevels Engine::measureLevels(const SongSpec& song, const std::function<bool(float)>& progress) {
   SongLevels out;
   SongSpec all = song;

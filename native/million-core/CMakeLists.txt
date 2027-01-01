@@ -4,7 +4,7 @@
 cmake_minimum_required(VERSION 3.18)
 project(million_core CXX)
 
-add_library(million_core STATIC src/align.cpp src/analysis.cpp src/effects.cpp src/engine.cpp src/import_writer.cpp src/key.cpp src/latency_probe.cpp src/media_file.cpp src/pitch.cpp src/session.cpp src/sounds.cpp src/tempo.cpp src/timefx.cpp src/treat.cpp src/tune.cpp src/wav.cpp)
+add_library(million_core STATIC src/align.cpp src/analysis.cpp src/effects.cpp src/engine.cpp src/import_writer.cpp src/key.cpp src/latency_probe.cpp src/media_file.cpp src/pitch.cpp src/session.cpp src/slices.cpp src/sounds.cpp src/tempo.cpp src/timefx.cpp src/treat.cpp src/tune.cpp src/wav.cpp)
 target_include_directories(million_core PUBLIC include)
 target_include_directories(million_core SYSTEM PRIVATE ../../third_party/dr_libs ../../third_party)
 target_compile_features(million_core PUBLIC cxx_std_17)
