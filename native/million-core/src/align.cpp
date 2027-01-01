@@ -26,7 +26,7 @@
 
 namespace million {
 namespace {
-constexpr int kHop = 480, kWindow = 2048, kBands = 18, kReach = 60;  // reach: 0.6 s to each side
+constexpr int kHop = 480, kWindow = 2048, kBands = 18, kReach = 60, kFar = 250;  // 0.6 s to each side of where a phrase lies, and that up to 2.5 s away
 constexpr int64_t kMargin = 48000;
 
 struct Looks {
@@ -158,6 +158,15 @@ std::vector<float> through(const std::vector<float>& v, const std::vector<float>
 }
 }  // namespace
 
+bool parsePairs(const std::string& text, std::vector<std::pair<int64_t, int64_t>>& out) {
+  out.clear();
+  for (const char* c = text.c_str(); *c;) {
+    double v[2];
+    for (int i = 0; i < 2; ++i) { char* stop = nullptr; v[i] = std::strtod(c, &stop); if (stop == c || *stop != (i ? ';' : ',')) return false; c = stop + 1; }
+    out.emplace_back(int64_t(v[0]), int64_t(v[1]));
+  }
+  return true;
+}
 bool parseGuide(const std::string& text, std::vector<GuideClip>& out) {
   out.clear();
   for (size_t at = 0; at < text.size();) {
@@ -212,19 +221,62 @@ Aligned alignVoice(const AlignJob& job, const std::string& target, const std::fu
     if (noted) { lookForTurns(A, lead); lookForTurns(B, *own); }
   }
 
+  // ---- Where each phrase lies, roughly ----
+  // Most phrases begin within half a second of the lead. One that came in far
+  // too early or late is looked for up to two and a half seconds away, and only
+  // believed when it fits there clearly better. A word that was pinned by hand
+  // takes its whole phrase along.
+  const size_t n = A.db.size(), wide = size_t(2 * kFar + 1);
+  std::vector<int> centre(n, 0);  // by looks of the guide
+  struct Nail { int64_t i, j; };
+  std::vector<Nail> nails;
+  for (const auto& p : job.pins) { const Nail x{(p.guide - song + kHop / 2) / kHop, (p.voice - song + kHop / 2) / kHop}; if (x.i >= 0 && x.j >= 0 && x.i < int64_t(n) && x.j < int64_t(n) && std::llabs(x.j - x.i) <= kFar) nails.push_back(x); }
+  std::sort(nails.begin(), nails.end(), [](const Nail& a, const Nail& b) { return a.i < b.i; });
+  for (size_t k = 1; k < nails.size();) { if (nails[k].i <= nails[k - 1].i || nails[k].j <= nails[k - 1].j) nails.erase(nails.begin() + long(k)); else ++k; }  // words never change places
+  {
+    struct Phrase { size_t from, to; int off; };
+    std::vector<Phrase> phrases;
+    for (size_t j = 0; j < B.on.size();) {
+      if (!B.on[j]) { ++j; continue; }
+      size_t end = j, rest = 0;
+      while (end < B.on.size() && rest < 30) { rest = B.on[end] ? 0 : rest + 1; ++end; }
+      end -= rest;
+      if (end - j >= 18) phrases.push_back({j, end, 0});
+      j = end + 1;
+    }
+    for (Phrase& p : phrases) {
+      const auto pinned = std::find_if(nails.begin(), nails.end(), [&](const Nail& x) { return x.j + 15 >= int64_t(p.from) && x.j <= int64_t(p.to) + 15; });
+      if (pinned != nails.end()) { p.off = int(pinned->j - pinned->i); continue; }
+      const auto cost = [&](int by) { double s = 0; int count = 0; for (size_t j = p.from; j < p.to; j += 3, ++count) { const int64_t i = int64_t(j) - by; s += i < 0 || i >= int64_t(n) ? 1.0 : double(apart(A, size_t(i), B, j)); } return s / std::max(1, count); };
+      double near = 1e9, far = 1e9; int at = 0;
+      for (int by = -kFar + 10; by <= kFar - 10; by += 2) { const double c = cost(by) + 0.0003 * std::abs(by); if (std::abs(by) <= kReach) near = std::min(near, c); else if (c < far) { far = c; at = by; } }
+      if (far < near - 0.1 && far < 0.72 * near) p.off = at;
+    }
+    // In the pauses between two phrases it goes over from one to the other.
+    for (const Phrase& p : phrases) for (int64_t i = int64_t(p.from) - p.off - 12; i < int64_t(p.to) - p.off + 12; ++i) if (i >= 0 && i < int64_t(n)) centre[size_t(i)] = p.off;
+    for (const Nail& x : nails) for (int64_t i = x.i - 20; i <= x.i + 20; ++i) if (i >= 0 && i < int64_t(n)) centre[size_t(i)] = int(x.j - x.i);
+  }
+  std::vector<int> floor_(n), ceil_(n);  // how far the voice may be behind the guide, by looks of the guide
+  for (size_t i = 0; i < n; ++i) {
+    floor_[i] = centre[i] - kReach; ceil_[i] = centre[i] + kReach;
+    for (int k = -260; k <= 260; k += 10) { const int64_t j = int64_t(i) + k; if (j >= 0 && j < int64_t(n)) { floor_[i] = std::min(floor_[i], centre[size_t(j)] - 8); ceil_[i] = std::max(ceil_[i], centre[size_t(j)] + 8); } }
+    floor_[i] = std::max(floor_[i], -kFar); ceil_[i] = std::min(ceil_[i], kFar);
+  }
+  for (const Nail& x : nails) floor_[size_t(x.i)] = ceil_[size_t(x.i)] = int(x.j - x.i);
+
   // ---- Which moment belongs to which ----
-  const size_t n = A.db.size(), wide = size_t(2 * kReach + 1);
   std::vector<float> cost(wide, 1e9f), next(wide);
   std::vector<uint8_t> came(n * wide, 0);
   const auto quiet = [&](const Looks& l, int64_t i) { return i < 0 || i >= int64_t(l.on.size()) || !l.on[size_t(i)]; };
   for (size_t i = 0; i < n; ++i) {
     std::fill(next.begin(), next.end(), 1e9f);
     for (size_t k = 0; k < wide; ++k) {
-      const int64_t j = int64_t(i) + int64_t(k) - kReach;
-      if (j < 0 || j >= int64_t(n)) continue;
+      const int by = int(k) - kFar;
+      const int64_t j = int64_t(i) + by;
+      if (by < floor_[i] || by > ceil_[i] || j < 0 || j >= int64_t(n)) continue;
       // Staying together costs nothing extra. Holding one of them still does, less so in a pause.
-      const float off = 0.0012f * float(std::abs(int(k) - kReach)), d = apart(A, i, B, size_t(j)) + off;
-      float best = i == 0 ? 0.004f * float(std::abs(int(k) - kReach)) : cost[k];
+      const float off = 0.0012f * float(std::min(90, std::abs(by - centre[i]))), d = apart(A, i, B, size_t(j)) + off;
+      float best = i == 0 ? 0.004f * float(std::abs(by)) : cost[k];
       uint8_t way = 0;
       if (k + 1 < wide && i > 0) { const float c = cost[k + 1] + (quiet(B, j) ? 0.03f : 0.16f); if (c < best) { best = c; way = 1; } }   // the voice waits
       if (k > 0) { const float c = next[k - 1] + (quiet(A, int64_t(i)) ? 0.03f : 0.16f); if (c < best) { best = c; way = 2; } }          // the guide waits
@@ -238,7 +290,7 @@ Aligned alignVoice(const AlignJob& job, const std::string& target, const std::fu
     size_t i = n - 1, k = size_t(std::min_element(cost.begin(), cost.end()) - cost.begin());
     std::vector<int> count(n, 0);
     while (true) {
-      const int64_t j = int64_t(i) + int64_t(k) - kReach;
+      const int64_t j = int64_t(i) + int64_t(k) - kFar;
       const bool both = A.on[i] && !quiet(B, j);
       // Several moments of the voice on one of the guide: their middle.
       off[i] += float(j - int64_t(i)); ++count[i];
@@ -256,6 +308,10 @@ Aligned alignVoice(const AlignJob& job, const std::string& target, const std::fu
   r.found = sung > 5 && fits > 0.12f * sung;
   if (!r.found) std::fill(weight.begin(), weight.end(), 0.0f);
   std::vector<float> path = through(off, weight, 5, 3);  // looks, how far the voice is behind the guide
+  for (const Nail& x : nails) path[size_t(x.i)] = float(x.j - x.i);
+  // What is left alone keeps its time, and its sound.
+  std::vector<char> alone(n, 0);
+  for (const auto& [from, to] : job.leave) for (size_t h = 0; h < n; ++h) { const int64_t f = song + int64_t(h) * kHop; if (f >= from && f < to) { path[h] = 0; weight[h] = 0; alone[h] = 1; } }
   // Never backwards. The end of a word waits, so that the next one is not begun twice.
   for (size_t h = n - 1; h-- > 0;) path[h] = std::min(path[h], path[h + 1] + 1);
   const float share = std::clamp(job.timing, 0.0f, 1.0f);
@@ -360,7 +416,8 @@ Aligned alignVoice(const AlignJob& job, const std::string& target, const std::fu
     for (size_t h = 0; h < n; ++h) gain[h] = std::clamp(float(a[h] - b[h] - mean), -12.0f, 9.0f) * std::min(1.0f, job.loudness);
     // Nothing to compare with: no change.
     for (size_t h = 0; h < n; ++h) if (w[h] <= 0) { gain[h] = 0; w[h] = 0.08f; }
-    const std::vector<float> even = through(gain, w, 8);
+    std::vector<float> even = through(gain, w, 8);
+    for (size_t h = 0; h < n; ++h) if (alone[h]) even[h] = 0;
     for (int64_t i = 0; i < frames; ++i) { const double h = double(i) / kHop; const size_t p = std::min(n - 1, size_t(h)), q = std::min(n - 1, p + 1); const float g = std::exp((even[p] + (even[q] - even[p]) * float(h - double(p))) * 0.11512925f); for (int c = 0; c < ch; ++c) out[size_t(i * ch + c)] *= g; }
   }
 

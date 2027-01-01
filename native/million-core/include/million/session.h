@@ -51,7 +51,7 @@ struct LaneSpec {
 /** Reads `frame,value,hold;` rows. */
 bool parseLane(const std::string& text, std::vector<LanePoint>& out);
 
-struct SendSpec { int to = -1; float gain = 1.0f; };  // after the volume of the track
+struct SendSpec { int to = -1; float gain = 1.0f; bool before = false; };  // `before` the volume of the track, or after it
 
 // Where the sound of a track goes. A group is a track that others play into,
 // and an effect track gets a share of others, for one reverb that many use.
@@ -80,6 +80,7 @@ struct SongSpec {
   int clickSound = 0;  // 0 beep, 1 tick, 2 hi-hat, 3 cowbell
   std::vector<TrackSpec> tracks;
   std::vector<EffectSpec> master;  // on the whole song, before its volume. Rests while recording
+  std::vector<LaneSpec> masterLanes;  // its volume ("gain") and its effects, as on a track
   int64_t endFrame() const;
 };
 
@@ -108,6 +109,7 @@ struct TrackControls {
   std::atomic<float> peak{0.0f};
   std::atomic<int> out{-1}, sendTo[kMaxSends];
   std::atomic<float> send[kMaxSends];
+  std::atomic<bool> before[kMaxSends] = {};
   // The knob a finger is on, see Lane::knob. It wins over its line until it is let go.
   std::atomic<int> held{-1};
 };
@@ -162,6 +164,7 @@ class Session {
  public:
   Session(const SongSpec& song, std::shared_ptr<MixControls> controls, int64_t startFrame,
           int prefetchFrames);
+  ~Session() { delete newWhole_.load(); delete oldWhole_.load(); }
 
   // Repeats one part of the song without a gap. Set before open().
   void setLoop(int64_t from, int64_t to) { if (to - from >= kMaxBlock && start_ < to) { loopFrom_ = std::max<int64_t>(0, from); loopTo_ = to; } }
@@ -200,6 +203,7 @@ class Session {
   bool rechain(size_t track, const std::vector<EffectSpec>& effects, const std::vector<LaneSpec>& lanes);
   // Gives a track other lines while it plays.
   void relane(size_t track, const std::vector<LaneSpec>& lanes);
+  void relaneWhole(const std::vector<LaneSpec>& lanes);
   // The number of a knob for TrackControls::held, or -1.
   static int knobOf(const std::string& target, const std::vector<EffectSpec>& effects);
 
@@ -277,6 +281,8 @@ class Session {
   int64_t loopFrom_ = 0, loopTo_ = 0;  // loopTo_ is 0 without a loop
   std::vector<std::unique_ptr<Track>> tracks_;
   Chain whole_;  // effects on the whole song
+  std::unique_ptr<Lanes> wholeLanes_;  // audio thread, once published
+  std::atomic<Lanes*> newWhole_{nullptr}, oldWhole_{nullptr};
   std::unique_ptr<Chain> mouth_;  // those of the track that is sung on
   int mouthTrack_ = -1;
   float mouthLeft_ = 0, mouthRight_ = 0;

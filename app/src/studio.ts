@@ -1223,6 +1223,12 @@ export class Studio {
     if (this.view.mode === 'playing') this.heardTune(p, [id]);
     else if (hear && this.view.mode === 'stopped') void this.hearPart(hear.from, hear.to);
   };
+  /** Several notes at once, as one step to undo. */
+  placeMany = (list: { asset: string; from: number; to: number; note: number | null; reset?: boolean }[], what: string, hear?: { from: number; to: number }): void => {
+    const id = this.view.trackId, p = list.reduce((q, n) => T.placeNotes(q, id, n.asset, n.from, n.to, n.reset ? [] : [{ from: n.from, to: n.to, note: n.note }]), this.view.project);
+    this.edit(p, what, { sound: false });
+    if (this.view.mode === 'playing') this.heardTune(p, [id]); else if (hear && this.view.mode === 'stopped') void this.hearPart(hear.from, hear.to);
+  };
   clearNotes = (): void => { const id = this.view.trackId, p = T.clearNotes(this.view.project, id); this.edit(p, 'Reset the notes', { sound: false }); this.heardTune(p, [id]); };
   private partEnd = 0;
   private partBack = 0;

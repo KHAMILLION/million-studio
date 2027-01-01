@@ -127,6 +127,8 @@ FN(void, songMaster)(JNIEnv* env, jobject, jlong p, jstring type, jboolean enabl
 FN(void, songMasterParam)(JNIEnv* env, jobject, jlong p, jstring key, jfloat value) {
   song(p)->master.back().params.emplace_back(text(env, key), value);
 }
+// Lines on the whole song.
+FN(void, songMasterLanes)(JNIEnv* env, jobject, jlong p, jstring lanes);
 // Pitch correction of the last track, and what was sung in its last clip.
 FN(void, songTune)(JNIEnv* env, jobject, jlong p, jstring tune) { song(p)->tracks.back().tune = text(env, tune); }
 FN(void, songSung)(JNIEnv* env, jobject, jlong p, jstring pitch, jstring edits) {
@@ -182,10 +184,21 @@ static std::vector<LaneSpec> lanesIn(const std::string& all) {
   }
   return out;
 }
-// `sends` as "track,gain;track,gain;"
+// `sends` as "track,gain;track,gain,1;" where 1 ignores the volume of the track
 static std::vector<SendSpec> sendsIn(const std::string& all) {
   std::vector<SendSpec> out;
-  for (const char* c = all.c_str(); *c;) { char* stop = nullptr; const long to = std::strtol(c, &stop, 10); if (stop == c || *stop != ',') break; c = stop + 1; const float gain = std::strtof(c, &stop); if (stop == c) break; out.push_back({int(to), gain}); c = *stop ? stop + 1 : stop; }
+  for (const char* c = all.c_str(); *c;) {
+    char* stop = nullptr;
+    const long to = std::strtol(c, &stop, 10);
+    if (stop == c || *stop != ',') break;
+    c = stop + 1;
+    const float gain = std::strtof(c, &stop);
+    if (stop == c) break;
+    const bool before = stop[0] == ',' && stop[1] == '1';
+    while (*stop && *stop != ';') ++stop;
+    out.push_back({int(to), gain, before});
+    c = *stop ? stop + 1 : stop;
+  }
   return out;
 }
 // One effect on each line: type, 1 or 0, the track it listens to or -1, then name=value; name=value;
@@ -212,6 +225,7 @@ FN(void, songRoute)(JNIEnv* env, jobject, jlong p, jint kind, jint out, jstring 
   t.out = out; t.lanes = lanesIn(text(env, lanes));
   t.sends = sendsIn(text(env, sends));
 }
+FN(void, songMasterLanes)(JNIEnv* env, jobject, jlong p, jstring lanes) { song(p)->masterLanes = lanesIn(text(env, lanes)); }
 FN(jboolean, setLanes)(JNIEnv* env, jobject, jint track, jstring lanes) { return engine().setLanes(track, lanesIn(text(env, lanes))); }
 FN(jboolean, holdKnob)(JNIEnv* env, jobject, jint track, jstring target) { return engine().hold(track, text(env, target)); }
 FN(jboolean, setRoute)(JNIEnv* env, jobject, jint track, jint out, jstring sends) { return engine().setRoute(track, out, sendsIn(text(env, sends))); }

@@ -450,20 +450,20 @@ bool Engine::setEffects(int t, const std::vector<EffectSpec>& effects, const std
 }
 bool Engine::setLanes(int t, const std::vector<LaneSpec>& lanes) {
   std::lock_guard<std::mutex> l(mutex_);
-  if (!track(t)) return false;
-  song_.tracks[size_t(t)].lanes = lanes;
+  if (t != -1 && !track(t)) return false;
+  (t == -1 ? song_.masterLanes : song_.tracks[size_t(t)].lanes) = lanes;
   ++edits_;
   if (!open_) return true;
   waiting_.fetch_add(1);
   std::lock_guard<std::mutex> inner(sessionMutex_);
   waiting_.fetch_sub(1);
-  if (Session* s = current_.load()) s->relane(size_t(t), lanes);
+  if (Session* s = current_.load()) { if (t == -1) s->relaneWhole(lanes); else s->relane(size_t(t), lanes); }
   return true;
 }
 bool Engine::hold(int t, const std::string& target) {
   std::lock_guard<std::mutex> l(mutex_);
-  auto* c = track(t);
-  if (c) c->held = target.empty() ? -1 : Session::knobOf(target, song_.tracks[size_t(t)].effects);
+  auto* c = t == -1 ? &controls_->master : track(t);
+  if (c) c->held = target.empty() ? -1 : Session::knobOf(target, *effectsOf(t));
   return c;
 }
 bool Engine::setRoute(int t, int out, const std::vector<SendSpec>& sends) {
@@ -607,7 +607,7 @@ Heard Engine::listen() {
 
 Loudness Engine::measureMix(const SongSpec& song, const std::function<bool(float)>& progress) {
   SongSpec bare = song;
-  bare.master.clear(); bare.masterGain = 1; bare.click = 0;
+  bare.master.clear(); bare.masterLanes.clear(); bare.masterGain = 1; bare.click = 0;
   Loudness bad;
   const int64_t end = bare.endFrame(), piece = kRate * 5, settle = kRate / 2;
   if (end <= 0) { bad.error = "There is nothing to measure yet"; return bad; }

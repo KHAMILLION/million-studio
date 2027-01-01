@@ -79,6 +79,9 @@ export const STYLES: Style[] = [
 export const styleOf = (t: Tune | undefined): Style => STYLES.find((s) => s.id === t?.style) ?? STYLES[0];
 /** Where the knob stands for a new voice: clearly tuned, as people expect it. */
 export const FIRST_LEVEL = 0.88;
+/** How many notes of the key lie between two, counted with a sign, and a note moved by that many. So a whole phrase keeps its shape and stays in the key. */
+export const stepsBetween = (allowed: number[], from: number, to: number): number => { let n = Math.round(from), k = 0; const way = to > n ? 1 : -1; while (k < 128 && (way > 0 ? n < Math.round(to) : n > Math.round(to))) { n = stepNote(allowed, n, way); if (way > 0 ? n > Math.round(to) : n < Math.round(to)) break; k++; } return k ? way * k : 0; };
+export const moveSteps = (allowed: number[], midi: number, steps: number, snap: boolean): number => { let n = Math.round(midi); if (!snap) n += steps; else for (let i = 0; i < Math.abs(steps); i++) n = stepNote(allowed, n, Math.sign(steps)); return Math.max(12, Math.min(115, n)); };
 export const NEW_TUNE: Tune = { on: true, style: 'classic', level: FIRST_LEVEL, amount: 1, humanize: 0, vibrato: 0, tone: 0, voices: [], voicesDb: 0, edits: [] };
 /** The knob is the retune speed, as in the studio tuners: from slow and free to a jump from note to note. */
 export const speedOf = (level: number): number => (level >= 0.995 ? 0 : 300 * Math.pow(1 - level, 2.6));

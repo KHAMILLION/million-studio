@@ -65,6 +65,7 @@ void TrackControls::route(int to, const std::vector<SendSpec>& list) {
   for (size_t i = 0; i < size_t(kMaxSends); ++i) {
     // The volume first, so a new one never begins with that of another.
     send[i] = i < list.size() ? list[i].gain : 0.0f;
+    before[i] = i < list.size() && list[i].before;
     sendTo[i] = i < list.size() ? list[i].to : -1;
   }
   out = to;
@@ -134,7 +135,8 @@ Session::Session(const SongSpec& song, std::shared_ptr<MixControls> controls, in
     t->lanes = lanesOf(spec.lanes, spec.effects, t->effects->bank);
     tracks_.push_back(std::move(t));
   }
-  whole_.slots = slots(song_.master, {}, tail);
+  whole_.slots = slots(song_.master, song_.masterLanes, tail);
+  wholeLanes_ = lanesOf(song_.masterLanes, song_.master, 0);
   end_ += int64_t(tail * kRate);  // let echoes and reverb finish
 }
 
@@ -193,6 +195,12 @@ void Session::relane(size_t track, const std::vector<LaneSpec>& lanes) {
   delete t.oldLanes.exchange(nullptr);
   delete t.newLanes.exchange(lanesOf(lanes, song_.tracks[track].effects, controls_->tracks[track]->chain.load()).release());
   for (auto& h : holds_) h.store(-1);  // while following a finger
+}
+
+void Session::relaneWhole(const std::vector<LaneSpec>& lanes) {
+  song_.masterLanes = lanes;
+  delete oldWhole_.exchange(nullptr);
+  delete newWhole_.exchange(lanesOf(lanes, song_.master, 0).release());
 }
 
 std::vector<Session::Slot> Session::slots(const std::vector<EffectSpec>& effects, const std::vector<LaneSpec>& lanes, float& tail, bool shared) {
@@ -386,7 +394,8 @@ void Session::followed(float* out, int frames) noexcept {
   }
   // A jump further than sound could follow: start again there.
   if (far) { hand_ = to; speed_ = 0; heard_ = 0; voice_ = kNowhere; blend_ = 0; }
-  const float master = controls_->masterGain.load(std::memory_order_relaxed);
+  const Lane* line = wholeLanes_ ? laneOf(wholeLanes_->mix, 0, controls_->master.held.load(std::memory_order_relaxed)) : nullptr;
+  const float master = line ? levelOf(line->value(position_.load(std::memory_order_relaxed))) : controls_->masterGain.load(std::memory_order_relaxed);
   const bool fading = fadeRequested_.load(std::memory_order_relaxed);
   int64_t had = -1;
   const std::atomic<float>* place = nullptr;
@@ -515,6 +524,7 @@ void Session::refresh(Track& t) {
 bool Session::fill() {
   // Lines and chains the sound has let go of. While the old line lies here, the next one cannot be taken.
   for (auto& t : tracks_) { delete t->oldLanes.exchange(nullptr); delete t->gone.exchange(nullptr); }
+  delete oldWhole_.exchange(nullptr);
   if (target_) return fillAround();
   for (auto& t : tracks_) refresh(*t);
   bool worked = false;
@@ -784,14 +794,14 @@ void Session::mix(size_t k, float* whole, int n) noexcept {
   const auto busOf = [&](int to, TrackKind least) -> float* { return to >= 0 && size_t(to) < tracks_.size() && int(tracks_[size_t(to)]->kind) >= int(least) && int(tracks_[size_t(to)]->kind) > int(t.kind) ? tracks_[size_t(to)]->sum.data() : nullptr; };
   float* group = busOf(t.out, TrackKind::Group);
   if (!group) group = whole;
-  struct Way { float* sum; float level; const Lane* lane; int place; bool open; } ways[kMaxSends];
+  struct Way { float* sum; float level; const Lane* lane; int place; bool open, before; } ways[kMaxSends];
   int count = 0;
   for (int i = 0; i < kMaxSends; ++i) {
     const int to = c.sendTo[i].load(std::memory_order_relaxed);
     float* sum = busOf(to, TrackKind::Shared);
     if (!sum) { t.sendLeft[i] = t.sendRight[i] = 0; continue; }
     ways[count++] = {sum, c.send[i].load(std::memory_order_relaxed), lanes ? laneOf(lanes->mix, 8 + i, held) : nullptr, i,
-                     !muted && (heardNow || ctl.tracks[size_t(to)]->solo.load(std::memory_order_relaxed))};
+                     !muted && (heardNow || ctl.tracks[size_t(to)]->solo.load(std::memory_order_relaxed)), c.before[i].load(std::memory_order_relaxed)};
   }
 
   float peak = 0;
@@ -806,10 +816,12 @@ void Session::mix(size_t k, float* whole, int n) noexcept {
     for (int w = 0; w < count; ++w) {
       const Way& way = ways[w];
       const float g = !way.open ? 0 : way.lane ? levelOf(way.lane->value(at + from + part)) : way.level;
+      // One that ignores the volume of its track still stands where the track stands.
+      const float goL = g * (way.before ? std::min(1.0f, 1.0f - pan) : left), goR = g * (way.before ? std::min(1.0f, 1.0f + pan) : right);
       float &l = t.sendLeft[way.place], &r = t.sendRight[way.place];
-      if (first_ && from == 0) { l = g * left; r = g * right; }
+      if (first_ && from == 0) { l = goL; r = goR; }
       for (int i = from; i < from + part; ++i) {
-        l += 0.005f * (g * left - l); r += 0.005f * (g * right - r);
+        l += 0.005f * (goL - l); r += 0.005f * (goR - r);
         way.sum[2 * i] += scratch_[size_t(2 * i)] * l; way.sum[2 * i + 1] += scratch_[size_t(2 * i + 1)] * r;
       }
     }
@@ -862,14 +874,19 @@ void Session::block(const float* in, float* out, int n) noexcept {
   mouth(in, out, n);
 
   // While a take is recorded nothing may come late, so the whole song goes without.
-  if (!recorder && !mouth_) run(whole_, ctl.master.chains[0], out, n, -1);
+  if (!oldWhole_.load(std::memory_order_acquire))
+    if (Lanes* next = newWhole_.exchange(nullptr, std::memory_order_acquire)) { oldWhole_.store(wholeLanes_.release(), std::memory_order_release); wholeLanes_.reset(next); }
+  const int wholeHeld = ctl.master.held.load(std::memory_order_relaxed);
+  if (!recorder && !mouth_) run(whole_, ctl.master.chains[0], out, n, -1, wholeLanes_.get(), wholeHeld);
 
-  const float targetMaster = ctl.masterGain.load(std::memory_order_relaxed);
+  const int64_t at = position_.load(std::memory_order_relaxed);
+  const Lane* wholeLine = wholeLanes_ ? laneOf(wholeLanes_->mix, 0, wholeHeld) : nullptr;
+  float targetMaster = wholeLine ? levelOf(wholeLine->value(at)) : ctl.masterGain.load(std::memory_order_relaxed);
   if (first_) master_ = targetMaster;
   const bool fading = fadeRequested_.load(std::memory_order_relaxed);
-  const int64_t at = position_.load(std::memory_order_relaxed);
   float peak = 0;
   for (int i = 0; i < n; ++i) {
+    if (wholeLine && (i & 31) == 31) targetMaster = levelOf(wholeLine->value(at + i + 1));
     master_ += 0.005f * (targetMaster - master_);
     if (fading) fade_ = std::max(0.0f, fade_ - 1.0f / 240.0f);  // 5 ms
     out[2 * i] *= master_ * fade_; out[2 * i + 1] *= master_ * fade_;
