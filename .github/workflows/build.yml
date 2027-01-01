@@ -10,6 +10,8 @@ on:
   push: { branches: [main] }
   pull_request:
   workflow_dispatch:
+    inputs:
+      only_look: { description: Only pictures of a new Android, type: boolean, default: false }
 
 permissions: { contents: read }
 concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
@@ -22,6 +24,7 @@ env:
 jobs:
   engine:
     name: Audio engine tests
+    if: ${{ !inputs.only_look }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -177,7 +180,7 @@ jobs:
   pictures:
     name: Pictures of a branch
     needs: [emulator, look]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.look.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: { contents: write }

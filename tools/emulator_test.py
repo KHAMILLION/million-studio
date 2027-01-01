@@ -398,9 +398,9 @@ def song_view():
     # A tap chooses a part of the song, holding it opens its menu. Parts are laid at the line, so it goes to the start first.
     tap(named("Back to where you were")); tap(named("Back to where you were"))
     tap("Advanced"); find("Arranger"); tap("Arranger"); tap("New part"); tap("Verse", last=True); tap("Back"); tap("Tracks", 3)
-    x0, y0, x1, y1 = bounds(named("Song parts")); x, y = "400", str((y0 + y1) // 2)
-    adb("shell", "input", "tap", x, y); time.sleep(2); note("A tap on a part opens no menu", bounds("Repeat with the music") == (0, 300, 1080, 1500))
-    adb("shell", "input", "swipe", x, y, x, y, "900"); time.sleep(2); shot("16-part-menu"); note("Holding a part opens its menu", bounds("Repeat with the music") != (0, 300, 1080, 1500)); adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
+    x0, y0, x1, y1 = bounds(named("Song parts")); x, y = "350", str((y0 + y1) // 2)
+    adb("shell", "input", "tap", x, y); time.sleep(2); note("A tap on a part opens no menu", bounds("With the music") == (0, 300, 1080, 1500))
+    adb("shell", "input", "swipe", x, y, x, y, "900"); time.sleep(2); shot("16-part-menu"); note("Holding a part opens its menu", bounds("With the music") != (0, 300, 1080, 1500)); adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
     tap("Voice"); tap(named("Microphone: ")); shot("16-microphone"); adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Mixer"); shot("16-strip"); tap("Mixer"); tap("Close panel")
     tap("Advanced"); find("Time FX"); tap("Time FX", 3); tap("Stutter. Put it at the line"); shot("16-time"); tap(named("Presets for Time FX")); shot("17-time"); tap("Quick stop"); tap("Done"); tap("What is Time FX?"); shot("16-help"); adb("shell", "input", "keyevent", "BACK")
     return good
