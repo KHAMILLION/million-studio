@@ -7,6 +7,7 @@ import { ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-nat
 
 import { findRegion, framesPerBar } from '../edit';
 import { engine } from '../engine';
+import { given } from '../making';
 import { beatsPerBar } from '../format';
 import { asKind, chordName, chordsOf, closeChords, KINDS, kindOfChord, LENGTHS, MOST_BARS, mostTimes, NEW_KEYS, PATTERNS, PLAIN, shapeOf, STEPS, toggleKey, turnOver, type KeysPlan, type KeysShape } from '../keys';
 import { MOODS, PHRASES, phrase } from '../ready';
@@ -57,13 +58,16 @@ function Level({ name, note, value, show, text, read, rest, color, onDone }: { n
 }
 export function KeysPage() {
   const v = useStudio(), st = studio(), p = v.project, [openId, setOpenId] = useKept<string>('keys/open', ''), opened = findRegion(p, st.keysOpen || openId), made = opened && p.assets.find((a) => a.id === opened.region.clips.find((c) => c.type === 'audio')?.asset)?.keys, f = opened && made ? null : findRegion(p, v.regionId), clip = f?.region.id ?? '', playable = SOUNDS.filter((x) => x.midi);
+  const [handed, setHanded] = useKept<typeof given.piece>('keys/given', null);
   const [plan, setPlan] = useKept<KeysPlan>('keys/plan', { ...NEW_KEYS, chords: [chordsOf(p.key)[0].notes] }), [at, setAt] = useKept<number>('keys/at', 0), [source, setSource] = useKept<string>('keys/source', clip ? 'clip' : 'flute'), [roots, setRoots] = useKept<Record<string, number>>('keys/roots', {}), [seeking, setSeeking] = useState(false), old = useRef<KeysPlan | null>(null);
-  const sound = (source === 'clip' && clip) || (source === 'piece' && made?.piece) ? undefined : playable.find((x) => x.id === source) ?? playable.find((x) => x.id === 'flute')!, root = sound ? 0 : source === 'piece' && made ? made.root : roots[clip] || 60, now = Math.min(at, plan.chords.length - 1), chord = plan.chords[now] ?? [], color = made ? colorOfTrack(opened!.track) : sound ? C.brand : colorOfTrack(f!.track), [look, setLook] = useState(0), change = (x: Partial<KeysPlan>) => setPlan({ ...plan, ...x }), setChord = (notes: number[]) => change({ chords: plan.chords.map((c, i) => (i === now ? notes : c)) });
+  const sound = (source === 'clip' && clip) || (source === 'piece' && made?.piece) || (source === 'given' && handed) ? undefined : playable.find((x) => x.id === source) ?? playable.find((x) => x.id === 'flute')!, root = sound ? 0 : source === 'piece' && made ? made.root : source === 'given' && handed ? handed.root : roots[clip] || 60, now = Math.min(at, plan.chords.length - 1), chord = plan.chords[now] ?? [], color = made ? colorOfTrack(opened!.track) : sound || !f ? C.brand : colorOfTrack(f.track), [look, setLook] = useState(0), change = (x: Partial<KeysPlan>) => setPlan({ ...plan, ...x }), setChord = (notes: number[]) => change({ chords: plan.chords.map((c, i) => (i === now ? notes : c)) });
   // A phrase that is in the song already is opened as it was made.
   useEffect(() => { const id = st.keysOpen; if (!id) return; st.keysOpen = ''; if (!made) return; setOpenId(id); setPlan(made.plan); setAt(0); setLook(look + 1); setSource(made.sound ?? 'piece'); }, []);
-  const piece = made && source === 'piece' ? made.piece : undefined;
+  // A pad of the Slicer was sent here.
+  useEffect(() => { const x = given.piece; if (!x) return; given.piece = null; setHanded(x); setOpenId(''); setSource('given'); }, []);
+  const piece = made && source === 'piece' ? made.piece : source === 'given' && handed ? handed : undefined;
   // The note of a clip is looked for once, when it is first used here.
-  useEffect(() => { if (sound || !clip || roots[clip] !== undefined || seeking) return; setSeeking(true); void st.noteOf(clip).then((n) => { setRoots({ ...roots, [clip]: n ? Math.max(24, Math.min(96, Math.round(n))) : 0 }); setSeeking(false); }); }, [clip, sound?.id]);
+  useEffect(() => { if (sound || piece || !clip || roots[clip] !== undefined || seeking) return; setSeeking(true); void st.noteOf(clip).then((n) => { setRoots({ ...roots, [clip]: n ? Math.max(24, Math.min(96, Math.round(n))) : 0 }); setSeeking(false); }); }, [clip, sound?.id]);
   useEffect(() => () => studio().hushSound(), []);
   const [aside, setAside] = useState(false);
   const from = { sound, region: clip, piece, root }, bar = framesPerBar(p), most = mostTimes(plan, bar), shape = shapeOf(plan), setShape = (x: Partial<KeysShape>) => change({ shape: { ...shape, ...x } }), kind = chord.length ? kindOfChord(chord) : null, [more, setMore] = useKept<boolean>('keys/more', false), busy = v.mode === 'recording' || !!v.busy, chords = chordsOf(p.key);
@@ -77,7 +81,8 @@ export function KeysPage() {
         <View style={{ gap: 8 }}><Txt style={[s.head, s.side]}>Sound</Txt>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, gap: 6 }}>
             {made?.piece && <Tap label={`What it was made of, ${made.piece.name}`} on={source === 'piece'} onPress={() => { engine.feel(); setSource('piece'); }} style={[s.chip, s.wide, source === 'piece' && { backgroundColor: color }]}><Icon name="cWave" size={16} color={source === 'piece' ? C.ink : C.white} /><Txt lines={1} style={{ fontSize: 13, fontWeight: '600', color: source === 'piece' ? C.ink : C.white, maxWidth: 130 }}>{made.piece.name}</Txt></Tap>}
-            {f && <Tap label={`The chosen clip, ${f.track.name}`} on={!sound} onPress={() => { engine.feel(); setSource('clip'); }} style={[s.chip, s.wide, !sound && { backgroundColor: colorOfTrack(f.track) }]}><Icon name="cWave" size={16} color={!sound ? C.ink : C.white} /><Txt lines={1} style={{ fontSize: 13, fontWeight: '600', color: !sound ? C.ink : C.white, maxWidth: 130 }}>{f.track.name}</Txt></Tap>}
+            {handed && p.assets.some((a) => a.id === handed.asset) && <Tap label={`From the Slicer, ${handed.name}`} on={source === 'given'} onPress={() => { engine.feel(); setSource('given'); }} style={[s.chip, s.wide, source === 'given' && { backgroundColor: color }]}><Icon name="split" size={16} color={source === 'given' ? C.ink : C.white} /><Txt lines={1} style={{ fontSize: 13, fontWeight: '600', color: source === 'given' ? C.ink : C.white, maxWidth: 130 }}>{handed.name}</Txt></Tap>}
+            {f && <Tap label={`The chosen clip, ${f.track.name}`} on={!sound && !piece} onPress={() => { engine.feel(); setSource('clip'); }} style={[s.chip, s.wide, !sound && !piece && { backgroundColor: colorOfTrack(f.track) }]}><Icon name="cWave" size={16} color={!sound && !piece ? C.ink : C.white} /><Txt lines={1} style={{ fontSize: 13, fontWeight: '600', color: !sound && !piece ? C.ink : C.white, maxWidth: 130 }}>{f.track.name}</Txt></Tap>}
             {playable.map((x) => { const on = x.id === sound?.id; return <Tap key={x.id} label={x.name} on={on} onPress={() => { engine.feel(); setSource(x.id); }} style={[s.chip, s.wide, on && { backgroundColor: C.brand }]}><Txt style={{ fontSize: 13, fontWeight: '600', color: on ? C.ink : C.white }}>{x.name}</Txt></Tap>; })}
           </ScrollView>
           {!f && !made && <Txt style={[s.side, s.hint]}>Choose a clip in the song to play that one</Txt>}

@@ -9,6 +9,8 @@
 import { blended } from './effects.ts';
 import { engineLanes, tuneMoves, wholeOf, type EngineLane } from './lanes.ts';
 import type { KeysMade } from './keys.ts';
+import { soundPlan, type SlicesMade } from './slicer.ts';
+import type { Warped } from './warp.ts';
 import { masterChain } from './master.ts';
 import { editsText, sungUri, tuneText } from './tune.ts';
 import { engineTimes } from './timefx.ts';
@@ -161,6 +163,8 @@ export interface Asset {
   bpm?: number; // its own tempo, when one was found
   origin?: Origin;
   keys?: KeysMade; // it was played on keys, and can be opened there again
+  slices?: SlicesMade; // it was cut into pads, and can be opened there again
+  warp?: Warped; // its hits were moved. It leads back to the first sound
   aligned?: Aligning; // it counts as a recording of its own, and can lead back to the first one
 }
 export interface Project {
@@ -422,6 +426,18 @@ function validate(p: Json): void {
     num(k.root, 'played sound', 0, 127); num(k.bpm, 'played sound', 1, 1000);
     if (k.piece && (typeof k.piece.asset !== 'string' || typeof k.piece.name !== 'string')) bad('played sound');
     if (!k.plan || typeof k.plan.pattern !== 'string' || list(k.plan.chords, 'played sound').some((c) => !Array.isArray(c) || c.some((n) => typeof n !== 'number')) || ![k.plan.step, k.plan.length, k.plan.times, k.plan.dice].every((n) => Number.isFinite(n))) bad('played sound');
+  }
+  for (const a of assets.values()) if (a.slices !== undefined) {
+    const k = a.slices ?? bad('sliced sound');
+    if (!k.piece || typeof k.piece.asset !== 'string' || typeof k.piece.name !== 'string' || !soundPlan(k.plan)) bad('sliced sound');
+    num(k.bpm, 'sliced sound', 1, 1000); num(k.piece.from, 'sliced sound', 0, 1e12); num(k.piece.length, 'sliced sound', 1, 1e12);
+  }
+  for (const a of assets.values()) if (a.warp !== undefined) {
+    const w = a.warp ?? bad('warped sound');
+    if (!assets.has(w.asset) || w.asset === a.id || assets.get(w.asset)!.warp || !['voice', 'beats', 'song', 'tape'].includes(w.kind)) bad('warped sound');
+    int(w.from, 'warped sound'); int(w.length, 'warped sound', 1); num(w.bpm, 'warped sound', 1, 1000); if (w.beat !== undefined) num(w.beat, 'warped sound', 1, 1000);
+    let at = -1, to = -1;
+    for (const m of list(w.marks, 'warped sound')) { int(m.at, 'warped sound'); int(m.to, 'warped sound'); if (m.at <= at || m.to <= to) bad('warped sound'); at = m.at; to = m.to; }
   }
   for (const a of assets.values()) if (a.aligned !== undefined) {
     const o = a.aligned ?? bad('aligned voice');

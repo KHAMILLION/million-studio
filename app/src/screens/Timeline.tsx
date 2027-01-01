@@ -14,6 +14,7 @@ import { engine } from '../engine';
 import { useNav } from '../nav';
 import { Finger } from '../scroll';
 import { studio, useStudio } from '../studio';
+import { assetOfClip } from '../making';
 import { Icon } from '../ui/icons';
 import { anchorAt, Bare, Button, Menu, MenuButton, Round, Tap, Txt, u, type MenuItem } from '../ui/parts';
 import { TrackIcon } from '../ui/TrackIcon';
@@ -354,8 +355,8 @@ function clipMenu(p: Project, r: Region): MenuItem[] {
     { label: 'Denoise', icon: 'wand', more: true, line: true, value: t.denoise ? `${Math.round(t.denoise * 100)}%` : undefined, onPress: () => st.openTool('denoise') },
     { label: 'Reverse', icon: 'reverse', on: t.reverse, onPress: st.reverse },
     { label: st.playedOn(r.id) ? 'Open it on the keys' : 'Play on Keys', icon: 'keys', more: true, line: true, onPress: () => (st.playedOn(r.id) ? st.openKeys(r.id) : st.set({ tab: 'advanced', page: 'keys' })) },
-    { label: 'Slice', icon: 'pads', later: true, onPress: () => st.set({ tab: 'advanced', page: 'slicer', regionId: '' }) },
-    { label: 'Warp', icon: 'curve', later: true, onPress: () => st.set({ tab: 'advanced', page: 'warp', regionId: '' }) },
+    { label: assetOfClip(p, r.id)?.slices ? 'Open it in the Slicer' : 'Slicer', icon: 'split', more: true, onPress: () => st.set({ tab: 'advanced', page: 'slicer', regionId: r.id }) },
+    { label: 'Time Warp', icon: 'stretch', more: true, on: !!assetOfClip(p, r.id)?.warp, onPress: () => st.set({ tab: 'advanced', page: 'warp', regionId: r.id }) },
   ];
 }
 /** How a clip looks while a finger holds it. The song changes only at the end. */

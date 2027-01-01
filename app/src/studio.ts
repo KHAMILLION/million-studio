@@ -228,6 +228,7 @@ export class Studio {
     finally { this.working = false; this.set({ busy: '' }); }
   };
   private working = false;
+  busyNow = (): boolean => this.working;
 
   // ---- Songs ----
   loadSettings = async (): Promise<void> => this.set({ settings: await S.loadSettings() });
@@ -423,7 +424,10 @@ export class Studio {
     if (o.undo !== false) this.step(before, what);
     if (what && !this.changes.includes(what)) this.changes.push(what);
     this.put(next, o.sound !== false);
+    if (tempoOf(next) !== tempoOf(before)) this.tempoMoved?.(tempoOf(before));
   };
+  /** Set by making.ts: clips that follow the song get their new tempo. */
+  tempoMoved: ((was: number) => void) | null = null;
   private step(p: Project, what: string): void { this.past = [...this.past.slice(-59), { p, what }]; this.future = []; }
   private put(project: Project, sound: boolean): void {
     const { trackId, regionId, many } = this.view, still = many.filter((id) => E.findRegion(project, id));
@@ -814,7 +818,7 @@ export class Studio {
   };
   private rough = 0;
   /** Plays one file by itself, while the song rests. The song stops for it. */
-  private hearFile = async (uri: string, frames: number): Promise<void> => {
+  hearFile = async (uri: string, frames: number): Promise<void> => {
     if (this.view.mode === 'recording') return;
     if (this.view.mode === 'playing') await this.stop();
     if (this.trying) { clearTimeout(this.trying); this.trying = null; await engine.stop().catch(() => {}); if (this.view.heard) this.set({ heard: '' }); }

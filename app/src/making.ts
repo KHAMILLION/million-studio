@@ -1,0 +1,157 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Sounds that are worked out from a plan: slices, warped clips, notes. Each can
+// be heard by itself first. In the song it is a clip like any other, and it
+// remembers its plan, so it can be opened and changed again.
+
+import * as E from './edit';
+import { engine, type HitAt, type WarpKind } from './engine';
+import { beatsPerBar, tempoOf, type Asset, type Project } from './format';
+import { middleNote } from './keys';
+import { padRow, rowsOf, rowText, type SlicePlan, type SlicesMade, type Step } from './slicer';
+import { putSound as placeSound } from './sounds';
+import * as S from './storage';
+import { studio } from './studio';
+import * as W from './warp';
+
+const song = (): Project => studio().view.project;
+export const uriOf = (a: Asset): string => S.assetUri(song())(a);
+let count = 1000;
+export const roughUri = (): string => S.roughFile(song(), ++count);
+export interface Piece { asset: Asset; from: number; length: number; semitones: number; voice: boolean; name: string; /** Where it begins in the song. */ start: number }
+
+/** Plays something that is made first. The same button stops it again. */
+export async function hear(id: string, make: (uri: string) => Promise<{ uri?: string; frames: number } | null>, quiet = false): Promise<void> {
+  const st = studio();
+  if (st.view.heard === id && !quiet) { st.hushSound(); return; }
+  await st.run('', async () => { const uri = roughUri(), r = await make(uri); if (!r) return; await st.hearFile(r.uri ?? uri, r.frames); st.set({ heard: id }); });
+}
+const showSong = { label: 'Show', run: () => studio().set({ tab: 'tracks', page: '', panel: '' }) };
+/** Lays a made sound at the line, or into the place of the clip it was made for. */
+export async function putMade(x: { name: string; busy: string; what: string; into?: string; at?: number; track?: string }, make: (f: { id: string; file: string; uri: string }) => Promise<Asset | null>): Promise<string> {
+  const st = studio(); let clip = '';
+  await st.run(x.busy, async () => {
+    const p = song(), into = x.into && E.findRegion(p, x.into) ? x.into : '';
+    if (st.view.mode === 'recording' || (!into && !p.tracks.some((t) => t.name === x.name) && st.full())) return;
+    st.hushSound();
+    const a = await make(S.newAudioFile(p));
+    if (!a) return;
+    engine.feel('press');
+    const old = into ? E.findRegion(song(), into) : null;
+    if (old) { st.edit(E.swapSound(song(), into, a), x.what); st.set({ trackId: old.track.id, regionId: into }); st.say('Changed in the song', showSong, true); clip = into; return; }
+    const laid = placeSound(song(), a, x.name, Math.round(x.at ?? st.clock.position));
+    st.edit(laid.project, x.what);
+    const t = laid.project.tracks.find((y) => y.id === laid.track), r = t && E.regions(laid.project, t).find((y) => y.clips.some((c) => c.type === 'audio' && c.asset === a.id));
+    clip = r?.id ?? '';
+    st.set({ trackId: laid.track, regionId: clip });
+    st.say(`${x.name} is at the line`, showSong);
+  });
+  return clip;
+}
+/** The loudness of a piece in slices of 5 ms, 0 to 1. */
+export async function shapeOf(a: Asset, from: number, length: number): Promise<number[]> {
+  const t = await S.soundShape(song(), a), out: number[] = [], one = S.FRAMES_PER_PEAK;
+  for (let i = Math.floor(from / one); i < Math.ceil((from + length) / one); i++) out.push((parseInt(t.slice(i * 2, i * 2 + 2), 16) || 0) / 255);
+  return out;
+}
+const hits = new Map<string, Promise<HitAt[]>>();
+export function hitsIn(a: Asset, from: number, length: number): Promise<HitAt[]> {
+  const key = `${a.id}/${Math.round(from)}/${Math.round(length)}`, known = hits.get(key) ?? engine.hits(uriOf(a), from, length);
+  hits.set(key, known); known.catch(() => hits.delete(key));
+  return known;
+}
+
+// ---- Slicer ----
+export const MOST_PIECE = 48000 * 40;
+/** What is cut: the chosen clip, or the piece a sliced clip was made of. */
+export function pieceOfClip(id: string): Piece | null {
+  const p = song(), f = E.findRegion(p, id), x = E.pieceOf(p, id, MOST_PIECE);
+  return f && x ? { ...x, voice: f.track.role === 'voice', name: f.track.name, start: f.region.start } : null;
+}
+/** Some bars of a long clip, from the line when that is on it, else from its start. */
+export function barsOfClip(id: string, bars: number, fromLine: boolean): Piece | null {
+  const p = song(), f = E.findRegion(p, id), all = f && E.pieceOf(p, id, Infinity), x = pieceOfClip(id);
+  if (!f || !all || !x) return null;
+  const rate = all.length / Math.max(1, f.region.end - f.region.start), at = studio().clock.position, one = beat(), want = fromLine && at >= f.region.start && at < f.region.end - one ? Math.round(at / one) * one - f.region.start : 0, skip = Math.max(0, want) * rate;
+  return { ...x, from: Math.round(x.from + skip), length: Math.max(4800, Math.min(all.length - skip, Math.round(bars * beatsPerBar(p) * one * rate), MOST_PIECE)), start: f.region.start + Math.max(0, want) };
+}
+export const assetOfClip = (p: Project, id: string): Asset | undefined => { const c = E.findRegion(p, id)?.region.clips.find((x) => x.type === 'audio'); return c && p.assets.find((a) => a.id === c.asset); };
+export function pieceMade(m: SlicesMade | undefined): Piece | null { const a = m && song().assets.find((x) => x.id === m.piece.asset); return a ? { ...m.piece, asset: a, start: 0 } : null; }
+const made = new Map<string, { uri: string; frames: number }>();
+/** One pad. What was made once is heard at once the next time. */
+export const hearPad = (plan: SlicePlan, i: number, x: Piece, step?: Step): Promise<void> => hear(`pad${i}`, async (uri) => {
+  const { rows, frames } = padRow(plan, i, x, step), text = rowText(rows), key = `${x.asset.id}|${text}`, known = made.get(key);
+  if (known) return known;
+  const r = await engine.playSlices(uriOf(x.asset), uri, frames, x.voice, text), one = { uri, frames: r.frames };
+  if (made.size > 60) made.clear();
+  made.set(key, one); return one;
+}, true);
+const beat = () => E.framesPerBeat(song());
+export const hearSlices = (plan: SlicePlan, x: Piece): Promise<void> => hear('slices', async (uri) => {
+  const { rows, frames } = rowsOf({ ...plan, over: 1 }, { ...x, framesPerBeat: beat() });
+  if (!rows.length) { studio().say('Put some pads on the steps first'); return null; }
+  return engine.playSlices(uriOf(x.asset), uri, frames, x.voice, rowText(rows));
+});
+export const putSlices = (plan: SlicePlan, x: Piece, into = ''): Promise<string> => putMade({ name: `${x.name.replace(/ cut$/, '')} cut`, busy: 'Laying the pieces', what: into ? 'Changed a sliced clip' : 'Cut a sound into a new order', into }, async (f) => {
+  const { rows, frames } = rowsOf(plan, { ...x, framesPerBeat: beat() });
+  if (!rows.length) { studio().say('Put some pads on the steps first'); return null; }
+  const r = await engine.playSlices(uriOf(x.asset), f.uri, frames, x.voice, rowText(rows)), { asset, start: _s, ...piece } = x;
+  return { id: f.id, file: f.file, kind: 'import', name: `${x.name} cut`, channels: 2, frames: r.frames, sampleRate: 48000, slices: { plan, piece: { ...piece, asset: asset.id }, bpm: tempoOf(song()) } };
+});
+/** A piece of a sound for Play on Keys, with the note it has. */
+export interface Given { asset: string; from: number; length: number; semitones: number; voice: boolean; name: string; root: number }
+export const given: { piece: Given | null } = { piece: null };
+export async function padToKeys(plan: SlicePlan, i: number, x: Piece): Promise<void> {
+  const st = studio(), q = plan.pads[i], long = (plan.pads[i + 1]?.at ?? x.length) - q.at, from = Math.round(x.from + q.at), t = song().tracks.find((y) => y.id === st.view.trackId) ?? song().tracks[0];
+  st.hushSound();
+  await st.run('Finding its note', async () => {
+    const n = t ? await st.notesIn(song(), t, x.asset).catch(() => null) : null, note = n ? middleNote(n.notes.filter((y) => y.to > from && y.from < from + long)) : 0;
+    given.piece = { asset: x.asset.id, from, length: long, semitones: x.semitones + q.semitones, voice: x.voice, name: `${x.name} ${i + 1}`, root: note ? Math.max(24, Math.min(96, Math.round(note + x.semitones + q.semitones))) : 60 };
+  });
+  if (given.piece) st.set({ tab: 'advanced', page: 'keys' });
+}
+
+// ---- Time Warp ----
+const warpFile = (q: W.WarpPiece, marks: W.Mark[], kind: WarpKind, uri: string, own?: number) => { const w = { beat: own }, x = W.pinsOf(marks, q.length, W.slower(w, tempoOf(song()))); return engine.warp(uriOf(q.asset), uri, q.from, q.length, kind, x.text); };
+export const hearWarp = (q: W.WarpPiece, marks: W.Mark[], kind: WarpKind, own?: number): Promise<void> => hear('warp', (uri) => warpFile(q, marks, kind, uri, own));
+export const hearUnwarped = (q: W.WarpPiece): Promise<void> => hear('unwarped', (uri) => engine.warp(uriOf(q.asset), uri, q.from, q.length, 'beats', `0,0;${q.length},${q.length};`));
+async function warped(q: W.WarpPiece, marks: W.Mark[], kind: WarpKind, own?: number): Promise<Asset> {
+  const f = S.newAudioFile(song()), r = await warpFile(q, marks, kind, f.uri, own), a = q.asset;
+  return { id: f.id, file: f.file, kind: a.kind, name: a.name, channels: a.channels, frames: r.frames, sampleRate: 48000, ...(own ? { bpm: tempoOf(song()) } : {}), warp: { asset: a.id, from: q.from, length: q.length, marks: marks.map((m) => ({ at: Math.round(m.at), to: Math.round(m.to) })), kind, bpm: tempoOf(song()), ...(own ? { beat: own } : {}) } };
+}
+export const putWarp = (q: W.WarpPiece, marks: W.Mark[], kind: WarpKind, own?: number): Promise<boolean> => studio().run('Warping', async () => {
+  const st = studio();
+  if (st.view.mode === 'recording' || !E.findRegion(song(), q.region)) return;
+  st.hushSound();
+  const a = await warped(q, marks, kind, own);
+  engine.feel('press');
+  st.edit(W.layWarp(song(), q.region, a), 'Warped a clip');
+  st.say('Warped in the song', showSong);
+});
+export function dropWarp(region: string): void { const st = studio(); engine.feel('press'); st.edit(W.unwarp(song(), region), 'Took the warp off'); st.say('As it was before'); }
+/** A clip that follows the song gets its new tempo, and keeps its bar. */
+let wait: ReturnType<typeof setTimeout> | null = null;
+export function followTempo(was: number): void {
+  const before = was;
+  if (wait) clearTimeout(wait);
+  wait = setTimeout(async () => {
+    wait = null;
+    const st = studio();
+    if (!W.behindTempo(song()).length) return;
+    if (st.view.mode === 'recording' || st.busyNow()) { followTempo(before); return; }
+    await st.run('Following the tempo', async () => {
+      let p = song(); const bpm = tempoOf(p);
+      for (const x of W.behindTempo(p)) {
+        const q = W.pieceFor(p, x.region);
+        if (!q) continue;
+        const a = await warped(q, x.w.marks, x.w.kind, x.w.beat);
+        p = W.layWarp(p, x.region, a);
+        p = E.moveRegion(p, x.region, Math.round((x.start * x.w.bpm) / bpm));
+      }
+      if (tempoOf(song()) === bpm) st.edit(p, '', { undo: false });
+    });
+  }, 500);
+}
+export const bar = (): number => E.framesPerBeat(song()) * beatsPerBar(song());

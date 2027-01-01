@@ -54,6 +54,8 @@ internal object Native {
   external fun hearClick(volume: Float, bpm: Double, beatsPerBar: Int): String
   external fun scrubReady(from: Long)
   external fun measureLevels(song: Long): String
+  external fun measureTone(song: Long): String
+  external fun craft(kind: String, source: String, target: String, numbers: LongArray, step: Double, list: String): String
   external fun alignVoice(guide: String, voice: String, place: LongArray, shares: FloatArray, pins: String, leave: String, target: String): String
   external fun songMore(song: Long, safe: Boolean, times: String)
   external fun setMasterGain(gain: Float): Boolean

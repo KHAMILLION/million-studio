@@ -23,6 +23,7 @@ import { Welcome } from './screens/Welcome';
 import { StudioScreen } from './screens/Studio';
 import { runSelfTest, voiceSong } from './selftest';
 import { clearSession, lastSession, listProjects, saveSession } from './storage';
+import { followTempo } from './making';
 import { studio, useStudio } from './studio';
 import { forget, goTo, screenName } from './trail';
 import { Come } from './ui/come';
@@ -37,6 +38,7 @@ import { Pages } from './ui/swipe';
 import { C } from './ui/theme';
 
 export default function App() {
+  useEffect(() => { studio().tempoMoved = followTempo; }, []);
   const [stack, setStack] = useState<Screen[]>([]), [opening, setOpening] = useState('');
   const [shownAt] = useState(() => Date.now());
   const nav = useMemo(() => ({

@@ -164,6 +164,17 @@ class MillionEngineModule : Module() {
     AsyncFunction("measureLevels") Coroutine { json: String ->
       withContext(Dispatchers.IO) { Native.withSong(json) { Native.measureLevels(it) } }
     }
+    AsyncFunction("measureTone") Coroutine { json: String ->
+      withContext(Dispatchers.IO) { Native.withSong(json) { Native.measureTone(it) } }
+    }
+    // Hits, slices, warp and chords. `numbers` and `list` as each of them needs them.
+    AsyncFunction("craft") Coroutine { kind: String, source: String, target: String, settings: String ->
+      withContext(Dispatchers.IO) {
+        val s = JSONObject(settings)
+        val n = s.getJSONArray("numbers")
+        Native.craft(kind, Files.path(source), Files.path(target), LongArray(n.length()) { n.getLong(it) }, s.getDouble("step"), s.getString("list"))
+      }
+    }
     AsyncFunction("exportWav") Coroutine { json: String, uri: String, bits: Int ->
       withContext(Dispatchers.IO) { Native.withSong(json) { Native.exportWav(it, Files.path(uri), bits) } }
     }

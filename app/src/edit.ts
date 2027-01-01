@@ -201,6 +201,9 @@ function edit(p: Project, id: string, f: (g: TakeGroup) => TakeGroup[]): Project
   return mapTrack(p, found.track.id, (t) => f(found.region.group).reduce((x, g) => write(p, x, g), erase(t, id)));
 }
 
+/** Another inside for a clip, in the same place. */
+export const putGroup = (p: Project, id: string, g: TakeGroup): Project => edit(p, id, () => [g]);
+
 const EDGE = 240; // 5 ms, so a cut never clicks
 /** What of a clip lies between two places, with a soft edge where it was cut. Nothing when that is too short to be heard. */
 function piece(g: TakeGroup, from: number, to: number, id = g.id): TakeGroup[] {
@@ -332,7 +335,8 @@ export const deleteRegions = (p: Project, ids: string[]): Project => ids.reduce(
 export interface Merge { trackId: string; start: number; end: number; ids: string[]; song: Project; mono: boolean; joined?: Project }
 export function mergePlan(p: Project, ids: string[]): Merge | null {
   const found = ids.map((id) => findRegion(p, id)).filter((f) => !!f), track = found[0]?.track;
-  if (found.length < 2 || !track || found.some((f) => f.track !== track)) return null;
+  // One clip is enough when it is put together from several takes.
+  if ((found.length < 2 && (found[0]?.region.clips.length ?? 0) < 2) || !track || found.some((f) => f.track !== track)) return null;
   const list = found.map((f) => f.region).sort((a, b) => a.start - b.start), start = list[0].start, end = Math.max(...list.map((r) => r.end)), keep = new Set(list.map((r) => r.id));
   const only: Track = { ...track, gainDb: 0, pan: 0, mute: false, solo: false, effects: [], automation: [], clips: track.clips.filter((c) => c.type === 'audio' && keep.has(c.group ?? c.id)), takeGroups: track.takeGroups.filter((g) => keep.has(g.id)) };
   delete only.tune; delete only.out; delete only.sends;
@@ -452,12 +456,10 @@ export function treatRegion(p: Project, id: string, want: Treatment, fileFor: (i
 /** Made sounds that no clip uses. They can be made again at any time. */
 export function unusedSounds(p: Project, others: Project[] = []): Asset[] {
   const used = new Set([p, ...others].flatMap((x) => [...x.tracks, ...(x.orders ?? []).flatMap((o) => o.held?.tracks ?? [])].flatMap((t) => [...t.clips.map((c) => (c.type === 'audio' ? c.asset : '')), ...t.takeGroups.flatMap((g) => g.takes.map((k) => k.asset))])));
-  // What an aligned voice was made from is kept with it, so it can always go back.
-  for (const x of [p, ...others]) for (const a of x.assets) if (a.aligned && used.has(a.id)) used.add(a.aligned.asset);
-  for (const x of [p, ...others]) for (const a of x.assets) if (a.origin && used.has(a.id)) { used.add(a.origin.asset); const b = x.assets.find((y) => y.id === a.origin!.asset); if (b?.aligned) used.add(b.aligned.asset); }
-  // A phrase played on keys can only be opened again with the sound it was made of.
-  for (const x of [p, ...others]) for (const a of x.assets) if (a.keys?.piece && used.has(a.id)) used.add(a.keys.piece.asset);
-  return p.assets.filter((a) => (a.origin || a.aligned || a.keys) && !used.has(a.id));
+  // What a sound was made from is kept with it, so it can always go back or be opened again. And what that was made from.
+  const from = (a: Asset): string[] => [a.aligned?.asset, a.origin?.asset, a.keys?.piece?.asset, a.slices?.piece.asset, a.warp?.asset].filter((x): x is string => !!x), by = new Map([p, ...others].flatMap((x) => x.assets.map((a) => [a.id, a] as const)));
+  for (const open = [...used]; open.length;) for (const x of from(by.get(open.pop()!) ?? ({} as Asset))) if (!used.has(x)) { used.add(x); open.push(x); }
+  return p.assets.filter((a) => (a.origin || a.aligned || a.keys || a.slices || a.warp) && !used.has(a.id));
 }
 /** Moves a clip by a few samples. At the start of the song there is nothing before it, so its sound slides under its edge. */
 export const nudgeRegion = (p: Project, id: string, frames: number): Project => edit(p, id, (g) => {

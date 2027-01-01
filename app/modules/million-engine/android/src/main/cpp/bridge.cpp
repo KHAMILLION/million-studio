@@ -21,6 +21,7 @@
 #include "million/pitch.h"
 #include "million/tempo.h"
 #include "million/align.h"
+#include "million/slices.h"
 #include "million/sounds.h"
 #include "million/treat.h"
 #include "mp3_export.h"
@@ -374,6 +375,30 @@ FN(jstring, treat)(JNIEnv* env, jobject, jstring source, jstring target, jlong f
   g_treatProgress = 0;
   const Treated r = treat(text(env, source), text(env, target), from, length, t, [&](float f) { g_treatProgress = f; return g_treat.load() == mine; });
   return Json().add("ok", r.ok).add("error", r.error).add("frames", r.frames).done(env);
+}
+// Hits, slices, warp and chords: one way in for everything that reads a sound and answers with a text or a new file.
+// It shares its progress and its end with treat().
+FN(jstring, craft)(JNIEnv* env, jobject, jstring kind, jstring source, jstring target, jlongArray numbers, jdouble step, jstring list) {
+  const std::string what = text(env, kind), from = text(env, source), to = text(env, target), rows = text(env, list);
+  jlong n[4] = {}; env->GetLongArrayRegion(numbers, 0, std::min<jsize>(4, env->GetArrayLength(numbers)), n);
+  const int mine = ++g_treat;
+  static std::mutex one;
+  std::lock_guard<std::mutex> lock(one);
+  g_treatProgress = 0;
+  const auto going = [&](float f) { g_treatProgress = f; return g_treat.load() == mine; };
+  const auto answer = [&](const Treated& r) { return Json().add("ok", r.ok).add("error", r.error).add("frames", r.frames).done(env); };
+  const auto fail = [&](const char* why) { return Json().add("ok", false).add("error", why).done(env); };
+  if (what == "slices") { std::vector<Slice> s; return parseSlices(rows, s) ? answer(playSlices(from, to, s, n[0], n[1] != 0, going)) : fail("There is nothing to play"); }
+  if (what == "warp") { Warp w; w.source = from; w.from = n[0]; w.length = n[1]; w.kind = WarpKind(std::clamp<jlong>(n[2], 0, 3)); return parsePairs(rows, w.pins) ? answer(warp(w, to, going)) : fail("There is nothing to move"); }
+  std::string error, out; char b[96];
+  if (what == "hits") for (const auto& h : findHits(from, n[0], n[1], error)) { std::snprintf(b, sizeof b, "%lld,%.3f;", static_cast<long long>(h.at), double(h.strength)); out += b; }
+  else if (what == "chords") for (const auto& c : findChords(from, n[0], step, int(n[1]), int(n[2]), error, going)) { std::snprintf(b, sizeof b, "%d,%d,%d,%s,%.2f;", c.beat, c.beats, c.root, c.kind.c_str(), double(c.sure)); out += b; }
+  else return fail("Unknown work");
+  return Json().add("ok", error.empty()).add("error", error).add("list", out).done(env);
+}
+FN(jstring, measureTone)(JNIEnv* env, jobject, jlong p) {
+  const auto t = Engine::measureTone(*song(p), exportStep);
+  return Json().add("ok", t.ok).add("error", t.error).add("lufs", t.lufs).add("low", t.low).add("body", t.body).add("clear", t.clear).add("air", t.air).add("sides", t.sides).add("punch", t.punch).done(env);
 }
 // A sound played on keys, worked out into one new file. Shares its progress and its end with treat().
 FN(jstring, playPhrase)(JNIEnv* env, jobject, jstring source, jstring target, jlong from, jlong length, jboolean voice, jlong frames, jstring hits) {

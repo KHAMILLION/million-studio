@@ -21,6 +21,13 @@ export interface DelayResult extends Reply { ms: number; spreadMs: number; found
 export interface TempoFound extends Reply { bpm: number; clarity: number; firstSound: number }
 /** `reduction`: how far it turned down, in dB. Two hex digits for each value: 48 tones from -90 to 0 dB, and 96 pairs of left and right. */
 export interface Seen { fresh: boolean; reduction: number; peak: number; /** The highest before and after it. */ in: number; out: number; bands: string; sides: string }
+/** How a mix is made up: four ranges against the whole in dB, the sides against the middle, and how far its peaks stand out. */
+export interface ToneFound extends Reply { lufs: number; low: number; body: number; clear: number; air: number; sides: number; punch: number }
+export interface HitAt { at: number; strength: number }
+/** `root` -1: no chord is heard there. */
+export interface ChordHeard { beat: number; beats: number; root: number; kind: string; sure: number }
+export const WARP_KINDS = ['voice', 'beats', 'song', 'tape'] as const;
+export type WarpKind = typeof WARP_KINDS[number];
 /** What a finished mix is written as. `to` 0 is the end of the song. */
 export interface Form { rate: 44100 | 48000; channels: 1 | 2; bits: 16 | 24 | 32; from: number; to: number; normalise: boolean }
 export interface Finished extends Reply { frames: number; gainDb: number }
@@ -61,6 +68,8 @@ const read = async <T extends Reply>(reply: Promise<string>): Promise<T> => {
 };
 
 const laneText = (lanes: EngineLane[]): string => lanes.map((l) => `${l.target} ${l.points}\n`).join('');
+
+const craft = <T extends Reply>(kind: string, source: string, target: string, numbers: number[], list = '', step = 0) => read<T>(native.craft(kind, source, target, JSON.stringify({ numbers: numbers.map(Math.round), step, list })));
 
 let writes: Promise<unknown> = Promise.resolve();
 /** Runs something when everything that was being written is written. */
@@ -184,6 +193,15 @@ export const engine = {
   treat: (source: string, target: string, t: { from: number; length: number; semitones: number; speed: number; reverse: boolean; denoise: number; voice: boolean }) => read<Reply & { frames: number }>(native.treat(source, target, JSON.stringify(t))),
   /** A part of a recording played on other notes, laid into one new file. */
   playPhrase: (source: string, target: string, q: { from: number; length: number; voice: boolean; frames: number; hits: string }) => read<Reply & { frames: number }>(native.playPhrase(source, target, JSON.stringify(q))),
+  /** Every moment where something new begins in a part of a file: a drum, a word, a chord. */
+  hits: async (source: string, from: number, length: number): Promise<HitAt[]> => (await craft<Reply & { list: string }>('hits', source, '', [from, length])).list.split(';').filter(Boolean).map((x) => { const [at, strength] = x.split(',').map(Number) as [number, number]; return { at, strength }; }),
+  /** Pieces of a sound in a new order, laid into one new file. A row for each: see parseSlices. */
+  playSlices: (source: string, target: string, frames: number, voice: boolean, rows: string) => craft<Reply & { frames: number }>('slices', source, target, [frames, voice ? 1 : 0], rows),
+  /** Places of a sound pulled to other moments. `pins`: `place,heard at;` in order, with both ends. */
+  warp: (source: string, target: string, from: number, length: number, kind: WarpKind, pins: string) => craft<Reply & { frames: number }>('warp', source, target, [from, length, WARP_KINDS.indexOf(kind)], pins),
+  /** The chords of a beat. `from` is where beat one lies in the file. */
+  chords: async (source: string, from: number, framesPerBeat: number, beats: number, beatsPerBar: number): Promise<ChordHeard[]> => (await craft<Reply & { list: string }>('chords', source, '', [from, beats, beatsPerBar], '', framesPerBeat)).list.split(';').filter(Boolean).map((x) => { const [beat, long, root, kind, sure] = x.split(',') as [string, string, string, string, string]; return { beat: Number(beat), beats: Number(long), root: Number(root), kind, sure: Number(sure) }; }),
+  measureTone: (s: EngineSong) => read<ToneFound>(native.measureTone(JSON.stringify(s))),
   /** One of our own sounds, worked out for the tempo and the note of the song. */
   makeSound: (name: string, target: string, bpm: number, beatsPerBar: number, note: number) => read<Reply & { frames: number }>(native.makeSound(name, target, bpm, beatsPerBar, note)),
   treatProgress: (): number => native.treatProgress(),
