@@ -90,6 +90,11 @@ class Engine : private AudioCallback {
   std::vector<float> trackPeaks();  // the highest of every track since the last call, as it is heard
   // Which microphone to open, by the system's own number. 0 lets it choose.
   void setInputDevice(int id);
+  // Who sings hears the microphone through the effects of a track, at this volume.
+  // 0 is off. Used from the next start on, and turned at once while it runs.
+  void setMouth(float gain, int track);
+  // The same without the song: only the microphone is heard, until stop().
+  Result rehearse();
   // countInBars clicks first, then the song and the recording start together.
   // With `rounds` the part set by setLoop repeats while the recording goes on.
   Result record(const std::string& path, int64_t fromFrame, int countInBars = 0, bool rounds = false);
@@ -118,7 +123,7 @@ class Engine : private AudioCallback {
   // Looks at one effect: how far it turns down in dB, the sound that leaves it
   // in 48 bands from 40 Hz to 16 kHz (dB), and its last left and right samples.
   void watchEffect(int track, int effect);  // -2 is nothing
-  struct Seen { bool fresh = false; float reduction = 0, peak = 0; std::array<float, 48> bands{}; std::array<float, 192> sides{}; };
+  struct Seen { bool fresh = false; float reduction = 0, peak = 0, in = 0, out = 0; std::array<float, 48> bands{}; std::array<float, 192> sides{}; };
   Seen seen();
   bool setMasterGain(float gain);
   bool setClick(float volume);  // metronome, 0 is off
@@ -149,7 +154,7 @@ class Engine : private AudioCallback {
   void process(const float* in, float* out, int frames) noexcept override;
   void deviceLost() noexcept override { lost_.store(true); }
   void diskLoop();
-  Result start(int64_t fromFrame, std::unique_ptr<Recorder> recorder, int countInBars = 0, bool rounds = false);
+  Result start(int64_t fromFrame, std::unique_ptr<Recorder> recorder, int countInBars = 0, bool rounds = false, bool alone = false);
   void publish(std::unique_ptr<Session> session);
   void retireOld();
   void resetMeters();
@@ -173,6 +178,8 @@ class Engine : private AudioCallback {
   int64_t takeStart_ = 0;
   int64_t loopFrom_ = 0, loopTo_ = 0;
   int inputDevice_ = 0;
+  float mouth_ = 0;
+  int mouthTrack_ = -1;
   std::atomic<int64_t> scrub_{0};
   std::atomic<bool> asked_{false};  // scrubTo() was called before the song followed
   std::unique_ptr<Session> prepared_;

@@ -143,6 +143,10 @@ class MillionEngineModule : Module() {
     AsyncFunction("effectCost") Coroutine { type: String ->
       withContext(Dispatchers.Default) { Native.effectCost(type) }
     }
+    Function("setMouth") { gain: Float, track: Int -> Native.setMouth(gain, track) }
+    AsyncFunction("rehearse") Coroutine { ->
+      withContext(Dispatchers.IO) { begin(); Native.rehearse() }
+    }
     AsyncFunction("listenStart") Coroutine { ->
       withContext(Dispatchers.IO) { begin(); Native.listenStart() }
     }

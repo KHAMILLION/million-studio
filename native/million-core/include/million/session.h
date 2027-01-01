@@ -86,7 +86,7 @@ struct SongSpec {
 constexpr int kRate = 48000;
 constexpr int kMaxBlock = 512;
 constexpr int kMaxEffects = 16;  // on one track
-constexpr size_t kMaxParams = 8;  // of one effect
+constexpr size_t kMaxParams = 32;  // of one effect
 constexpr int kMaxSends = 8;      // of one track
 
 // ---- Live controls, shared by the screen and the audio thread. ----
@@ -118,6 +118,7 @@ struct Watch {
   static constexpr uint32_t kFrames = 4096;
   std::atomic<int> track{-2}, effect{-1};  // -1 is the whole song, -2 is nothing
   std::atomic<float> reduction{0};         // the most since the last look, dB
+  std::atomic<float> in{0}, out{0};        // the highest sample before and after it since the last look
   std::array<std::atomic<float>, kFrames * 2> sound{};
   std::atomic<uint32_t> at{0};
 };
@@ -130,6 +131,7 @@ struct MixControls {
   std::atomic<float> masterPeak{0.0f};
   std::atomic<float> click{0.0f};
   std::atomic<int> clickSound{0};
+  std::atomic<float> mouth{0};  // how loud the microphone is heard by who sings, 0 is off
   Meter meter;
   Watch watch;
 };
@@ -203,12 +205,15 @@ class Session {
 
   Recorder* recorder = nullptr;  // set before the session is published
   bool runPastEnd = false;       // recording continues after the last clip
+  bool silent = false;           // without the metronome
+  // The microphone is heard through the effects, the volume and the side of this track. Set before publishing.
+  void hear(int track);
   // Clicks heard before the song and the recording start. Set before publishing.
   void setCountIn(int64_t frames) { countIn_ = std::max<int64_t>(0, frames); position_.store(start_ - countIn_); }
 
  private:
   struct Lane {
-    int knob = -1;  // 0 gain, 1 pan, 8 + place a send, 64 + 16 * effect + setting, where setting 15 is its switch
+    int knob = -1;  // 0 gain, 1 pan, 8 + place a send, 64 + 64 * effect + setting, where setting 63 is its switch
     std::vector<LanePoint> points;
     mutable size_t at = 0;  // where it was read last, so the next look is quick
     float value(int64_t frame) const noexcept;
@@ -261,6 +266,7 @@ class Session {
   void mix(size_t track, float* out, int frames) noexcept;
   bool heard(size_t track, bool anySolo) const noexcept;
   void block(const float* in, float* out, int frames) noexcept;
+  void mouth(const float* in, float* out, int frames) noexcept;
   void clicks(int64_t frame, float* out, int frames, float gain) noexcept;
   bool fillAround();                                       // disk thread, while following
   void followed(float* out, int frames) noexcept;          // audio thread, while following
@@ -271,6 +277,9 @@ class Session {
   int64_t loopFrom_ = 0, loopTo_ = 0;  // loopTo_ is 0 without a loop
   std::vector<std::unique_ptr<Track>> tracks_;
   Chain whole_;  // effects on the whole song
+  std::unique_ptr<Chain> mouth_;  // those of the track that is sung on
+  int mouthTrack_ = -1;
+  float mouthLeft_ = 0, mouthRight_ = 0;
   std::vector<float> diskMix_, diskMono_;
   std::vector<float> scratch_, dry_, old_;
   float master_ = 0, fade_ = 1;

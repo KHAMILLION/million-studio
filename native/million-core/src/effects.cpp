@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "million/effects.h"
+#include "million/meter.h"
 
 #include <algorithm>
 #include <array>
@@ -16,19 +17,24 @@ constexpr float kPi = 3.14159265358979f;
 // One table per effect is the only place its settings are defined.
 const std::vector<ParamInfo> kEq = {
     {"lowCutHz", 20, 400, 80}, {"lowGainDb", -18, 18, 0}, {"midHz", 200, 8000, 2500},
-    {"midGainDb", -18, 18, 0}, {"midQ", 0.3f, 6, 1}, {"highGainDb", -18, 18, 0}};
+    {"midGainDb", -18, 18, 0}, {"midQ", 0.3f, 6, 1}, {"highGainDb", -18, 18, 0},
+    {"lowHz", 40, 600, 160}, {"highHz", 2000, 16000, 7000}, {"highCutHz", 1000, 20000, 20000}, {"steep", 0, 1, 0},
+    {"aHz", 40, 16000, 300}, {"aDb", -18, 18, 0}, {"aQ", 0.3f, 12, 1}, {"bHz", 40, 16000, 1000}, {"bDb", -18, 18, 0}, {"bQ", 0.3f, 12, 1},
+    {"cHz", 40, 16000, 5000}, {"cDb", -18, 18, 0}, {"cQ", 0.3f, 12, 1}, {"listen", 0, 8, 0}};
+// What a compressor or a gate listens to: only the part between these two.
+const ParamInfo kKeyLow = {"keyLowHz", 20, 2000, 20}, kKeyHigh = {"keyHighHz", 500, 20000, 20000}, kListen = {"listen", 0, 1, 0};
 const std::vector<ParamInfo> kComp = {
     {"thresholdDb", -60, 0, -18}, {"ratio", 1, 20, 3}, {"attackMs", 0.1f, 200, 10},
-    {"releaseMs", 10, 2000, 120}, {"makeupDb", 0, 24, 3}, {"kneeDb", 0, 24, 6}, {"mix", 0, 1, 1}};
+    {"releaseMs", 10, 2000, 120}, {"makeupDb", 0, 24, 3}, {"kneeDb", 0, 24, 6}, {"mix", 0, 1, 1}, kKeyLow, kKeyHigh, kListen};
 const std::vector<ParamInfo> kDelay = {
     {"timeMs", 20, 1500, 320}, {"feedback", 0, 0.9f, 0.3f}, {"mix", 0, 1, 0.2f}, {"duck", 0, 1, 0}, {"send", 0, 1, 1}};
 const std::vector<ParamInfo> kReverb = {
     {"decaySec", 0.2f, 8, 1.6f}, {"damping", 0, 1, 0.4f}, {"mix", 0, 1, 0.2f}};
 
 const std::vector<ParamInfo> kLimit = {
-    {"gainDb", -24, 24, 0}, {"ceilingDb", -12, 0, -1}, {"releaseMs", 10, 1000, 150}};
-const std::vector<ParamInfo> kDeess = {{"amount", 0, 1, 0.5f}, {"freqHz", 3000, 10000, 6500}, {"rangeDb", 0, 24, 10}};
-const std::vector<ParamInfo> kGate = {{"thresholdDb", -80, 0, -45}, {"holdMs", 0, 1000, 120}, {"releaseMs", 10, 2000, 200}, {"rangeDb", 0, 80, 40}};
+    {"gainDb", -24, 24, 0}, {"ceilingDb", -12, 0, -1}, {"releaseMs", 10, 1000, 150}, {"truePeak", 0, 1, 0}};
+const std::vector<ParamInfo> kDeess = {{"amount", 0, 1, 0.5f}, {"freqHz", 3000, 10000, 6500}, {"rangeDb", 0, 24, 10}, kListen};
+const std::vector<ParamInfo> kGate = {{"thresholdDb", -80, 0, -45}, {"holdMs", 0, 1000, 120}, {"releaseMs", 10, 2000, 200}, {"rangeDb", 0, 80, 40}, {"closeDb", 0, 20, 4}, {"attackMs", 0.1f, 100, 0.8f}, kKeyLow, kKeyHigh, kListen};
 const std::vector<ParamInfo> kHeat = {{"drive", 0, 1, 0.4f}, {"tone", -1, 1, 0}, {"mix", 0, 1, 0.6f}};
 const std::vector<ParamInfo> kDrive = {{"drive", 0, 1, 0.5f}, {"tone", 0, 1, 0.5f}, {"levelDb", -24, 12, 0}, {"mix", 0, 1, 1}};
 const std::vector<ParamInfo> kMotion = {{"kind", 0, 2, 0}, {"rateHz", 0.05f, 8, 0.7f}, {"depth", 0, 1, 0.5f}, {"mix", 0, 1, 0.4f}};
@@ -61,6 +67,14 @@ struct Biquad {
     const double w = 2 * kPi * hz / rate, c = std::cos(w), al = std::sin(w) / (2 * q);
     set((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al);
   }
+  void lowpass(double hz, double q, double rate) {
+    const double w = 2 * kPi * hz / rate, c = std::cos(w), al = std::sin(w) / (2 * q);
+    set((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, -2 * c, 1 - al);
+  }
+  void bandpass(double hz, double q, double rate) {
+    const double w = 2 * kPi * hz / rate, c = std::cos(w), al = std::sin(w) / (2 * q);
+    set(al, 0, -al, 1 + al, -2 * c, 1 - al);
+  }
   void peak(double hz, double q, double db, double rate) {
     const double A = std::pow(10, db / 40), w = 2 * kPi * hz / rate, c = std::cos(w), al = std::sin(w) / (2 * q);
     set(1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A);
@@ -81,29 +95,72 @@ struct Biquad {
   void clear() { z1[0] = z1[1] = z2[0] = z2[1] = 0; }
 };
 
+// Cuts at both ends, a shelf at both ends, and four bells in between. A band
+// that does nothing costs nothing. One band can be heard alone: a bell as what
+// lies under it, a cut as what it takes away.
 class Eq : public Effect {
  public:
-  void prepare(int rate) override { rate_ = rate; update(); reset(); }
-  void reset() override { for (auto& f : f_) f.clear(); }
-  bool set(const std::string& n, float v) override { const bool ok = p_.set(n, v); if (ok) update(); return ok; }
-  void set(size_t i, float v) noexcept override { p_.set(i, v); update(); }
+  void prepare(int rate) override { rate_ = rate; for (size_t k = 0; k < kBand; ++k) shape(k); hear(); reset(); }
+  void reset() override { for (auto& f : f_) f.clear(); for (auto& f : ear_) f.clear(); }
+  bool set(const std::string& n, float v) override {
+    for (size_t i = 0; i < p_.info.size(); ++i) if (n == p_.info[i].name) { if (std::isfinite(v)) set(i, v); return true; }
+    return false;
+  }
+  void set(size_t i, float v) noexcept override {
+    const bool was = on_[bandOf(i)]; p_.set(i, v);
+    if (i == 19) { hear(); return; }
+    shape(bandOf(i)); if (!was) for (size_t k = 0; k < kBand; ++k) if (k == bandOf(i) || (bandOf(i) == 0 && k == 8)) f_[k].clear();
+    if (p_.v[19] >= 0.5f) hear();
+  }
   void process(float* s, int frames) noexcept override {
-    for (int i = 0; i < frames * 2; ++i) {
-      float x = s[i];
-      for (auto& f : f_) x = f.run(x, i & 1);
-      s[i] = x;
+    for (size_t k = 0; k < kBand; ++k) {
+      if (!on_[k]) continue;
+      Biquad& f = f_[k];
+      for (int i = 0; i < frames * 2; ++i) s[i] = f.run(s[i], i & 1);
     }
+    if (p_.v[19] >= 0.5f) for (int i = 0; i < frames * 2; ++i) s[i] = ear_[1].run(ear_[0].run(s[i], i & 1), i & 1);
   }
  private:
-  void update() {
-    f_[0].highpass(p_.v[0], 0.7071, rate_);
-    f_[1].shelf(160, p_.v[1], rate_, false);
-    f_[2].peak(p_.v[2], p_.v[4], p_.v[3], rate_);
-    f_[3].shelf(7000, p_.v[5], rate_, true);
+  static constexpr size_t kBand = 9;  // low cut, low, mid, high, high cut, three more, and the steep half of the low cut
+  static size_t bandOf(size_t i) noexcept { static constexpr size_t kOf[20] = {0, 1, 2, 2, 2, 3, 1, 3, 4, 0, 5, 5, 5, 6, 6, 6, 7, 7, 7, 0}; return kOf[std::min<size_t>(i, 19)]; }
+  void shape(size_t k) noexcept {
+    const auto bell = [&](size_t hz, size_t db, size_t q) { on_[k] = p_.v[db] != 0; if (on_[k]) f_[k].peak(p_.v[hz], p_.v[q], p_.v[db], rate_); };
+    switch (k) {
+      case 0: on_[0] = true; on_[8] = p_.v[9] > 0.001f; f_[0].highpass(p_.v[0], 0.7071 - 0.1659 * p_.v[9], rate_); f_[8].highpass(std::max(0.5f, p_.v[0] * p_.v[9] * p_.v[9]), 1.3066, rate_); break;  // the second half comes up from far below
+      case 1: on_[1] = p_.v[1] != 0; if (on_[1]) f_[1].shelf(p_.v[6], p_.v[1], rate_, false); break;
+      case 2: bell(2, 3, 4); break;
+      case 3: on_[3] = p_.v[5] != 0; if (on_[3]) f_[3].shelf(p_.v[7], p_.v[5], rate_, true); break;
+      case 4: on_[4] = p_.v[8] < 19900; if (on_[4]) f_[4].lowpass(p_.v[8], 0.7071, rate_); break;
+      case 5: bell(10, 11, 12); break;
+      case 6: bell(13, 14, 15); break;
+      case 7: bell(16, 17, 18); break;
+      default: break;
+    }
+  }
+  void hear() noexcept {
+    const int band = int(std::lround(p_.v[19]));
+    const auto both = [&](auto&& make) { make(ear_[0]); make(ear_[1]); };
+    const auto under = [&](size_t hz, size_t q) { both([&](Biquad& f) { f.bandpass(p_.v[hz], std::max(0.5f, p_.v[q] * 0.8f), rate_); }); };
+    if (band == 1) both([&](Biquad& f) { f.lowpass(p_.v[0], 0.7071, rate_); });
+    else if (band == 2) both([&](Biquad& f) { f.lowpass(p_.v[6], 0.7071, rate_); });
+    else if (band == 3) under(2, 4);
+    else if (band == 4) both([&](Biquad& f) { f.highpass(p_.v[7], 0.7071, rate_); });
+    else if (band == 5) both([&](Biquad& f) { f.highpass(std::min(p_.v[8], 16000.0f), 0.7071, rate_); });
+    else if (band == 6) under(10, 12); else if (band == 7) under(13, 15); else if (band == 8) under(16, 18);
   }
   Params p_{kEq};
   double rate_ = 48000;
-  std::array<Biquad, 4> f_;
+  std::array<Biquad, kBand> f_;
+  std::array<Biquad, 2> ear_;
+  std::array<bool, kBand> on_{};
+};
+
+/** The part of a sound that a compressor or a gate reacts to. Open at both ends it is the sound itself. */
+struct KeyEar {
+  Biquad low, high; bool on = false;
+  void tune(float from, float to, double rate) { on = from > 21 || to < 19900; low.highpass(from, 0.7071, rate); high.lowpass(std::min(to, 20000.0f), 0.7071, rate); }
+  void clear() { low.clear(); high.clear(); }
+  float run(float x, int c) noexcept { return high.run(low.run(x, c), c); }
 };
 
 // Feed-forward compressor with a soft knee. Both channels share one
@@ -111,14 +168,17 @@ class Eq : public Effect {
 class Compressor : public Effect {
  public:
   void prepare(int rate) override { rate_ = float(rate); update(); reset(); }
-  void reset() override { gainDb_ = 0; }
+  void reset() override { gainDb_ = 0; ear_.clear(); }
   bool set(const std::string& n, float v) override { const bool ok = p_.set(n, v); if (ok) update(); return ok; }
   void set(size_t i, float v) noexcept override { p_.set(i, v); update(); }
   void process(float* s, int frames) noexcept override {
     const float T = p_.v[0], slope = 1.0f / p_.v[1] - 1.0f, knee = std::max(0.01f, p_.v[5]), makeup = p_.v[4], mix = p_.v[6];
+    const bool only = p_.v[9] >= 0.5f;
     for (int i = 0; i < frames; ++i) {
       const float* d = key_ ? key_ : s;
-      const float level = 20.0f * std::log10(std::max({std::fabs(d[2 * i]), std::fabs(d[2 * i + 1]), 1e-6f}));
+      float l = d[2 * i], r = d[2 * i + 1];
+      if (ear_.on) { l = ear_.run(l, 0); r = ear_.run(r, 1); }
+      const float level = 20.0f * std::log10(std::max({std::fabs(l), std::fabs(r), 1e-6f}));
       const float over = level - T;
       float target = 0;
       if (2 * over > knee) target = slope * over;
@@ -126,7 +186,7 @@ class Compressor : public Effect {
       const float c = target < gainDb_ ? attack_ : release_;
       gainDb_ = target + c * (gainDb_ - target);
       const float g = 1 + mix * (std::exp((gainDb_ + makeup) * 0.11512925f) - 1);
-      s[2 * i] *= g; s[2 * i + 1] *= g;
+      if (only) { s[2 * i] = l; s[2 * i + 1] = r; } else { s[2 * i] *= g; s[2 * i + 1] *= g; }
       most_ = std::min(most_, gainDb_);
     }
   }
@@ -137,7 +197,9 @@ class Compressor : public Effect {
   void update() {
     attack_ = std::exp(-1.0f / (rate_ * p_.v[2] * 0.001f));
     release_ = std::exp(-1.0f / (rate_ * p_.v[3] * 0.001f));
+    ear_.tune(p_.v[7], p_.v[8], rate_);
   }
+  KeyEar ear_;
   Params p_{kComp};
   float rate_ = 48000, attack_ = 0, release_ = 0, gainDb_ = 0, most_ = 0;
 };
@@ -197,30 +259,37 @@ class Reverb : public Effect {
 };
 
 // Keeps the whole song below a ceiling. It sees a peak 63 samples before it is
-// heard and has turned down by then, evenly, so nothing is ever cut off.
+// heard and has turned down by then, evenly, so nothing is ever cut off. With
+// True peak it also looks at the wave between the samples, which a phone or a
+// streaming service will play and which can be louder than any sample.
 class Limiter : public Effect {
  public:
   void prepare(int rate) override { rate_ = float(rate); update(); reset(); }
-  void reset() override { line_.fill(0); need_.fill(1); way_.fill(1); sum_ = kAhead; env_ = 1; at_ = 0; }
+  void reset() override { line_.fill(0); need_.fill(1); way_.fill(1); sum_ = kEven; env_ = 1; at_ = 0; tops_[0].clear(); tops_[1].clear(); }
   bool set(const std::string& n, float v) override { const bool ok = p_.set(n, v); if (ok) update(); return ok; }
   void set(size_t i, float v) noexcept override { p_.set(i, v); update(); }
   void process(float* s, int frames) noexcept override {
+    const bool between = p_.v[3] >= 0.5f;
     for (int i = 0; i < frames; ++i) {
-      const float l = s[2 * i] * drive_, r = s[2 * i + 1] * drive_, top = std::max(std::fabs(l), std::fabs(r));
+      const float l = s[2 * i] * drive_, r = s[2 * i + 1] * drive_;
+      float top = std::max(std::fabs(l), std::fabs(r));
+      if (between) top = std::max(top, 1.05f * std::max(tops_[0].run(l), tops_[1].run(r)));
       need_[at_] = top > ceiling_ ? ceiling_ / top : 1.0f;
       line_[2 * at_] = l; line_[2 * at_ + 1] = r;
       const float held = *std::min_element(need_.begin(), need_.end());
       env_ = std::min(held, env_ + release_ * (1 - env_));
-      sum_ += double(env_) - double(way_[at_]); way_[at_] = env_;
+      // Evenly over a little less than it looks ahead, because the wave between two samples is known six samples late.
+      way_[at_] = env_; sum_ += double(env_) - double(way_[(at_ + kAhead - kEven) % kAhead]);
       at_ = (at_ + 1) % kAhead;  // now the oldest one, 63 samples back
-      const float g = float(sum_ / kAhead);
+      const float g = float(sum_ / kEven);
       least_ = std::min(least_, g);
       s[2 * i] = std::clamp(line_[2 * at_] * g, -ceiling_, ceiling_); s[2 * i + 1] = std::clamp(line_[2 * at_ + 1] * g, -ceiling_, ceiling_);
     }
   }
   float reduction() noexcept override { const float m = 20 * std::log10(std::max(least_, 1e-6f)); least_ = 1; return m; }
  private:
-  static constexpr size_t kAhead = 64;
+  static constexpr size_t kAhead = 64, kEven = 56;
+  TopBetween tops_[2];
   float least_ = 1;
   void update() {
     drive_ = std::pow(10.0f, p_.v[0] / 20); ceiling_ = std::pow(10.0f, p_.v[1] / 20);
@@ -230,7 +299,7 @@ class Limiter : public Effect {
   float rate_ = 48000, drive_ = 1, ceiling_ = 1, release_ = 0, env_ = 1;
   std::array<float, kAhead * 2> line_{};
   std::array<float, kAhead> need_{}, way_{};
-  double sum_ = kAhead;
+  double sum_ = kEven;
   size_t at_ = 0;
 };
 
@@ -247,6 +316,7 @@ class Deesser : public Effect {
   void set(size_t i, float v) noexcept override { p_.set(i, v); update(); }
   void process(float* s, int frames) noexcept override {
     const float amount = p_.v[0], range = p_.v[2], from = -3.0f - 21.0f * amount;
+    const bool only = p_.v[3] >= 0.5f;
     for (int i = 0; i < frames; ++i) {
       const float hl = split_.run(s[2 * i], 0), hr = split_.run(s[2 * i + 1], 1);
       const float h = std::max(std::fabs(hl), std::fabs(hr)), a = std::max(std::fabs(s[2 * i]), std::fabs(s[2 * i + 1]));
@@ -258,7 +328,8 @@ class Deesser : public Effect {
         goal_ = amount <= 0 || over <= 0 ? 1.0f : std::exp(-std::min(range, over * 1.6f) * 0.11512925f);
       }
       gain_ += (goal_ < gain_ ? fast_ * 0.5f : slow_) * (goal_ - gain_);
-      s[2 * i] -= hl * (1 - gain_); s[2 * i + 1] -= hr * (1 - gain_);
+      const float al = hl * (1 - gain_), ar = hr * (1 - gain_);
+      if (only) { s[2 * i] = al; s[2 * i + 1] = ar; } else { s[2 * i] -= al; s[2 * i + 1] -= ar; }
       least_ = std::min(least_, gain_);
     }
   }
@@ -270,24 +341,26 @@ class Deesser : public Effect {
   float rate_ = 48000, fast_ = 0, slow_ = 0, late_ = 0, hiss_ = 0, all_ = 0, gain_ = 1, goal_ = 1, least_ = 1;
 };
 
-// Closes between the words. It opens within a millisecond, and closes 4 dB
-// lower than it opens, so a word that fades does not flutter.
+// Closes between the words. It closes a few dB lower than it opens, so a word
+// that fades does not flutter.
 class Gate : public Effect {
  public:
   void prepare(int rate) override { rate_ = float(rate); update(); reset(); }
-  void reset() override { level_ = 0; gain_ = floor_; left_ = 0; }
+  void reset() override { level_ = 0; gain_ = floor_; left_ = 0; ear_.clear(); }
   bool set(const std::string& n, float v) override { const bool ok = p_.set(n, v); if (ok) update(); return ok; }
   void set(size_t i, float v) noexcept override { p_.set(i, v); update(); }
   void process(float* s, int frames) noexcept override {
     for (int i = 0; i < frames; ++i) {
       const float* d = key_ ? key_ : s;
-      const float a = std::max(std::fabs(d[2 * i]), std::fabs(d[2 * i + 1]));
+      float l = d[2 * i], r = d[2 * i + 1];
+      if (ear_.on) { l = ear_.run(l, 0); r = ear_.run(r, 1); }
+      const float a = std::max(std::fabs(l), std::fabs(r));
       level_ += (a > level_ ? up_ : down_) * (a - level_);
       if (level_ > open_ || (left_ > 0 && level_ > close_)) left_ = hold_ + 1;
       else if (left_ > 0) --left_;
       const float goal = left_ > 0 ? 1.0f : floor_;
       gain_ += (goal > gain_ ? attack_ : release_) * (goal - gain_);
-      s[2 * i] *= gain_; s[2 * i + 1] *= gain_;
+      if (p_.v[8] >= 0.5f) { s[2 * i] = l; s[2 * i + 1] = r; } else { s[2 * i] *= gain_; s[2 * i + 1] *= gain_; }
       least_ = std::min(least_, gain_);
     }
   }
@@ -296,9 +369,10 @@ class Gate : public Effect {
  private:
   const float* key_ = nullptr;
   void update() {
-    open_ = std::pow(10.0f, p_.v[0] / 20); close_ = open_ * 0.63f; floor_ = std::pow(10.0f, -p_.v[3] / 20);
-    hold_ = int(p_.v[1] * 0.001f * rate_); attack_ = smoothing(0.8f, rate_); release_ = smoothing(p_.v[2] / 3, rate_); up_ = smoothing(0.3f, rate_); down_ = smoothing(12, rate_);
+    open_ = std::pow(10.0f, p_.v[0] / 20); close_ = open_ * std::pow(10.0f, -p_.v[4] / 20); floor_ = std::pow(10.0f, -p_.v[3] / 20);
+    hold_ = int(p_.v[1] * 0.001f * rate_); attack_ = smoothing(p_.v[5], rate_); ear_.tune(p_.v[6], p_.v[7], rate_); release_ = smoothing(p_.v[2] / 3, rate_); up_ = smoothing(0.3f, rate_); down_ = smoothing(12, rate_);
   }
+  KeyEar ear_;
   Params p_{kGate};
   float rate_ = 48000, open_ = 0, close_ = 0, floor_ = 0, attack_ = 0, release_ = 0, up_ = 0, down_ = 0, level_ = 0, gain_ = 1, least_ = 1;
   int hold_ = 0, left_ = 0;
@@ -471,6 +545,8 @@ class Wide : public Effect {
 };
 #include "effects_more.h"
 #include "effects_delay.h"
+#include "effects_rooms.h"
+#include "effects_shape.h"
 
 class Delay : public Effect {
  public:
@@ -542,6 +618,15 @@ std::unique_ptr<Effect> makeEffect(const std::string& t) {
   if (t == "million.twin") return std::make_unique<Repeats<Echo::Twin>>(kTwin);
   if (t == "million.taps") return std::make_unique<Repeats<Echo::Taps>>(kTaps);
   if (t == "million.drift") return std::make_unique<Repeats<Echo::Drift>>(kDrift);
+  if (t == "million.room") return std::make_unique<Space<Place::Room>>(kRoom);
+  if (t == "million.plate") return std::make_unique<Space<Place::Plate>>(kPlate);
+  if (t == "million.hall") return std::make_unique<Space<Place::Hall>>(kHall);
+  if (t == "million.spring") return std::make_unique<Spring>();
+  if (t == "million.crush") return std::make_unique<Crush>();
+  if (t == "million.rotary") return std::make_unique<Rotary>();
+  if (t == "million.ring") return std::make_unique<Ring>();
+  if (t == "million.punch") return std::make_unique<Punch>();
+  if (t == "million.bands") return std::make_unique<Bands>();
   return nullptr;
 }
 
@@ -572,6 +657,15 @@ std::vector<ParamInfo> effectParams(const std::string& t) {
   if (t == "million.twin") return kTwin;
   if (t == "million.taps") return kTaps;
   if (t == "million.drift") return kDrift;
+  if (t == "million.room") return kRoom;
+  if (t == "million.plate") return kPlate;
+  if (t == "million.hall") return kHall;
+  if (t == "million.spring") return kSpring;
+  if (t == "million.crush") return kCrush;
+  if (t == "million.rotary") return kRotary;
+  if (t == "million.ring") return kRing;
+  if (t == "million.punch") return kPunch;
+  if (t == "million.bands") return kBands;
   return {};
 }
 

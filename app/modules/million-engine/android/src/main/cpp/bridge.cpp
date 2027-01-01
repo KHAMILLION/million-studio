@@ -157,6 +157,8 @@ FN(jstring, status)(JNIEnv* env, jobject) {
       .add("burst", s.device.framesPerBurst).add("buffer", s.device.bufferFrames)
       .add("lowLatency", s.device.lowLatency).add("exclusive", s.device.exclusive).add("inputDevice", s.device.inputDevice).done(env);
 }
+FN(void, setMouth)(JNIEnv*, jobject, jfloat gain, jint track) { engine().setMouth(gain, track); }
+FN(jstring, rehearse)(JNIEnv* env, jobject) { return result(env, engine().rehearse()); }
 FN(jboolean, setEffectEnabled)(JNIEnv*, jobject, jint track, jint effect, jboolean on) { return engine().setEffectEnabled(track, effect, on); }
 // `params` as "name=value;name=value;". Track -1 is the whole song.
 FN(jboolean, setEffectParams)(JNIEnv* env, jobject, jint track, jint effect, jstring params) {
@@ -221,7 +223,7 @@ FN(jstring, seen)(JNIEnv* env, jobject) {
   std::string bands, sides;
   const auto put = [](std::string& to, float share) { static const char kHex[] = "0123456789abcdef"; const int v = std::clamp(int(share * 255.0f + 0.5f), 0, 255); to += kHex[v >> 4]; to += kHex[v & 15]; };
   if (s.fresh) { for (float v : s.bands) put(bands, (v + 90) / 90); for (float v : s.sides) put(sides, (v + 1) / 2); }
-  return Json().add("fresh", s.fresh).add("reduction", double(s.reduction)).add("peak", double(s.peak)).add("bands", bands).add("sides", sides).done(env);
+  return Json().add("fresh", s.fresh).add("reduction", double(s.reduction)).add("peak", double(s.peak)).add("in", double(s.in)).add("out", double(s.out)).add("bands", bands).add("sides", sides).done(env);
 }
 FN(jdouble, effectCost)(JNIEnv* env, jobject, jstring type) { return effectCost(text(env, type)); }
 FN(jstring, listenStart)(JNIEnv* env, jobject) { return result(env, engine().listenStart()); }
@@ -283,7 +285,7 @@ FN(jstring, exportWav)(JNIEnv* env, jobject, jlong p, jstring path, jint bits) {
 
 FN(jstring, measureMix)(JNIEnv* env, jobject, jlong p) {
   const Loudness r = Engine::measureMix(*song(p), exportStep);
-  return Json().add("ok", r.ok).add("error", r.error).add("lufs", r.lufs).add("peakDb", r.peakDb).done(env);
+  return Json().add("ok", r.ok).add("error", r.error).add("lufs", r.lufs).add("peakDb", r.peakDb).add("trueDb", r.trueDb).done(env);
 }
 
 // Loudness and highest sample for every second of the song, as whole numbers of a tenth of a decibel.
@@ -292,7 +294,7 @@ FN(jstring, measureLevels)(JNIEnv* env, jobject, jlong p) {
   std::string loud, peak;
   for (float v : r.lufs) loud += std::to_string(int(std::lround(v * 10))) + ",";
   for (float v : r.peakDb) peak += std::to_string(int(std::lround(v * 10))) + ",";
-  return Json().add("ok", r.whole.ok).add("error", r.whole.error).add("lufs", r.whole.lufs).add("peakDb", r.whole.peakDb).add("loud", loud).add("peak", peak).done(env);
+  return Json().add("ok", r.whole.ok).add("error", r.whole.error).add("lufs", r.whole.lufs).add("peakDb", r.whole.peakDb).add("trueDb", r.whole.trueDb).add("loud", loud).add("peak", peak).done(env);
 }
 // Another voice onto a first one. Shares its progress and its end with treat().
 FN(jstring, alignVoice)(JNIEnv* env, jobject, jstring guide, jstring voice, jlongArray place, jfloatArray shares, jstring target) {
@@ -416,7 +418,7 @@ FN(jstring, findSungKey)(JNIEnv* env, jobject, jstring pitch) {
 }
 FN(jstring, loudness)(JNIEnv* env, jobject, jstring path) {
   const Loudness r = measureLoudness(text(env, path));
-  return Json().add("ok", r.ok).add("error", r.error).add("lufs", r.lufs).add("peakDb", r.peakDb).done(env);
+  return Json().add("ok", r.ok).add("error", r.error).add("lufs", r.lufs).add("peakDb", r.peakDb).add("trueDb", r.trueDb).done(env);
 }
 FN(jstring, finishWav)(JNIEnv* env, jobject, jstring wav, jstring target, jint rate, jint channels, jint bits, jlong from, jlong to, jboolean normalise) {
   FinishSpec s; s.rate = rate; s.channels = channels; s.bits = bits; s.from = from; s.to = to; s.normalise = normalise;

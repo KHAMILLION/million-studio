@@ -38,6 +38,8 @@ internal object Native {
   external fun watchEffect(track: Int, effect: Int)
   external fun seen(): String
   external fun effectCost(type: String): Double
+  external fun setMouth(gain: Float, track: Int)
+  external fun rehearse(): String
   external fun listenStart(): String
   external fun listen(): String
   external fun measureMix(song: Long): String

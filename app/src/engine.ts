@@ -20,13 +20,14 @@ export interface Exported extends Reply { frames: number; clippedSamples: number
 export interface DelayResult extends Reply { ms: number; spreadMs: number; found: number }
 export interface TempoFound extends Reply { bpm: number; clarity: number; firstSound: number }
 /** `reduction`: how far it turned down, in dB. Two hex digits for each value: 48 tones from -90 to 0 dB, and 96 pairs of left and right. */
-export interface Seen { fresh: boolean; reduction: number; peak: number; bands: string; sides: string }
+export interface Seen { fresh: boolean; reduction: number; peak: number; /** The highest before and after it. */ in: number; out: number; bands: string; sides: string }
 /** What a finished mix is written as. `to` 0 is the end of the song. */
 export interface Form { rate: 44100 | 48000; channels: 1 | 2; bits: 16 | 24 | 32; from: number; to: number; normalise: boolean }
 export interface Finished extends Reply { frames: number; gainDb: number }
 export type InputKind = 'phone' | 'earphones' | 'usb';
 export interface Input { id: number; kind: InputKind; name: string }
-export interface Loudness extends Reply { lufs: number; peakDb: number }
+/** `trueDb`: the highest point of the wave, also between the samples. */
+export interface Loudness extends Reply { lufs: number; peakDb: number; trueDb: number }
 export interface WavInfo extends Reply { frames: number; channels: number; sampleRate: number; bits: number }
 export interface Status {
   state: 'stopped' | 'playing' | 'recording' | 'measuring' | 'ended' | 'deviceLost';
@@ -94,6 +95,10 @@ export const engine = {
   /** How much of one processor core an effect needs on this phone, 0 to 1. */
   effectCost: (type: string): Promise<number> => native.effectCost(type),
   /** The tuner: opens the microphone until stop() or play(). */
+  /** Who sings hears the microphone through the effects of a track. 0 is off. */
+  setMouth: (gain: number, track: number): void => native.setMouth(gain, track),
+  /** Only the microphone is heard, until stop(). */
+  rehearse: () => read<Reply>(native.rehearse()),
   listenStart: () => read<Reply>(native.listenStart()),
   /** The note right now, 0 is none. */
   listen: (): { hz: number; level: number; peak: number } => JSON.parse(native.listen()),

@@ -24,6 +24,22 @@ struct KWeight {
 };
 inline double toLufs(double power) { return power > 0 ? -0.691 + 10 * std::log10(power) : -120; }
 
+// The highest point of the wave around a sample, also between the samples: three
+// more points are worked out between every two, as ITU-R BS.1770 does it. The
+// answer belongs to the sound about six samples ago.
+struct TopBetween {
+  float past[12] = {}; int at = 0;
+  void clear() noexcept { for (float& x : past) x = 0; at = 0; }
+  float run(float x) noexcept {
+    // A windowed sinc, a quarter, a half and three quarters of the way to the next sample.
+    static const struct Table { float c[3][12]; Table() { for (int p = 0; p < 3; ++p) { double sum = 0; for (int k = 0; k < 12; ++k) { const double t = k - 5.5 + (0.5 - 0.25 * (p + 1)), y = 3.14159265358979 * t, w = 0.5 + 0.5 * std::cos(3.14159265358979 * t / 6.0); c[p][k] = float((std::fabs(t) < 1e-9 ? 1 : std::sin(y) / y) * w); sum += double(c[p][k]); } for (float& v : c[p]) v = float(double(v) / sum); } } } table;
+    past[at] = x; at = (at + 1) % 12;
+    float top = 0;
+    for (const auto& c : table.c) { float y = 0; for (int k = 0; k < 12; ++k) { int j = at + k; if (j >= 12) j -= 12; y += c[k] * past[j]; } top = std::fmax(top, std::fabs(y)); }
+    return top;
+  }
+};
+
 // The live meter of one track or of the whole song. The audio thread writes,
 // the screen reads. Loudness is the "momentary" one of EBU R 128: the last
 // 400 ms, renewed every 100 ms.

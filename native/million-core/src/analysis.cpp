@@ -34,7 +34,7 @@ bool wavPeaks(const std::string& path, int step, std::vector<uint8_t>& peaks, st
 
 void LoudnessOf::add(const float* x, int64_t frames) {
   for (int64_t i = 0; i < frames; ++i) {
-    for (int c = 0; c < 2; ++c) { const float v = x[2 * i + c]; top_ = std::max(top_, std::fabs(v)); const double y = filter_[c].run(double(v)); sum_ += y * y; }
+    for (int c = 0; c < 2; ++c) { const float v = x[2 * i + c]; top_ = std::max(top_, std::fabs(v)); real_ = std::max(real_, between_[c].run(v)); const double y = filter_[c].run(double(v)); sum_ += y * y; }
     if (++count_ < 4800) continue;
     tenths_.push_back(sum_ / 4800); sum_ = 0; count_ = 0;
     // Blocks of 400 ms, a new one every 100 ms.
@@ -51,7 +51,7 @@ Loudness LoudnessOf::result() const {
   };
   const double first = mean(-70);
   if (first > 0) r.lufs = std::max(-70.0, toLufs(mean(std::max(-70.0, toLufs(first) - 10))));
-  if (top_ > 0) r.peakDb = 20 * std::log10(double(top_));
+  if (top_ > 0) { r.peakDb = 20 * std::log10(double(top_)); r.trueDb = 20 * std::log10(double(std::max(top_, real_))); }
   r.ok = true;
   return r;
 }

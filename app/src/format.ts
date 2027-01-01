@@ -470,7 +470,7 @@ export function serialiseProject(p: Project, now: Date | null = new Date()): str
 // ---- Handing a project to the engine ----
 
 export const dbToGain = (db: number) => (db <= -100 ? 0 : Math.pow(10, db / 20));
-const ENGINE_EFFECTS = new Set(['eq', 'compressor', 'delay', 'reverb', 'limiter', 'deesser', 'gate', 'heat', 'drive', 'motion', 'wide', 'voice', 'muffle', 'smash', 'shimmer', 'stack', 'rattle', 'chop', 'backwards', 'lofi', 'pingpong', 'tape', 'slap', 'twin', 'taps', 'drift'].map((x) => `million.${x}`));
+const ENGINE_EFFECTS = new Set(['eq', 'compressor', 'delay', 'reverb', 'limiter', 'deesser', 'gate', 'heat', 'drive', 'motion', 'wide', 'voice', 'muffle', 'smash', 'shimmer', 'stack', 'rattle', 'chop', 'backwards', 'lofi', 'pingpong', 'tape', 'slap', 'twin', 'taps', 'drift', 'room', 'plate', 'hall', 'spring', 'crush', 'rotary', 'ring', 'punch', 'bands'].map((x) => `million.${x}`));
 /** The effects of a track as they are heard, with its blend in them. */
 export const engineEffects = (t: Track, p?: Project): EngineEffect[] => t.effects.map((e) => ({ type: e.type, enabled: e.enabled && !t.effectsOff, params: blended(e, t.blend ?? 1), ...(e.key && p ? { key: p.tracks.findIndex((x) => x.id === e.key) } : {}) }));
 /** `key`: the place of the track it listens to, -1 or left out is its own. */

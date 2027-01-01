@@ -35,7 +35,10 @@ class Effect {
 // "million.limiter", "million.deesser", "million.gate", "million.heat",
 // "million.drive", "million.motion", "million.wide", "million.voice",
 // "million.muffle", "million.smash", "million.shimmer", "million.stack",
-// "million.rattle", "million.chop", "million.backwards", "million.lofi". The limiter answers 63
+// "million.rattle", "million.chop", "million.backwards", "million.lofi",
+// "million.room", "million.plate", "million.hall", "million.spring",
+// "million.crush", "million.rotary", "million.ring", "million.punch",
+// "million.bands" and the delays of effects_delay.h. The limiter answers 63
 // samples late, because it looks ahead.
 // Returns null for a type this version does not know.
 std::unique_ptr<Effect> makeEffect(const std::string& type);

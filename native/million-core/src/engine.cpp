@@ -130,23 +130,26 @@ Result Engine::setSong(const SongSpec& song) {
   return {};
 }
 
-Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int countInBars, bool rounds) {
+Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int countInBars, bool rounds, bool alone) {
   if (ear_) stopLocked();
   trying_ = false;
   prepared_.reset();
   asked_.store(false);
-  auto session = std::make_unique<Session>(song_, controls_, std::max<int64_t>(0, from),
+  SongSpec bare;
+  if (alone) { bare = song_; for (TrackSpec& t : bare.tracks) { t.clips.clear(); t.times.clear(); t.lanes.clear(); } }
+  auto session = std::make_unique<Session>(alone ? bare : song_, controls_, std::max<int64_t>(0, from),
                                            perf_.prefetchMs * kRate / 1000);
   Result r;
-  if ((!recorder || rounds) && loopTo_ > loopFrom_) session->setLoop(loopFrom_, loopTo_);
+  if (!alone && (!recorder || rounds) && loopTo_ > loopFrom_) session->setLoop(loopFrom_, loopTo_);
   if (!session->open(r.error)) { r.ok = false; return r; }
   while (session->fill()) {}  // ready before the first callback, so the start is clean
   const bool recording = recorder != nullptr;
+  if (mouth_ > 0) { controls_->mouth = mouth_; session->hear(mouthTrack_); }
   if (!open_) {
     resetMeters();
     lost_.store(false);
     DeviceConfig cfg;
-    cfg.input = recording;
+    cfg.input = recording || mouth_ > 0;
     cfg.inputDevice = inputDevice_;
     cfg.bufferBursts = perf_.bufferBursts;
     if (!device_->open(cfg, this, r.error)) { r.ok = false; return r; }
@@ -164,6 +167,7 @@ Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int count
     std::lock_guard<std::mutex> lock(sessionMutex_);
     recorder_ = std::move(recorder);
   }
+  if (alone) session->runPastEnd = session->silent = true;
   publish(std::move(session));
   return r;
 }
@@ -176,6 +180,21 @@ void Engine::setLoop(int64_t from, int64_t to) {
 void Engine::setInputDevice(int id) {
   std::lock_guard<std::mutex> lock(mutex_);
   inputDevice_ = std::max(0, id);
+}
+
+void Engine::setMouth(float gain, int track) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  mouth_ = std::isfinite(gain) ? std::clamp(gain, 0.0f, 2.0f) : 0.0f; mouthTrack_ = track;
+  controls_->mouth = mouth_;
+}
+Result Engine::rehearse() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (recorder_) return Result::fail("Stop recording first");
+  if (mouth_ <= 0) return Result::fail("Hearing yourself is off");
+  if (open_) stopLocked();
+  Result r = start(0, nullptr, 0, false, true);
+  trying_ = r.ok;
+  return r;
 }
 
 Result Engine::play(int64_t from) {
@@ -492,7 +511,7 @@ Engine::Seen Engine::seen() {
   {
     std::lock_guard<std::mutex> l(mutex_);
     Watch& w = controls_->watch;
-    out.reduction = w.reduction.exchange(0);
+    out.reduction = w.reduction.exchange(0); out.in = w.in.exchange(0); out.out = w.out.exchange(0);
     const uint32_t end = w.at.load(std::memory_order_acquire);
     if (end == seenAt_ || end < kSize) return out;
     seenAt_ = end; out.fresh = true;
@@ -623,12 +642,13 @@ Engine::SongLevels Engine::measureLevels(const SongSpec& song, const std::functi
   std::vector<float> x(480 * 2);
   double sum = 0;
   float top = 0;
+  TopBetween between[2];
   int count = 0;
   for (int64_t f = 0; f < end; f += 480) {
     while (session.fill()) {}
     session.process(nullptr, x.data(), 480);
     sound.add(x.data(), 480);
-    for (size_t i = 0; i < 480; ++i) for (size_t c = 0; c < 2; ++c) { const float v = x[2 * i + c]; top = std::max(top, std::fabs(v)); const double y = heard[c].run(double(v)); sum += y * y; }
+    for (size_t i = 0; i < 480; ++i) for (size_t c = 0; c < 2; ++c) { const float v = x[2 * i + c]; top = std::max({top, std::fabs(v), between[c].run(v)}); const double y = heard[c].run(double(v)); sum += y * y; }
     if ((count += 480) >= kRate || f + 480 >= end) {
       out.lufs.push_back(float(std::max(-70.0, toLufs(sum / count)))); out.peakDb.push_back(20 * std::log10(std::max(1e-5f, top)));
       sum = 0; top = 0; count = 0;
