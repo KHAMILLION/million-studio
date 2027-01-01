@@ -21,7 +21,7 @@ export const MOST_BARS = 32;
 /** How the sound itself is played. All of it may be left out: then it is heard as it is. */
 export interface KeysShape { /** Where in the sound a note begins and ends, 0 to 1. */ start: number; end: number; /** In ms. */ attack: number; release: number; glide: number }
 export const PLAIN: KeysShape = { start: 0, end: 1, attack: 1, release: 10, glide: 0 };
-export interface KeysPlan { chords: number[][]; pattern: Pattern; step: number; length: number; times: number; dice: number; /** 0 to 1: every second step comes later. */ swing?: number; shape?: Partial<KeysShape> }
+export interface KeysPlan { chords: number[][]; pattern: Pattern; step: number; length: number; times: number; dice: number; /** 0 to 1: every second step comes later. */ swing?: number; shape?: Partial<KeysShape>; /** Its chords are those of the song, from this bar on. */ song?: number }
 export const NEW_KEYS: KeysPlan = { chords: [[60, 64, 67]], pattern: 'up', step: 3, length: 0, times: 1, dice: 1 };
 export const shapeOf = (p: KeysPlan): KeysShape => ({ ...PLAIN, ...p.shape });
 /** So often it can be played over, so that the sound stays under five minutes. */

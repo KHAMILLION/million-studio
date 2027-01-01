@@ -20,7 +20,7 @@ export const PRO: Coming[] = [
   { id: 'warp', name: 'Time Warp', note: 'Pull any beat into place', icon: 'stretch', ready: true },
   { id: 'timefx', name: 'Time FX', note: 'Stops, stutters and half speed', icon: 'time', ready: true },
   { id: 'modulators', name: 'Modulators', note: 'Make any knob move by itself', icon: 'sine', ready: true },
-  { id: 'chords', name: 'Chord Track', note: 'Chords the whole song follows', icon: 'note' },
+  { id: 'chords', name: 'Chord Track', note: 'Chords the whole song follows', icon: 'note', ready: true },
   { id: 'snapshots', name: 'Mix Snapshots', note: 'Compare whole mixes', icon: 'layers', ready: true },
   { id: 'suite', name: 'Mastering Suite', note: 'EQ, width, loudness, one by one', icon: 'wand' },
   { id: 'slicer', name: 'Slicer', note: 'Cut a sound into pads', icon: 'split', ready: true },

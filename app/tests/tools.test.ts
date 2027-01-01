@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { addImport, copyTrack, findRegion, regions, setTempo, unusedSounds } from '../src/edit.ts';
 import { createProject, parseProject, type Project } from '../src/format.ts';
 import { engineLanes, pointsOf, setPoints, targetOf, valueOn, WHOLE, wholeOf } from '../src/lanes.ts';
+import * as CH from '../src/chords.ts';
 import * as MO from '../src/mods.ts';
 import * as SL from '../src/slicer.ts';
 import * as WA from '../src/warp.ts';
@@ -72,4 +73,21 @@ test('modulators: what follows a voice steps back while it sings, and a macro ca
   const b = MO.putReady(p, id, MO.READY_MODS.find((x) => x.id === 'build')!); assert.ok(typeof b !== 'string'); const t = b.project.tracks[0]; assert.ok(targetOf(b.project, t, `mods/${b.mod}/value`)); const m = setPoints(b.project, id, `mods/${b.mod}/value`, [{ frame: 0, value: 0, curve: 'linear' }, { frame: 240000, value: 1, curve: 'linear' }]), lane = engineLanes(m, m.tracks[0]); assert.equal(lane.length, 3); assert.ok(lane.some((l) => l.target.endsWith(':sweep')));
   const c = copyTrack(m, id), e = c.tracks.find((x) => x.id !== id && x.mods)!; assert.ok(e.mods![0].knobs.every((k) => !k.target.startsWith('effects') || e.effects.some((f) => k.target.includes(f.id))));
   assert.throws(() => parseProject(JSON.stringify({ ...m, tracks: m.tracks.map((x) => (x.mods ? { ...x, mods: [{ ...x.mods[0], phase: 9 }] } : x)) })));
+});
+
+// ---- Chord Track ----
+const chord = (root: number, kind: string, at: number, beats = 4) => ({ at, beats, root, kind });
+test('chords: put in, split, swapped, stretched and repeated like clips, never two at once', () => {
+  let p = setTempo(createProject('c'), 120); const r = CH.putChords(p, 0, [chord(9, 'm', 0), chord(5, '', 4), chord(0, '', 8), chord(7, '', 12)]); p = r.project; const names = (x: Project) => CH.chordsIn(x).map((c) => `${CH.nameOf(c)}@${c.at}/${c.beats}`).join(' ');
+  assert.equal(names(p), 'Am@0/4 F@4/4 C@8/4 G@12/4'); assert.equal(names(CH.splitChord(p, r.ids[1])), 'Am@0/4 F@4/2 F@6/2 C@8/4 G@12/4'); assert.equal(names(CH.swapChord(p, r.ids[0], 1)), 'F@0/4 Am@4/4 C@8/4 G@12/4'); assert.equal(names(CH.stretchChord(p, r.ids[0], 2)), 'Am@0/2 F@2/4 C@6/4 G@10/4');
+  assert.equal(names(CH.putChords(p, 2, [chord(4, 'm7', 0, 4)]).project), 'Am@0/2 Em7@2/4 F@6/2 C@8/4 G@12/4'); assert.equal(names(CH.putChords(p, 4, [chord(4, 'm7', 0, 2)], true).project), 'Am@0/4 Em7@4/2 F@6/4 C@10/4 G@14/4'); assert.equal(names(CH.putChords(p, 1, [chord(2, '', 0, 1)]).project), 'Am@0/1 D@1/1 Am@2/2 F@4/4 C@8/4 G@12/4');
+  const long = CH.repeatFrom(p, r.ids[1], 20); assert.equal(names(long), 'Am@0/4 F@4/4 Am@8/4 F@12/4 Am@16/4'); parseProject(JSON.stringify(long)); assert.deepEqual(CH.keyFor(p), { root: 9, scale: 'minor' }); assert.throws(() => parseProject(JSON.stringify({ ...p, chords: { ...p.chords, list: [...p.chords!.list, { id: 'x', at: 1, beats: 2, root: 3, kind: '' }] } })));
+  for (const x of CH.PROGRESSIONS) for (const key of [{ root: 2, scale: 'major' }, { root: 7, scale: 'minor' }] as never[]) { const list = CH.stepsIn(x, key); assert.ok(list.length && list.every((c) => c.root >= 0 && c.root < 12 && CH.SHAPES.some((s) => s.id === c.kind)), x.id); }
+  assert.deepEqual(CH.stepsIn(CH.PROGRESSIONS.find((x) => x.id === 'pop1')!, { root: 0, scale: 'major' } as never).map(CH.nameOf), ['C', 'G', 'Am', 'F']); assert.ok(CH.nextFor({ root: 0, scale: 'major' } as never, { root: 7, kind: '' }).some((c) => c.root === 0 && c.kind === ''));
+});
+test('chords: the tuner gets the notes that fit at each moment, and a voice only those of the chord', () => {
+  let p = setTempo(createProject('c'), 120); p = { ...CH.putChords(p, 0, [chord(0, '', 0), chord(9, 'm', 4)]).project, key: { root: 0, scale: 'major' } as never };
+  assert.equal(CH.chordText(p, p.key, { startFrame: 48000, sourceStartFrame: 1000, lengthFrames: 192000 }), '1000,2741,145;49000,2741,529;145000,2741,2741;'); // the scale for the lead, C E G, then A C E, then nothing
+  const t = CH.withChords(p, { tune: true }); assert.equal(CH.chordText(t, t.key, { startFrame: 0, sourceStartFrame: 0, lengthFrames: 48000 }), `0,${0b1010010101},145;`); // no F and no B over C
+  assert.equal(CH.chordText(CH.withChords(p, { voices: false }), p.key, { startFrame: 0, sourceStartFrame: 0, lengthFrames: 48000 }), ''); assert.deepEqual(CH.barsFor(p, 0, 3).map((c) => c.length), [3, 3, 0]); assert.deepEqual(CH.barsFor(p, 1, 1)[0].map((n) => n % 12), [9, 0, 4]);
 });

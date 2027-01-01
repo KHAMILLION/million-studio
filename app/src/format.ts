@@ -9,10 +9,11 @@
 import { blended } from './effects.ts';
 import { engineLanes, tuneMoves, wholeOf, type EngineLane } from './lanes.ts';
 import type { KeysMade } from './keys.ts';
+import { chordText } from './chords.ts';
 import { soundPlan, type SlicesMade } from './slicer.ts';
 import type { Warped } from './warp.ts';
 import { masterChain } from './master.ts';
-import { editsText, sungUri, tuneText } from './tune.ts';
+import { editsText, keyOf, sungUri, tuneText } from './tune.ts';
 import { engineTimes } from './timefx.ts';
 
 export const FORMAT = 'million-studio-project';
@@ -153,6 +154,9 @@ export interface Track {
 export interface Origin { asset: string; from: number; length: number; semitones: number; speed: number; reverse: boolean; denoise: number }
 /** A voice that was put onto another one. `from` is the frame of the first recording its sound begins with, `guide` the track it follows. */
 export interface Aligning { asset: string; from: number; guide: string; timing: number; pitch: number; loudness: number }
+/** The chords of the song. Places in beats. See chords.ts. */
+export interface SongChord { id: string; at: number; beats: number; /** 0 is C. */ root: number; /** '' is major, 'm' minor, then '7', 'm7' and so on. */ kind: string }
+export interface SongChords { list: SongChord[]; /** The voice is tuned to notes that fit the chord. */ tune: boolean; /** Harmonies sing the notes of the chord. */ voices: boolean; /** Phrases from Play on Keys take the chords of the song. */ keys: boolean }
 /** Something that moves knobs by itself. See mods.ts. */
 export interface Mod { id: string; name?: string; kind: 'wave' | 'steps' | 'random' | 'follow' | 'macro'; on: boolean; /** A place in RATES. */ rate: number; wave: 'sine' | 'tri' | 'saw' | 'fall' | 'square' | 'duck'; phase: number; steps: number[]; smooth: number; seed: number; /** The track it listens to, '' is its own. */ from: string; sense: number; attack: number; release: number; /** Of a macro. */ value: number; knobs: { target: string; /** -1 to 1, of the whole way of the knob. */ depth: number }[] }
 export interface Asset {
@@ -183,6 +187,7 @@ export interface Project {
   tempoMap: { tick: number; bpm: number }[];
   timeSignatures: { tick: number; numerator: number; denominator: number }[];
   key?: SongKey;
+  chords?: SongChords;
   master: { gainDb: number; effects: Effect[]; automation: AutomationLane[]; finish?: Finish; mods?: Mod[] };
   assets: Asset[];
   tracks: Track[];
@@ -417,6 +422,7 @@ function validate(p: Json): void {
       for (const k of list(m.knobs, 'movement knobs')) { if (typeof k.target !== 'string') bad('movement knob'); num(k.depth, 'movement knob', -1, 1); }
     }
   };
+  if (p.chords !== undefined) { const ids = new Set<string>(); let end = 0; for (const c of list(p.chords?.list, 'chords')) { unique(ids, c.id, 'chord'); num(c.at, 'chord', 0, 1e6); num(c.beats, 'chord', 0.01, 1e5); int(c.root, 'chord'); if (c.root > 11 || typeof c.kind !== 'string' || c.at < end - 1e-6) bad('chord'); end = c.at + c.beats; } for (const k of ['tune', 'voices', 'keys'] as const) if (typeof p.chords[k] !== 'boolean') bad('chords'); }
   lanes(p.master.automation, 'master'); mods(p.master.mods, 'master');
   if (p.master.finish !== undefined) { const f = p.master.finish ?? bad('mastering'); if (typeof f.on !== 'boolean' || typeof f.color !== 'string' || typeof f.mix !== 'string') bad('mastering'); num(f.amount, 'mastering amount', 0, 1); num(f.lufs, 'mix loudness', -200, 30); }
   // A shared project must never reach outside its own folder.
@@ -539,7 +545,8 @@ export interface EngineEffect { type: string; enabled: boolean; params: Record<s
 /** Where a track goes, by places in the list of tracks. -1 is the whole song. */
 export const engineRoute = (p: Project, t: Track): { out: number; sends: { to: number; gain: number; before?: boolean }[] } => ({ out: t.outOff ? -2 : t.out ? p.tracks.findIndex((x) => x.id === t.out) : -1, sends: (t.sends ?? []).map((s) => ({ to: p.tracks.findIndex((x) => x.id === s.to), gain: s.off ? 0 : dbToGain(s.gainDb <= -59.95 ? -200 : s.gainDb), ...(s.before ? { before: true } : {}) })) });
 /** What was placed by hand in a clip, and how the autotune knobs move over it. */
-export const clipEdits = (t: Track, c: AudioClip, a: Asset): string => (t.tune ? editsText(t, a) + tuneMoves(t, c) : '');
+/** For the tuner: notes placed by hand | knobs that move | chords that change. */
+export const clipEdits = (p: Project, t: Track, c: AudioClip, a: Asset): string => { if (!t.tune) return ''; const moves = tuneMoves(t, c), chords = chordText(p, keyOf(p, t), c); return editsText(t, a) + (moves || (chords ? '|' : '')) + (chords ? `|${chords}` : ''); };
 
 export interface EngineSong {
   masterGain: number;
@@ -575,7 +582,7 @@ export function toEngineSong(p: Project, assetUri: (a: Asset) => string): { song
     return {
       gain: dbToGain(t.gainDb), pan: t.pan, mute: t.mute, solo: t.solo, tune: tuneText(p, t),
       clips: t.clips.filter((c): c is AudioClip => c.type === 'audio').map((c) => ({
-        uri: assetUri(assets.get(c.asset)!), sung: t.tune ? sungUri(assets.get(c.asset)!, assetUri(assets.get(c.asset)!)) : '', edits: clipEdits(t, c, assets.get(c.asset)!), start: c.startFrame, sourceStart: c.sourceStartFrame, length: c.lengthFrames,
+        uri: assetUri(assets.get(c.asset)!), sung: t.tune ? sungUri(assets.get(c.asset)!, assetUri(assets.get(c.asset)!)) : '', edits: clipEdits(p, t, c, assets.get(c.asset)!), start: c.startFrame, sourceStart: c.sourceStartFrame, length: c.lengthFrames,
         gain: dbToGain(c.gainDb), fadeIn: c.fadeInFrames, fadeOut: c.fadeOutFrames, inShape: shapeNumber(c.fadeInShape), outShape: shapeNumber(c.fadeOutShape),
       })),
       effects: engineEffects(t, p), kind: t.type === 'group' || t.type === 'shared' ? t.type : 'audio' as const, ...engineRoute(p, t), lanes: engineLanes(p, t), safe: !!t.safe, times: engineTimes(p, t),

@@ -425,9 +425,12 @@ export class Studio {
     if (what && !this.changes.includes(what)) this.changes.push(what);
     this.put(next, o.sound !== false);
     if (tempoOf(next) !== tempoOf(before)) this.tempoMoved?.(tempoOf(before));
+    if (next.chords !== before.chords) { this.chordsMoved?.(); if (this.view.mode === 'playing' && o.sound === false) this.heardTune(next, next.tracks.filter((t) => t.tune?.on).map((t) => t.id)); }
   };
   /** Set by making.ts: clips that follow the song get their new tempo. */
   tempoMoved: ((was: number) => void) | null = null;
+  /** And phrases that took the chords of the song are played again. */
+  chordsMoved: (() => void) | null = null;
   private step(p: Project, what: string): void { this.past = [...this.past.slice(-59), { p, what }]; this.future = []; }
   private put(project: Project, sound: boolean): void {
     const { trackId, regionId, many } = this.view, still = many.filter((id) => E.findRegion(project, id));

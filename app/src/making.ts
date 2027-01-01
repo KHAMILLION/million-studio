@@ -6,12 +6,13 @@
 // be heard by itself first. In the song it is a clip like any other, and it
 // remembers its plan, so it can be opened and changed again.
 
+import { barsFor, chordsIn, notesIn, putChords, withChords } from './chords';
 import * as E from './edit';
 import { engine, type HitAt, type WarpKind } from './engine';
-import { beatsPerBar, tempoOf, type Asset, type Project } from './format';
-import { middleNote } from './keys';
+import { beatsPerBar, tempoOf, type Asset, type Project, type SongChord } from './format';
+import { closeChords, hitText, middleNote, type Hit } from './keys';
 import { padRow, rowsOf, rowText, type SlicePlan, type SlicesMade, type Step } from './slicer';
-import { putSound as placeSound } from './sounds';
+import { phraseNote, putSound as placeSound, SOUNDS } from './sounds';
 import * as S from './storage';
 import { studio } from './studio';
 import * as W from './warp';
@@ -155,3 +156,47 @@ export function followTempo(was: number): void {
   }, 500);
 }
 export const bar = (): number => E.framesPerBeat(song()) * beatsPerBar(song());
+
+// ---- Chord Track ----
+/** Listens to a track, clip by clip, and writes the chords it hears. */
+export const findChords = (track: string): Promise<boolean> => studio().run('Listening for the chords', async () => {
+  const st = studio(), p = song(), t = p.tracks.find((x) => x.id === track), one = beat(), found: { at: number; beats: number; root: number; kind: string }[] = [];
+  if (!t) return;
+  st.hushSound();
+  for (const r of E.regions(p, t)) for (const c of r.clips) {
+    const a = c.type === 'audio' ? p.assets.find((x) => x.id === c.asset) : undefined;
+    if (c.type !== 'audio' || !a || c.lengthFrames < one * 2) continue;
+    const first = Math.ceil(c.startFrame / one - 0.25), beats = Math.floor((c.startFrame + c.lengthFrames) / one - first + 0.25);
+    for (const x of await engine.chords(uriOf(a), Math.round(first * one - c.startFrame + c.sourceStartFrame), one, beats, beatsPerBar(p))) if (x.root >= 0) found.push({ at: first + x.beat, beats: x.beats, root: x.root, kind: x.kind });
+  }
+  if (!found.length) { st.say('No chords were heard on this track'); return; }
+  const list = found.filter((x) => x.at + x.beats > 0).map((x) => (x.at < 0 ? { ...x, beats: x.beats + x.at, at: 0 } : x));
+  st.edit(putChords(withChords(song(), { list: [] }), 0, list).project, 'Found the chords');
+  st.say(`${list.length} ${list.length === 1 ? 'chord' : 'chords'} found. Tap one to hear it and to change it`);
+});
+/** Chords played by themselves, soft and held. */
+export const hearChords = (id: string, list: Pick<SongChord, 'at' | 'beats' | 'root' | 'kind'>[]): Promise<void> => hear(id, async (uri) => {
+  if (!list.length) return null;
+  const p = song(), x = SOUNDS.find((y) => y.id === 'pluck') ?? SOUNDS.find((y) => y.midi)!, one = beat(), from = list[0].at, chords = closeChords(list.map(notesIn)), note = phraseNote(x, chords.flat()), own = roughUri(), r = await engine.makeSound(x.id, own, tempoOf(p), beatsPerBar(p), note);
+  const hits = chords.flatMap((c, i): Hit[] => [...c, notesIn(list[i])[0] - 12].map((n) => ({ at: Math.round((list[i].at - from) * one), length: Math.max(4800, Math.min(r.frames, Math.round(list[i].beats * one))), semitones: Math.max(-24, Math.min(24, n - note - (x.low ?? 0))), gain: 0.42 }))), last = list[list.length - 1];
+  return engine.playPhrase(own, uri, { from: 0, length: r.frames, voice: false, frames: Math.round((last.at + last.beats - from) * one), hits: hitText(hits, { start: 0, end: 1, attack: 8, release: 60, glide: 0 }) });
+}, id === 'chord');
+/** Phrases on the keys that took the chords of the song are played again with the new ones. */
+let later: ReturnType<typeof setTimeout> | null = null;
+export function followChords(): void {
+  if (later) clearTimeout(later);
+  later = setTimeout(async () => {
+    later = null;
+    const st = studio();
+    if (!song().chords?.keys) return;
+    for (const t of song().tracks) for (const r of E.regions(song(), t)) {
+      const k = assetOfClip(song(), r.id)?.keys;
+      if (!k || k.plan.song === undefined) continue;
+      const chords = barsFor(song(), k.plan.song, k.plan.chords.length);
+      if (!chords.some((c) => c.length) || JSON.stringify(chords) === JSON.stringify(k.plan.chords)) continue;
+      if (st.view.mode === 'recording' || st.busyNow()) { followChords(); return; }
+      await st.playKeys({ ...k.plan, chords }, { sound: SOUNDS.find((x) => x.id === k.sound), piece: k.piece, root: k.root }, true, r.id);
+    }
+  }, 900);
+}
+export const hasChords = (): boolean => chordsIn(song()).length > 0;
