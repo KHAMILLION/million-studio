@@ -38,10 +38,16 @@ class MillionEngineModule : Module() {
     get() = Playback.interrupted
     set(on) { Playback.interrupted = on }
   private var focus: AudioFocusRequest? = null
+  private val midi by lazy { Midi(context, { note, velocity -> sendEvent("onMidi", mapOf("note" to note, "velocity" to velocity.toDouble())) }, { names -> sendEvent("onMidiKeys", mapOf("names" to names.joinToString("\n"))) }) }
+  /** The sounds of a sampler are named by address. The engine wants the way to the file, behind the fifteen numbers of its line. */
+  private fun withPaths(patch: String): String = patch.split('\n').joinToString("\n") { line ->
+    val at = line.indexOf(",file:")
+    if (at < 0) line else line.substring(0, at + 1) + Files.path(line.substring(at + 1))
+  }
 
   override fun definition() = ModuleDefinition {
     Name("MillionEngine")
-    Events("onPlayer", "onShared")
+    Events("onPlayer", "onShared", "onMidi", "onMidiKeys")
 
     // The card of the player, outside the app and on the lock screen.
     OnCreate { PlayerService.pressed = { what, at -> sendEvent("onPlayer", mapOf("what" to what, "at" to at.toDouble())) } }
@@ -167,12 +173,28 @@ class MillionEngineModule : Module() {
     AsyncFunction("measureTone") Coroutine { json: String, whole: Boolean ->
       withContext(Dispatchers.IO) { Native.withSong(json) { Native.measureTone(it, whole) } }
     }
+    // ---- Instruments ----
+    AsyncFunction("holdInstrument") Coroutine { patch: String, help: String, track: Int ->
+      withContext(Dispatchers.IO) { begin(); Native.holdInstrument(withPaths(patch), help, track) }
+    }
+    AsyncFunction("dropInstrument") Coroutine { ->
+      withContext(Dispatchers.IO) { Native.dropInstrument() }
+    }
+    Function("press") { note: Int, velocity: Double -> Native.press(note, velocity.toFloat()) }
+    Function("liftAll") { Native.liftAll() }
+    Function("handGain") { gain: Double -> Native.handGain(gain.toFloat()) }
+    Function("writeDown") { on: Boolean -> Native.writeDown(on) }
+    Function("playedNotes") { Native.playedNotes() }
+    Function("midiStart") { midi.start() }
+    Function("midiStop") { midi.stop() }
+    Function("midiShift") { by: Int -> midi.shift = by }
+
     // Hits, slices, warp and chords. `numbers` and `list` as each of them needs them.
     AsyncFunction("craft") Coroutine { kind: String, source: String, target: String, settings: String ->
       withContext(Dispatchers.IO) {
         val s = JSONObject(settings)
         val n = s.getJSONArray("numbers")
-        Native.craft(kind, Files.path(source), Files.path(target), LongArray(n.length()) { n.getLong(it) }, s.getDouble("step"), s.getString("list"))
+        Native.craft(kind, Files.path(source), Files.path(target), LongArray(n.length()) { n.getLong(it) }, s.getDouble("step"), if (kind == "notes") withPaths(s.getString("list")) else s.getString("list"))
       }
     }
     AsyncFunction("exportWav") Coroutine { json: String, uri: String, bits: Int ->
@@ -279,7 +301,7 @@ class MillionEngineModule : Module() {
 
     // Coming back from another app, Android may show its bars again.
     OnActivityEntersForeground { blackWindow(); if (fullScreen) setFullScreen(true) }
-    OnDestroy { PlayerService.pressed = null; runCatching { PlayerService.hide(context) }; Native.stop(); end() }
+    OnDestroy { PlayerService.pressed = null; runCatching { midi.stop() }; runCatching { PlayerService.hide(context) }; Native.stop(); end() }
   }
 
   /** Asks other apps to be quiet, and notices when a call takes over. */

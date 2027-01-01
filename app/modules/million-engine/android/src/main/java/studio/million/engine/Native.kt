@@ -55,6 +55,13 @@ internal object Native {
   external fun scrubReady(from: Long)
   external fun measureLevels(song: Long): String
   external fun measureTone(song: Long, whole: Boolean): String
+  external fun holdInstrument(patch: String, help: String, track: Int): String
+  external fun dropInstrument()
+  external fun press(note: Int, velocity: Float)
+  external fun liftAll()
+  external fun handGain(gain: Float)
+  external fun writeDown(on: Boolean)
+  external fun playedNotes(): String
   external fun craft(kind: String, source: String, target: String, numbers: LongArray, step: Double, list: String): String
   external fun alignVoice(guide: String, voice: String, place: LongArray, shares: FloatArray, pins: String, leave: String, target: String): String
   external fun songMore(song: Long, safe: Boolean, times: String)

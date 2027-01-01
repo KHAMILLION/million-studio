@@ -21,6 +21,7 @@
 #include "million/pitch.h"
 #include "million/tempo.h"
 #include "million/align.h"
+#include "million/instrument.h"
 #include "million/slices.h"
 #include "million/sounds.h"
 #include "million/treat.h"
@@ -390,12 +391,27 @@ FN(jstring, craft)(JNIEnv* env, jobject, jstring kind, jstring source, jstring t
   const auto fail = [&](const char* why) { return Json().add("ok", false).add("error", why).done(env); };
   if (what == "slices") { std::vector<Slice> s; return parseSlices(rows, s) ? answer(playSlices(from, to, s, n[0], n[1] != 0, going)) : fail("There is nothing to play"); }
   if (what == "warp") { Warp w; w.source = from; w.from = n[0]; w.length = n[1]; w.kind = WarpKind(std::clamp<jlong>(n[2], 0, 3)); return parsePairs(rows, w.pins) ? answer(warp(w, to, going)) : fail("There is nothing to move"); }
+  if (what == "notes") {
+    // The instrument, what helps the fingers, and the notes, each behind a sign that is in none of them.
+    const size_t a = rows.find('\x01'), z = a == std::string::npos ? a : rows.find('\x01', a + 1);
+    Patch patch; Help help; std::vector<NoteRow> notes; std::string why;
+    if (z == std::string::npos || !loadPatch(rows.substr(0, a), patch, why) || !parseHelp(rows.substr(a + 1, z - a - 1), help) || !parseNotes(rows.substr(z + 1), notes)) return fail(why.empty() ? "These notes cannot be read" : why.c_str());
+    return answer(renderNotes(patch, help, std::move(notes), n[0], to, going));
+  }
   std::string error, out; char b[96];
   if (what == "hits") for (const auto& h : findHits(from, n[0], n[1], error)) { std::snprintf(b, sizeof b, "%lld,%.3f;", static_cast<long long>(h.at), double(h.strength)); out += b; }
   else if (what == "chords") for (const auto& c : findChords(from, n[0], step, int(n[1]), int(n[2]), error, going)) { std::snprintf(b, sizeof b, "%d,%d,%d,%s,%.2f;", c.beat, c.beats, c.root, c.kind.c_str(), double(c.sure)); out += b; }
   else return fail("Unknown work");
   return Json().add("ok", error.empty()).add("error", error).add("list", out).done(env);
 }
+// Instruments under the fingers. A key goes straight into the audio callback, from the screen and from a MIDI keyboard alike.
+FN(jstring, holdInstrument)(JNIEnv* env, jobject, jstring patch, jstring help, jint track) { return result(env, engine().holdInstrument(text(env, patch), text(env, help), track)); }
+FN(void, dropInstrument)(JNIEnv*, jobject) { engine().dropInstrument(); }
+FN(void, press)(JNIEnv*, jobject, jint note, jfloat velocity) { if (velocity > 0) engine().player().press(note, velocity); else engine().player().lift(note); }
+FN(void, liftAll)(JNIEnv*, jobject) { engine().player().quiet(); }
+FN(void, handGain)(JNIEnv*, jobject, jfloat gain) { engine().player().gain = std::clamp(gain, 0.0f, 4.0f); }
+FN(void, writeDown)(JNIEnv*, jobject, jboolean on) { engine().player().listen(on); }
+FN(jstring, playedNotes)(JNIEnv* env, jobject) { return env->NewStringUTF(engine().player().taken().c_str()); }
 FN(jstring, measureTone)(JNIEnv* env, jobject, jlong p, jboolean whole) {
   const auto t = Engine::measureTone(*song(p), exportStep, whole);
   return Json().add("ok", t.ok).add("error", t.error).add("lufs", t.lufs).add("low", t.low).add("body", t.body).add("clear", t.clear).add("air", t.air).add("sides", t.sides).add("punch", t.punch).done(env);
