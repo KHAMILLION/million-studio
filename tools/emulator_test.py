@@ -74,7 +74,7 @@ def main():
     # Near the end, because it leaves a song with eight tracks behind.
     failed += not song_view()
     welcome()
-    return 1 if failed else 0
+    return 1 if failed or LOST else 0
 
 
 def shot(name):
@@ -339,6 +339,7 @@ def sounds():
     for x in ("Milli Voice", "Milli Shimmer", "Milli Chop"):
         find(x); tap(x, 4); shot("15-" + x[6:].lower()); tap("Add effect", 3)
     # New in 0.17: the delays, each with its picture, and ready settings that are heard before they are kept.
+    tap("Delay")
     for x in ("Milli Ping Pong", "Milli Tape", "Milli Slap", "Milli Twin", "Milli Taps", "Milli Drift"):
         find(x); tap(x, 4); shot("17-" + x[6:].lower().replace(" ", "-")); last = x; tap("Add effect", 3)
     adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Presets for " + last, 3); shot("17-presets"); tap("Slow tide"); note("A ready setting is put on and kept", tap("Done"))
@@ -370,7 +371,7 @@ def song_view():
     tap("Close panel"); tap("Mixer")
     for _ in range(7): tap(named("Options for "), 1.5); tap("Duplicate", 2)
     # It goes round, so the song does not end before the fingers do.
-    tap("Mixer", 2); tap("Loop is off"); shot("16-tracks"); tap("Play", 1); adb("logcat", "-c", check=False)
+    tap("Mixer", 2); tap("Loop is off"); shot("16-tracks"); x0, y0, x1, y1 = bounds("Play"); tap("Play", 1); adb("logcat", "-c", check=False)
     hand = subprocess.Popen(["adb", "shell", "CLASSPATH=/data/local/tmp/fingers.jar app_process / Fingers 700 24 500"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     pictures = 0
     while hand.poll() is None and pictures < 40: shot(f"16-zoom-{pictures:02}"); pictures += 1
@@ -378,7 +379,8 @@ def song_view():
     time.sleep(3); log = adb("logcat", "-d", "-v", "raw", "-s", "MillionSong", check=False)
     seen = [json.loads(l) for l in log.splitlines() if l.startswith("{")]
     for x in seen: print("      " + json.dumps(x))
-    shot("16-after"); alive = tap("Stop", 2); shot("16-stopped")
+    # Names can only be read while nothing moves, so the place of the button is used.
+    shot("16-after"); adb("shell", "input", "tap", str((x0 + x1) // 2), str((y0 + y1) // 2)); time.sleep(3); alive = bounds("Play") == (x0, y0, x1, y1); shot("16-stopped")
     zooms, wait, slowest = sum(x["zooms"] for x in seen), max([x["wait"] for x in seen], default=9999), max([x["slowest"] for x in seen], default=9999)
     good = alive and zooms > 60 and wait < 400 and slowest < 120
     print(f"{'PASS' if good else 'FAIL'}  Zoom in and out while eight tracks play: {zooms} steps, the longest wait {wait} ms, the slowest picture {slowest} ms")
@@ -393,8 +395,13 @@ def song_view():
     return good
 
 
+# A finger on the song has to do something. This once worked everywhere but on a phone.
+NEEDED, LOST = {"Taps put points on a line", "A tap on a point opens its tools", "A clip has its tools in the voice panel"}, []
+
+
 def note(name, ok):
-    print(f"{'PASS' if ok else 'FAIL'}  {name}  (information only here)")
+    if not ok and name in NEEDED: LOST.append(name)
+    print(f"{'PASS' if ok else 'FAIL'}  {name}{'' if name in NEEDED else '  (information only here)'}")
 
 
 if __name__ == "__main__":
