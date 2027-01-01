@@ -41,8 +41,10 @@ def main():
     adb("shell", "settings", "put", "system", "user_rotation", "0"); time.sleep(4); shot("look-12-upright"); note("And back", bounds("Automation") != (0, 300, 1080, 1500))
     tap("Back", 2); tap("Routing", 3); shot("look-13-routing"); tap("Presets for Routing", 3); shot("look-14-presets"); tap("One reverb for all voices", 2); tap("Done", 2); shot("look-15-map")
     # The large tools of 0.18, as Android draws them.
-    for name in ("Slicer", "Time Warp", "Modulators", "Chord Track", "Mastering Suite"):
-        tap("Back", 2); find(name); tap(name, 5); shot(f"look-20-{name.lower().replace(' ', '-')}")
+    # A clip is chosen first, for they work on one. They come in the order of the page, which keeps its place.
+    tap("Tracks", 3); x = bounds("Timeline with 1 tracks"); adb("shell", "input", "tap", str((x[0] + x[2]) // 2 + 90), str(x[1] + 60)); time.sleep(2); tap("Advanced", 3)
+    for name in ("Time Warp", "Modulators", "Chord Track", "Mastering Suite", "Slicer"):
+        find(name); tap(name, 7); shot(f"look-20-{name.lower().replace(' ', '-')}"); tap("Back", 2)
     tap("Tracks", 2); tap("Add track", 3); shot("look-21-new-track"); tap("Drum machine", 4); shot("look-22-drums"); tap("Play", 4); shot("look-22-drums-playing"); frames("drum machine going round"); tap("Pads", 3); shot("look-22-pads")
     tap("Back", 2); tap("Add track", 3); tap("Instrument", 4); shot("look-23-instrument"); k = bounds("Keys from C3"); adb("shell", "input", "swipe", str(k[0] + 60), str(k[3] - 40), str(k[2] - 60), str(k[3] - 40), "900"); shot("look-23-played"); tap("Notes", 4); shot("look-24-roll")
     tap("Presets for Piano roll", 3); tap("Afro stabs", 2); tap("Done", 2); shot("look-24-roll-notes"); tap("Put in the song", 5); tap("Tracks", 3); shot("look-25-song")
