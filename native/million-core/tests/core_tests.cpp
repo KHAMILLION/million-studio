@@ -15,6 +15,7 @@
 #include "million/pitch.h"
 #include "million/tempo.h"
 #include "million/align.h"
+#include "million/instrument.h"
 #include "million/slices.h"
 #include "million/sounds.h"
 #include "million/treat.h"
@@ -1533,6 +1534,44 @@ TEST(toneOf, "Mastering: how a mix is made up is measured, with and without the 
   const auto lo = sine(60, 48000 * 6, 0.3f), hi = sine(9500, 48000 * 6, 0.3f); std::vector<float> x(48000 * 12); for (size_t i = 0; i < 48000 * 6; ++i) { x[2 * i] = lo[i] + hi[i]; x[2 * i + 1] = lo[i]; } saveWav(tmp("tone.wav"), x, 2); auto song = oneClip(tmp("tone.wav"), 48000 * 6);
   const auto a = Engine::measureTone(song); CHECK(a.ok); std::cout << "    low " << a.low << ", body " << a.body << ", clear " << a.clear << ", air " << a.air << ", sides " << a.sides << ", punch " << a.punch << "\n"; CHECK(a.low > -3); CHECK(a.air > -14 && a.air < -4); CHECK(a.body < -8); CHECK(a.sides > -14 && a.sides < -3); CHECK(a.punch > 3 && a.punch < 12);
   EffectSpec fx; fx.type = "million.eq"; fx.params = {{"lowGainDb", 12.0f}}; song.master = {fx}; const auto b = Engine::measureTone(song, {}, true), c = Engine::measureTone(song); CHECK(b.air < a.air - 5); NEAR(c.air, a.air, 0.01); CHECK(Engine::measureMix(song, {}, true).lufs > Engine::measureMix(song).lufs + 1); CHECK(!Engine::measureTone(SongSpec{}).ok);
+}
+
+
+// ---- Instruments ----
+static std::vector<float> played(const std::string& patch, const std::string& help, const std::string& notes, int64_t frames, Treated* out = nullptr) { Patch p; Help h; std::string e; std::vector<NoteRow> n; CHECK(loadPatch(patch, p, e)); CHECK(parseHelp(help, h)); CHECK(parseNotes(notes, n)); const Treated r = renderNotes(p, h, n, frames, tmp("ins.wav")); CHECK(r.ok); if (out) *out = r; return loadWav(tmp("ins.wav")); }
+static double hzOf(const std::vector<float>& x, int from, int length) { // how often it repeats: the best fit of the wave with itself
+  double best = -1; int at = 0; std::vector<double> fit(1200); for (int lag = 24; lag < 1200; ++lag) { double a = 0, b = 1e-9, c = 1e-9; for (int i = from; i < from + length; ++i) { const double p = x[size_t(2 * i)], q = x[size_t(2 * (i + lag))]; a += p * q; b += p * p; c += q * q; } fit[size_t(lag)] = a / std::sqrt(b * c); best = std::max(best, fit[size_t(lag)]); }
+  for (int lag = 25; lag < 1199; ++lag) if (fit[size_t(lag)] > 0.96 * best && fit[size_t(lag)] >= fit[size_t(lag - 1)] && fit[size_t(lag)] >= fit[size_t(lag + 1)]) { at = lag; break; }
+  if (!at) return 0; const double a = fit[size_t(at - 1)], b = fit[size_t(at)], c = fit[size_t(at + 1)]; return 48000 / (at + 0.5 * (a - c) / (a - 2 * b + c)); }
+TEST(insTune, "Instruments: every wave and every model of the keys plays the note it is given, clean and not too loud") {
+  for (int w = 0; w < 4; ++w) for (int note : {45, 60, 76}) { const auto x = played("kind=0;waveA=" + std::to_string(w) + ";cut=9000;sustain=1;", "", "0,48000," + std::to_string(note) + ",0.9;", 60000); NEAR(hzOf(x, 12000, 6000), 440 * std::pow(2, (note - 69) / 12.0), 440 * std::pow(2, (note - 69) / 12.0) * 0.006); double top = 0; for (float v : x) top = std::max(top, std::fabs(double(v))); CHECK(top > 0.05 && top <= 0.99); }
+  for (int m = 0; m < 8; ++m) { const int note = m == 7 ? 52 : 57; const auto x = played("kind=1;model=" + std::to_string(m) + ";knock=0;", "", "0,48000," + std::to_string(note) + ",0.9;", 60000); double top = 0, rms = 0; for (float v : x) { top = std::max(top, std::fabs(double(v))); rms += v * v; } std::cout << "    model " << m << ": " << hzOf(x, 3000, 5000) << " Hz, top " << top << "\n"; CHECK(top > 0.05 && top < 0.99); if (m != 4) NEAR(std::fmod(12 * std::log2(hzOf(x, 3000, 5000) / 440) + 69 + 1200.5, 12), std::fmod(note + 1200.5, 12), 0.15); }
+}
+TEST(insEnv, "Instruments: a note begins without a click, dies away after the key is up, and twenty at once are fine") {
+  const auto x = played("kind=0;waveA=0;cut=18000;steep=0;attack=20;release=200;sustain=1;", "", "4800,24000,69,1;", 48000); for (int i = 0; i < 4800; ++i) CHECK(x[size_t(2 * i)] == 0); double jump = 0; for (size_t i = 2; i < x.size(); i += 2) jump = std::max(jump, std::fabs(double(x[i]) - x[i - 2])); CHECK(jump < 0.03); double late = 0; for (int i = 44000; i < 48000; ++i) late = std::max(late, std::fabs(double(x[size_t(2 * i)]))); CHECK(late < 0.01);
+  std::string many; for (int i = 0; i < 20; ++i) many += std::to_string(i * 100) + ",40000," + std::to_string(40 + 2 * i) + ",1;"; for (const char* p : {"kind=0;waveA=2;many=5;levelB=1;drive=0.5;", "kind=1;model=0;", "kind=1;model=1;"}) { const auto y = played(p, "", many, 60000); double top = 0; bool good = true; for (float v : y) { top = std::max(top, std::fabs(double(v))); good &= std::isfinite(v); } CHECK(good); CHECK(top <= 1.0); CHECK(top > 0.3); }
+  // One voice: a second key slides there, and the first one comes back.
+  const auto z = played("kind=0;waveA=0;cut=18000;steep=0;sustain=1;mono=1;glide=30;", "", "0,60000,57,1;20000,20000,69,1;", 72000); NEAR(hzOf(z, 8000, 6000), 220, 2); NEAR(hzOf(z, 30000, 6000), 440, 4); NEAR(hzOf(z, 50000, 6000), 220, 2);
+}
+TEST(insDrums, "Instruments: every drum sounds, is short and different, pads tune and choke, and a file plays on keys") {
+  const char* all[] = {"kick", "kick-deep", "kick-hard", "kick-soft", "kick-house", "808", "snare", "snare-fat", "snare-tight", "snare-trap", "brush", "clap", "clap-tight", "snap", "hat", "hat-tight", "hat-open", "hat-pedal", "ride", "crash", "shaker", "shekere", "tambourine", "rim", "wood", "clave", "cowbell", "agogo-high", "agogo-low", "conga-high", "conga-low", "conga-slap", "tom-high", "tom-low", "log", "talking", "bata", "udu", "blip", "zap", "vinyl"}; std::vector<std::vector<float>> made;
+  for (const char* n : all) { auto x = drumSound(n); CHECK(x.size() > 2000 && x.size() < 48000 * 3); double top = 0, dc = 0; for (float v : x) { top = std::max(top, std::fabs(double(v))); dc += v; } CHECK(top > 0.5 && top < 0.97); CHECK(std::fabs(dc / double(x.size())) < 0.03); CHECK(std::fabs(x.back()) < 0.01); for (auto& y : made) CHECK(y != x); made.push_back(x); } CHECK(drumSound("nothing").empty());
+  const std::string kit = "kind=2;kit=1;touch=0;\n36,36,36,1,0,0,0,1,0,0,0,0,40,0,0,drum:kick\n42,42,42,1,0,0,0,1,0,0,0,0,40,0,1,drum:hat\n46,46,46,1,0,0,0,1,0,0,0,0,40,0,1,drum:hat-open\n38,38,38,1,0,12,0,1,0,0,0,0,40,0,0,drum:clave\n"; const auto x = played(kit, "", "0,100,46,1;4800,100,42,1;", 48000); double late = 0; for (int i = 14000; i < 20000; ++i) late = std::max(late, std::fabs(double(x[size_t(2 * i)]))); CHECK(late < 0.005); const auto alone = played(kit, "", "0,100,46,1;", 48000); double ring = 0; for (int i = 14000; i < 20000; ++i) ring = std::max(ring, std::fabs(double(alone[size_t(2 * i)]))); CHECK(ring > 0.02);
+  { const auto q = played(kit, "", "0,100,38,1;", 48000); int n = 0; for (int i = 100; i < 2500; ++i) n += q[size_t(2 * i)] < 0 && q[size_t(2 * i + 2)] >= 0; NEAR(n * 20.0, 5000, 120); }  // an octave up
+  saveWav(tmp("smp.wav"), sine(440, 48000, 0.5f), 1); const auto y = played("kind=2;touch=0;\n0,127,69,1,0,0,0,1,1,0,0,0,60,0,0," + tmp("smp.wav"), "", "0,90000,57,1;", 96000); NEAR(hzOf(y, 20000, 5000), 220, 1); double held = 0; for (int i = 80000; i < 89000; ++i) held = std::max(held, std::fabs(double(y[size_t(2 * i)]))); CHECK(held > 0.1);
+  Patch p; std::string e; CHECK(!loadPatch("kind=2;\n", p, e)); CHECK(!loadPatch("kind=2;\n0,127,60,1,0,0,0,1,0,0,0,0,0,0,0,drum:none\n", p, e)); CHECK(!loadPatch("kind=2;\n0,127,60,1,0,0,0,1,0,0,0,0,0,0,0,/nowhere.wav\n", p, e)); CHECK(!loadPatch("", p, e));
+}
+TEST(insHelp, "Instruments: an arpeggio is in time, chords come from the key, and a wrong key lands on a right note") {
+  // Three keys held, eighths at 120: one after the other, each as long as half a step.
+  const std::string soft = "kind=0;waveA=0;cut=18000;steep=0;attack=1;decay=1;sustain=1;release=5;"; const auto x = played(soft, "4095,0,0,1,12000,1,0.5,0", "0,96000,57,1;0,96000,60,1;0,96000,64,1;", 96000); const double want[] = {220, 261.63, 329.63, 220, 261.63}; for (int i = 0; i < 5; ++i) { NEAR(hzOf(x, i * 12000 + 600, 2500), want[i], want[i] * 0.01); double rest = 0; for (int k = i * 12000 + 7500; k < i * 12000 + 11900; ++k) rest = std::max(rest, std::fabs(double(x[size_t(2 * k)]))); CHECK(rest < 0.01); }
+  const auto y = played(soft, "2741,0,0,1,12000,1,0.9,0:2,4", "0,48000,62,1;", 48000); NEAR(hzOf(y, 600, 2500), 293.66, 3); NEAR(hzOf(y, 12600, 2500), 349.23, 3.5); NEAR(hzOf(y, 24600, 2500), 440, 4.4);  // D in C major: D F A
+  NEAR(hzOf(played(soft, "2741,0,0,0,12000,1,0.9,0", "0,24000,61,1;", 30000), 4000, 4000), 261.63, 2.7); Help h; CHECK(!parseHelp("1,2,3", h)); std::vector<NoteRow> n; CHECK(!parseNotes("1,2;", n));
+}
+TEST(insLive, "Instruments: a key sounds at once beside a playing song, through the track, and is written down where it was played") {
+  saveWav(tmp("bed.wav"), std::vector<float>(48000 * 10, 0.0f), 1); auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); SimDevice* d = sim.get(); Engine e(std::move(sim), {4, 4, 1500, 16}); auto song = oneClip(tmp("bed.wav"), 48000 * 10); song.tracks[0].gain = 0.5f; CHECK(e.setSong(song).ok); const std::string ins = "kind=0;waveA=0;cut=18000;steep=0;sustain=1;touch=0;";
+  CHECK(e.holdInstrument(ins, "", -1).ok); e.player().press(69, 1); waitUntil([&] { return d->played > 48000 * 2; }); e.player().lift(69); double a = 0; for (size_t i = 48000; i < 60000; ++i) a = std::max(a, std::fabs(double(d->captured[2 * i]))); CHECK(a > 0.1); e.stop();
+  CHECK(e.holdInstrument(ins, "", 0).ok); CHECK(e.play(0).ok); e.player().listen(true); waitUntil([&] { return d->played > 48000; }); e.player().press(69, 0.7f); waitUntil([&] { return d->played > 48000 * 3; }); e.player().lift(69); waitUntil([&] { return d->played > 48000 * 4; }); const std::string t = e.player().taken(); int on = 0, note = 0; float vel = 0; long long at = 0; CHECK(std::sscanf(t.c_str(), "%d,%d,%f,%lld;", &on, &note, &vel, &at) == 4); CHECK(on == 1 && note == 69 && at > 40000 && at < 48000 * 3); CHECK(e.player().taken().empty());
+  double b = 0; for (size_t i = 48000 * 2; i < 48000 * 2 + 12000; ++i) b = std::max(b, std::fabs(double(d->captured[2 * i]))); std::cout << "    alone " << a << ", on a track at half the volume " << b << "\n"; NEAR(b / a, 0.5, 0.06); CHECK(e.status().missedFrames == 0); e.dropInstrument(); CHECK(!e.holdInstrument("kind=2;", "", 0).ok); e.stop();
 }
 
 int main(int argc, char** argv) {

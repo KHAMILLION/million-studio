@@ -555,6 +555,29 @@ void Session::hear(int track) {
   mouth_->slots = slots(song_.tracks[size_t(track)].effects, {}, tail);
   mouth_->bank = controls_->tracks[size_t(track)]->chain.load();
 }
+void Session::play(std::shared_ptr<Player> p, int track) {
+  player = std::move(p);
+  handTrack_ = track >= 0 && size_t(track) < tracks_.size() ? track : -1;
+  fingers_ = std::make_unique<Chain>();
+  if (handTrack_ < 0) return;
+  float tail = 0;
+  fingers_->slots = slots(song_.tracks[size_t(track)].effects, {}, tail);
+  fingers_->bank = controls_->tracks[size_t(track)]->chain.load();
+}
+void Session::hands(float* out, int n, int64_t at) noexcept {
+  if (!player || !fingers_) return;
+  std::fill(scratch_.begin(), scratch_.begin() + long(n) * 2, 0.0f);
+  player->render(scratch_.data(), n, at, !silent);
+  float left = player->gain.load(std::memory_order_relaxed), right = left;
+  if (handTrack_ >= 0) {
+    TrackControls& c = *controls_->tracks[size_t(handTrack_)];
+    if (c.chain.load(std::memory_order_relaxed) == fingers_->bank) run(*fingers_, c.chains[fingers_->bank], scratch_.data(), n, -4);
+    const float level = c.gain.load(std::memory_order_relaxed), pan = std::clamp(c.pan.load(std::memory_order_relaxed), -1.0f, 1.0f);
+    left *= level * std::min(1.0f, 1.0f - pan); right *= level * std::min(1.0f, 1.0f + pan);
+  }
+  if (first_) { handLeft_ = left; handRight_ = right; }
+  for (int i = 0; i < n; ++i) { handLeft_ += 0.003f * (left - handLeft_); handRight_ += 0.003f * (right - handRight_); out[2 * i] += scratch_[size_t(2 * i)] * handLeft_; out[2 * i + 1] += scratch_[size_t(2 * i + 1)] * handRight_; }
+}
 // Who sings hears the microphone, a little late, as late as the phone is. It is
 // never part of the recording.
 void Session::mouth(const float* in, float* out, int n) noexcept {
@@ -585,7 +608,7 @@ void Session::process(const float* in, float* out, int frames) noexcept {
       std::fill(out, out + n * 2, 0.0f);
       if (fadeRequested_.load(std::memory_order_relaxed)) faded_.store(true);
       else clicks(start_ - countIn_, out, n, std::max(0.35f, controls_->click.load(std::memory_order_relaxed)));
-      if (!faded_.load(std::memory_order_relaxed)) { mouth(in, out, n); countIn_ -= n; }
+      if (!faded_.load(std::memory_order_relaxed)) { mouth(in, out, n); hands(out, n, start_ - countIn_); countIn_ -= n; }
       position_.store(start_ - countIn_, std::memory_order_relaxed);
     } else {
       if (loopTo_) n = int(std::min<int64_t>(n, loopTo_ - position_.load(std::memory_order_relaxed)));
@@ -877,6 +900,7 @@ void Session::block(const float* in, float* out, int n) noexcept {
     for (size_t k = 0; k < tracks_.size(); ++k) if (tracks_[k]->kind == kind) mix(k, out, n);
 
   mouth(in, out, n);
+  hands(out, n, position_.load(std::memory_order_relaxed));
 
   // While a take is recorded nothing may come late, so the whole song goes without.
   if (!oldWhole_.load(std::memory_order_acquire))

@@ -145,6 +145,7 @@ Result Engine::start(int64_t from, std::unique_ptr<Recorder> recorder, int count
   while (session->fill()) {}  // ready before the first callback, so the start is clean
   const bool recording = recorder != nullptr;
   if (mouth_ > 0) { controls_->mouth = mouth_; session->hear(mouthTrack_); }
+  session->play(player_, handTrack_);
   if (!open_) {
     resetMeters();
     lost_.store(false);
@@ -186,6 +187,29 @@ void Engine::setMouth(float gain, int track) {
   std::lock_guard<std::mutex> lock(mutex_);
   mouth_ = std::isfinite(gain) ? std::clamp(gain, 0.0f, 2.0f) : 0.0f; mouthTrack_ = track;
   controls_->mouth = mouth_;
+}
+// ---- Instruments under the fingers ----
+Result Engine::holdInstrument(const std::string& patch, const std::string& help, int track) {
+  Patch p; Help h; Result r;
+  if (!loadPatch(patch, p, r.error)) { r.ok = false; return r; }
+  if (!parseHelp(help, h)) return Result::fail("This arpeggio cannot be read");
+  player_->set(std::make_unique<Instrument>(std::move(p), std::move(h)));
+  std::lock_guard<std::mutex> lock(mutex_);
+  const bool same = hands_ && handTrack_ == track;
+  hands_ = true; handTrack_ = track;
+  // A song that plays goes on, and takes the effects of another track with its next start.
+  // Else the way to the speaker is opened now, so the first key sounds at once.
+  if (open_ && (!trying_ || same)) return r;
+  r = start(0, nullptr, 0, false, true);
+  trying_ = r.ok;
+  return r;
+}
+void Engine::dropInstrument() {
+  player_->quiet(); player_->listen(false);
+  std::lock_guard<std::mutex> lock(mutex_);
+  hands_ = false; handTrack_ = -1;
+  if (open_ && trying_ && !recorder_) stopLocked();
+  player_->set(nullptr); player_->tidy();
 }
 Result Engine::rehearse() {
   std::lock_guard<std::mutex> lock(mutex_);

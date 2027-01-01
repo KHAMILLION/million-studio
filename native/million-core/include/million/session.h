@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "million/instrument.h"
 #include "million/effects.h"
 #include "million/meter.h"
 #include "million/pitch.h"
@@ -212,6 +213,9 @@ class Session {
   bool silent = false;           // without the metronome
   // The microphone is heard through the effects, the volume and the side of this track. Set before publishing.
   void hear(int track);
+  /** What fingers play on an instrument is heard as well, through the effects of a track, -1 without any. Before it runs. */
+  void play(std::shared_ptr<Player> player, int track);
+  std::shared_ptr<Player> player;
   // Clicks heard before the song and the recording start. Set before publishing.
   void setCountIn(int64_t frames) { countIn_ = std::max<int64_t>(0, frames); position_.store(start_ - countIn_); }
 
@@ -271,6 +275,7 @@ class Session {
   bool heard(size_t track, bool anySolo) const noexcept;
   void block(const float* in, float* out, int frames) noexcept;
   void mouth(const float* in, float* out, int frames) noexcept;
+  void hands(float* out, int frames, int64_t at) noexcept;
   void clicks(int64_t frame, float* out, int frames, float gain) noexcept;
   bool fillAround();                                       // disk thread, while following
   void followed(float* out, int frames) noexcept;          // audio thread, while following
@@ -283,6 +288,7 @@ class Session {
   Chain whole_;  // effects on the whole song
   std::unique_ptr<Lanes> wholeLanes_;  // audio thread, once published
   std::atomic<Lanes*> newWhole_{nullptr}, oldWhole_{nullptr};
+  std::unique_ptr<Chain> fingers_; int handTrack_ = -1; float handLeft_ = 0, handRight_ = 0;  // what is played on an instrument, through the track it belongs to
   std::unique_ptr<Chain> mouth_;  // those of the track that is sung on
   int mouthTrack_ = -1;
   float mouthLeft_ = 0, mouthRight_ = 0;

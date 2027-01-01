@@ -95,6 +95,10 @@ class Engine : private AudioCallback {
   void setMouth(float gain, int track);
   // The same without the song: only the microphone is heard, until stop().
   Result rehearse();
+  /** An instrument under the fingers, through the effects of a track, -1 without any. It is heard while the song rests and while it plays. */
+  Result holdInstrument(const std::string& patch, const std::string& help, int track);
+  void dropInstrument();
+  Player& player() { return *player_; }
   // countInBars clicks first, then the song and the recording start together.
   // With `rounds` the part set by setLoop repeats while the recording goes on.
   Result record(const std::string& path, int64_t fromFrame, int countInBars = 0, bool rounds = false);
@@ -183,6 +187,7 @@ class Engine : private AudioCallback {
   int inputDevice_ = 0;
   float mouth_ = 0;
   int mouthTrack_ = -1;
+  std::shared_ptr<Player> player_ = std::make_shared<Player>(); bool hands_ = false; int handTrack_ = -1;
   std::atomic<int64_t> scrub_{0};
   std::atomic<bool> asked_{false};  // scrubTo() was called before the song followed
   std::unique_ptr<Session> prepared_;
