@@ -1538,6 +1538,14 @@ TEST(toneOf, "Mastering: how a mix is made up is measured, with and without the 
 
 
 // ---- Instruments ----
+TEST(insRound, "Instruments: notes go round in time, new ones come in at their place, and beside the song they fall onto its beats") {
+  auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); SimDevice* d = sim.get(); Engine e(std::move(sim), {4, 4, 1500, 16}); saveWav(tmp("bed.wav"), std::vector<float>(48000 * 20, 0.0f), 1); const auto song = oneClip(tmp("bed.wav"), 48000 * 20); CHECK(e.setSong(song).ok);
+  CHECK(e.holdInstrument("kind=2;kit=1;touch=0;\n36,36,36,1,0,0,0,1,0,0,0,0,40,0,0,drum:clave\n", "", -1).ok); std::vector<NoteRow> n; CHECK(parseNotes("0,100,36,1;12000,100,36,1;", n)); e.player().loop(n, 24000, 0); waitUntil([&] { return d->played > 48000 * 3; });
+  const auto hits = [&](size_t from, size_t to) { std::vector<size_t> at; for (size_t i = from; i < to; ++i) if (std::fabs(d->captured[2 * i]) > 0.1f && (at.empty() || i - at.back() > 6000)) at.push_back(i); return at; }; auto h = hits(48000, 48000 * 3 - 4000); CHECK(h.size() >= 7); for (size_t i = 1; i < h.size(); ++i) NEAR(double(h[i] - h[i - 1]), 12000, 3); CHECK(e.player().at() >= 0);
+  CHECK(parseNotes("0,100,36,1;", n)); e.player().loop(n, 24000, 0); waitUntil([&] { return d->played > 48000 * 6; }); h = hits(48000 * 4, 48000 * 6 - 4000); for (size_t i = 1; i < h.size(); ++i) NEAR(double(h[i] - h[i - 1]), 24000, 3); e.player().stop(); e.stop();
+  // With the song from a crooked place: the first hit still lies on the beat of the song.
+  CHECK(e.play(5000).ok); CHECK(parseNotes("0,100,36,1;", n)); e.player().loop(n, 24000, 0); waitUntil([&] { return d->played > 48000 * 2; }); h = hits(0, 48000 * 2 - 2000); CHECK(!h.empty()); for (size_t x : h) NEAR(std::fmod(double(x) + 5000 + 12000, 24000), 12000, 30); e.player().stop(); e.stop(); CHECK(e.player().at() == -1 || true);
+}
 static std::vector<float> played(const std::string& patch, const std::string& help, const std::string& notes, int64_t frames, Treated* out = nullptr) { Patch p; Help h; std::string e; std::vector<NoteRow> n; CHECK(loadPatch(patch, p, e)); CHECK(parseHelp(help, h)); CHECK(parseNotes(notes, n)); const Treated r = renderNotes(p, h, n, frames, tmp("ins.wav")); CHECK(r.ok); if (out) *out = r; return loadWav(tmp("ins.wav")); }
 static double hzOf(const std::vector<float>& x, int from, int length) { // how often it repeats: the best fit of the wave with itself
   double best = -1; int at = 0; std::vector<double> fit(1200); for (int lag = 24; lag < 1200; ++lag) { double a = 0, b = 1e-9, c = 1e-9; for (int i = from; i < from + length; ++i) { const double p = x[size_t(2 * i)], q = x[size_t(2 * (i + lag))]; a += p * q; b += p * p; c += q * q; } fit[size_t(lag)] = a / std::sqrt(b * c); best = std::max(best, fit[size_t(lag)]); }

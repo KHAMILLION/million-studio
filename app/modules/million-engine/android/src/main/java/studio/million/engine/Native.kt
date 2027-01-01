@@ -59,6 +59,9 @@ internal object Native {
   external fun dropInstrument()
   external fun press(note: Int, velocity: Float)
   external fun liftAll()
+  external fun loopNotes(notes: String, frames: Long, origin: Long): Boolean
+  external fun loopStop()
+  external fun loopAt(): Long
   external fun handGain(gain: Float)
   external fun writeDown(on: Boolean)
   external fun playedNotes(): String

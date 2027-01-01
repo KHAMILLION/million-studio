@@ -101,10 +101,17 @@ class Player {
   void set(std::unique_ptr<Instrument> next);   // any thread but the audio thread. nullptr takes it away
   void press(int note, float velocity), lift(int note), quiet();
   void render(float* stereo, int frames, int64_t songFrame, bool moves) noexcept;  // audio thread
+  void rest() noexcept;  // no callback runs: what still rang is over
   void tidy();  // frees what is no longer played
   void listen(bool on);  // writes down what is played
   /** `1 or 0,note,velocity,frame;` for everything since the last call. */
   std::string taken();
+  /** Plays these notes round and round, `frames` long, until stop(). New ones come in at once and at the same place.
+   *  `origin`: where in the song the round begins. While the song plays the round goes along with it. */
+  void loop(const std::vector<NoteRow>& notes, int64_t frames, int64_t origin);
+  void stop();
+  /** Where in the round it is, or -1. */
+  int64_t at() const { return shown_.load(std::memory_order_relaxed); }
   std::atomic<float> gain{1};
   std::atomic<float> peak{0};
  private:
@@ -113,6 +120,10 @@ class Player {
   void push(Event e);
   std::array<Event, 256> events_{}; std::atomic<uint32_t> head_{0}, tail_{0}; std::mutex writers_;
   std::array<Written, 1024> book_{}; std::atomic<uint32_t> bookHead_{0}, bookTail_{0}; std::atomic<bool> writes_{false};
+  struct Turn { int64_t at; bool on; int note; float velocity; };
+  struct Round { std::vector<Turn> turns; int64_t frames = 0, origin = 0; };
+  Round* round_ = nullptr; std::atomic<Round*> nextRound_{nullptr}, oldRound_{nullptr}; std::atomic<bool> ends_{false}; std::atomic<int64_t> shown_{-1}; int64_t place_ = 0; bool sync_ = false;
+  void rounds(float* stereo, int frames, int64_t songFrame, bool moves) noexcept;
   Instrument* now_ = nullptr; std::atomic<Instrument*> next_{nullptr}, old_{nullptr}; std::atomic<bool> drop_{false};
 };
 

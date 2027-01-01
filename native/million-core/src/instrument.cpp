@@ -438,9 +438,33 @@ Treated renderNotes(const Patch& patch, const Help& help, std::vector<NoteRow> n
 
 // ---- Player ----
 
-Player::~Player() { delete now_; delete next_.load(); delete old_.load(); }
+Player::~Player() { delete now_; delete next_.load(); delete old_.load(); delete round_; delete nextRound_.load(); delete oldRound_.load(); }
+void Player::loop(const std::vector<NoteRow>& notes, int64_t frames, int64_t origin) {
+  auto r = std::make_unique<Round>(); r->frames = std::max<int64_t>(480, frames); r->origin = origin;
+  for (const auto& n : notes) if (n.at < r->frames) { r->turns.push_back({n.at, true, n.note, n.velocity}); r->turns.push_back({std::min(r->frames - 1, n.at + std::max<int64_t>(48, n.length)), false, n.note, 0}); }
+  std::stable_sort(r->turns.begin(), r->turns.end(), [](const Turn& a, const Turn& b) { return a.at != b.at ? a.at < b.at : a.on < b.on; });
+  tidy(); ends_.store(false); delete nextRound_.exchange(r.release(), std::memory_order_acq_rel);
+}
+void Player::stop() { delete nextRound_.exchange(nullptr, std::memory_order_acq_rel); ends_.store(true); }
+void Player::rest() noexcept { if (!now_) return; now_->quiet(); float x[512]; for (int i = 0; i < 400 && !now_->silent(); ++i) { std::fill(x, x + 512, 0.0f); now_->render(x, 256, -1); } }
+void Player::rounds(float* out, int frames, int64_t songFrame, bool moves) noexcept {
+  if (!oldRound_.load(std::memory_order_acquire)) {
+    if (Round* next = nextRound_.exchange(nullptr, std::memory_order_acq_rel)) { const bool fresh = !round_; oldRound_.store(round_, std::memory_order_release); round_ = next; now_->quiet(); if (fresh) place_ = 0; }
+    else if (round_ && ends_.exchange(false)) { now_->quiet(); oldRound_.store(round_, std::memory_order_release); round_ = nullptr; shown_.store(-1, std::memory_order_relaxed); }
+  }
+  if (!round_) { now_->render(out, frames, moves ? songFrame : -1); return; }
+  const int64_t length = round_->frames;
+  if (moves) { int64_t want = (songFrame - round_->origin) % length; if (want < 0) want += length; if (std::llabs(want - place_) > 2 && std::llabs(want - place_) != length) { now_->quiet(); } place_ = want; }
+  place_ %= length;
+  for (int at = 0; at < frames;) {
+    int n = int(std::min<int64_t>(frames - at, length - place_));
+    for (const Turn& t : round_->turns) { if (t.at < place_) continue; if (t.at == place_) { if (t.on) now_->on(t.note, t.velocity); else now_->off(t.note); continue; } n = int(std::min<int64_t>(n, t.at - place_)); break; }
+    now_->render(out + 2 * at, n, moves ? songFrame + at : -1); at += n; place_ += n; if (place_ >= length) place_ = 0;
+  }
+  shown_.store(place_, std::memory_order_relaxed);
+}
 void Player::set(std::unique_ptr<Instrument> x) { tidy(); drop_.store(!x); delete next_.exchange(x.release(), std::memory_order_acq_rel); }
-void Player::tidy() { delete old_.exchange(nullptr, std::memory_order_acq_rel); }
+void Player::tidy() { delete old_.exchange(nullptr, std::memory_order_acq_rel); delete oldRound_.exchange(nullptr, std::memory_order_acq_rel); }
 void Player::push(Event e) { std::lock_guard<std::mutex> one(writers_); const uint32_t h = head_.load(std::memory_order_relaxed); if (h - tail_.load(std::memory_order_acquire) >= events_.size()) return; events_[h % events_.size()] = e; head_.store(h + 1, std::memory_order_release); }
 void Player::press(int note, float velocity) { if (note >= 0 && note < 128) push({1, int8_t(note), std::isfinite(velocity) ? std::clamp(velocity, 0.01f, 1.0f) : 0.8f}); }
 void Player::lift(int note) { if (note >= 0 && note < 128) push({0, int8_t(note), 0}); }
@@ -462,8 +486,8 @@ void Player::render(float* out, int frames, int64_t songFrame, bool moves) noexc
     if (e.kind != 2 && moves && writes_.load(std::memory_order_relaxed)) { const uint32_t k = bookHead_.load(std::memory_order_relaxed); if (k - bookTail_.load(std::memory_order_acquire) < book_.size()) { book_[k % book_.size()] = {e.kind, e.note, e.velocity, songFrame}; bookHead_.store(k + 1, std::memory_order_release); } }
   }
   tail_.store(t, std::memory_order_release);
-  if (!now_ || now_->silent()) return;
-  now_->render(out, frames, moves ? songFrame : -1);
+  if (!now_ || (now_->silent() && !round_ && !nextRound_.load(std::memory_order_relaxed))) return;
+  rounds(out, frames, songFrame, moves);
   float top = 0; for (int i = 0; i < 2 * frames; ++i) { float& x = out[i]; if (std::fabs(x) > 0.8f) x = std::copysign(0.8f + 0.19f * std::tanh((std::fabs(x) - 0.8f) / 0.19f), x); top = std::max(top, std::fabs(x)); }
   float was = peak.load(std::memory_order_relaxed); while (top > was && !peak.compare_exchange_weak(was, top, std::memory_order_relaxed)) {}
 }

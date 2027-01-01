@@ -341,6 +341,7 @@ TakeResult Engine::stopLocked() {
   if (recorder_ && !lost_.load()) takeDelay_ = device_->roundTripLatencyMs().value_or(takeDelay_);
   device_->close();  // no callback runs after this
   open_ = false;
+  player_->rest();
   hearing_.store(nullptr);
   ear_.reset();
   publish(nullptr);

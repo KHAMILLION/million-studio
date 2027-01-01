@@ -457,9 +457,9 @@ export function treatRegion(p: Project, id: string, want: Treatment, fileFor: (i
 export function unusedSounds(p: Project, others: Project[] = []): Asset[] {
   const used = new Set([p, ...others].flatMap((x) => [...x.tracks, ...(x.orders ?? []).flatMap((o) => o.held?.tracks ?? [])].flatMap((t) => [...t.clips.map((c) => (c.type === 'audio' ? c.asset : '')), ...t.takeGroups.flatMap((g) => g.takes.map((k) => k.asset))])));
   // What a sound was made from is kept with it, so it can always go back or be opened again. And what that was made from.
-  const from = (a: Asset): string[] => [a.aligned?.asset, a.origin?.asset, a.keys?.piece?.asset, a.slices?.piece.asset, a.warp?.asset].filter((x): x is string => !!x), by = new Map([p, ...others].flatMap((x) => x.assets.map((a) => [a.id, a] as const)));
+  const from = (a: Asset): string[] => [a.aligned?.asset, a.origin?.asset, a.keys?.piece?.asset, a.slices?.piece.asset, a.warp?.asset, ...(a.part?.ins.zones ?? []).map((z) => z.asset)].filter((x): x is string => !!x), by = new Map([p, ...others].flatMap((x) => x.assets.map((a) => [a.id, a] as const)));
   for (const open = [...used]; open.length;) for (const x of from(by.get(open.pop()!) ?? ({} as Asset))) if (!used.has(x)) { used.add(x); open.push(x); }
-  return p.assets.filter((a) => (a.origin || a.aligned || a.keys || a.slices || a.warp) && !used.has(a.id));
+  return p.assets.filter((a) => (a.origin || a.aligned || a.keys || a.slices || a.warp || a.part) && !used.has(a.id));
 }
 /** Moves a clip by a few samples. At the start of the song there is nothing before it, so its sound slides under its edge. */
 export const nudgeRegion = (p: Project, id: string, frames: number): Project => edit(p, id, (g) => {

@@ -10,6 +10,7 @@ import { blended } from './effects.ts';
 import { engineLanes, tuneMoves, wholeOf, type EngineLane } from './lanes.ts';
 import type { KeysMade } from './keys.ts';
 import { chordText } from './chords.ts';
+import { assetsIn, soundPart, type Part as PlayedPart } from './parts.ts';
 import { soundPlan, type SlicesMade } from './slicer.ts';
 import type { Warped } from './warp.ts';
 import { masterChain } from './master.ts';
@@ -174,6 +175,7 @@ export interface Asset {
   origin?: Origin;
   keys?: KeysMade; // it was played on keys, and can be opened there again
   slices?: SlicesMade; // it was cut into pads, and can be opened there again
+  part?: PlayedPart; // notes on an instrument, and can be opened again
   warp?: Warped; // its hits were moved. It leads back to the first sound
   aligned?: Aligning; // it counts as a recording of its own, and can lead back to the first one
 }
@@ -455,6 +457,7 @@ function validate(p: Json): void {
     if (!k.piece || typeof k.piece.asset !== 'string' || typeof k.piece.name !== 'string' || !soundPlan(k.plan)) bad('sliced sound');
     num(k.bpm, 'sliced sound', 1, 1000); num(k.piece.from, 'sliced sound', 0, 1e12); num(k.piece.length, 'sliced sound', 1, 1e12);
   }
+  for (const a of assets.values()) if (a.part !== undefined) { if (!soundPart(a.part) || assetsIn(a.part.ins).some((x) => !assets.has(x) || x === a.id)) bad('part'); }
   for (const a of assets.values()) if (a.warp !== undefined) {
     const w = a.warp ?? bad('warped sound');
     if (!assets.has(w.asset) || w.asset === a.id || assets.get(w.asset)!.warp || !['voice', 'beats', 'song', 'tape'].includes(w.kind)) bad('warped sound');

@@ -409,6 +409,9 @@ FN(jstring, holdInstrument)(JNIEnv* env, jobject, jstring patch, jstring help, j
 FN(void, dropInstrument)(JNIEnv*, jobject) { engine().dropInstrument(); }
 FN(void, press)(JNIEnv*, jobject, jint note, jfloat velocity) { if (velocity > 0) engine().player().press(note, velocity); else engine().player().lift(note); }
 FN(void, liftAll)(JNIEnv*, jobject) { engine().player().quiet(); }
+FN(jboolean, loopNotes)(JNIEnv* env, jobject, jstring notes, jlong frames, jlong origin) { std::vector<NoteRow> n; if (!parseNotes(text(env, notes), n)) return false; engine().player().loop(n, frames, origin); return true; }
+FN(void, loopStop)(JNIEnv*, jobject) { engine().player().stop(); }
+FN(jlong, loopAt)(JNIEnv*, jobject) { return engine().player().at(); }
 FN(void, handGain)(JNIEnv*, jobject, jfloat gain) { engine().player().gain = std::clamp(gain, 0.0f, 4.0f); }
 FN(void, writeDown)(JNIEnv*, jobject, jboolean on) { engine().player().listen(on); }
 FN(jstring, playedNotes)(JNIEnv* env, jobject) { return env->NewStringUTF(engine().player().taken().c_str()); }

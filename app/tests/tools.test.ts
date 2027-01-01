@@ -10,6 +10,8 @@ import { engineLanes, pointsOf, setPoints, targetOf, valueOn, WHOLE, wholeOf } f
 import * as CH from '../src/chords.ts';
 import * as MA from '../src/master.ts';
 import * as MO from '../src/mods.ts';
+import * as PA from '../src/parts.ts';
+import { layPart } from '../src/partclip.ts';
 import * as SL from '../src/slicer.ts';
 import * as WA from '../src/warp.ts';
 
@@ -106,4 +108,23 @@ test('suite: it listens first and says why, and a mix that is right is left alon
   for (const x of MA.SUITES) { const r = MA.suggest(x.wish, x.wish, MA.suiteFrom(x)), tone = r.suite.steps.find((s) => s.id === 'tone')!; assert.equal(tone.params.lowGainDb, 0); assert.equal(tone.params.highGainDb, 0); assert.equal(r.why.length, 5); }
   const w = MA.SUITES[0].wish, heavy = MA.suggest({ ...w, low: w.low + 6, air: w.air - 6, punch: w.punch + 8, sides: -25 }, w, MA.suiteOf('clean')), of = (id: string) => heavy.suite.steps.find((s) => s.id === id)!; assert.equal(of('tone').params.lowGainDb, -3); assert.ok(of('tone').params.highGainDb >= 2.5); assert.ok(of('glue').params.lowAmt > 0.4); assert.ok(of('width').on && of('width').params.width > 1.1); assert.match(heavy.why[0], /Heavy below, so 3 dB less/);
   assert.match(MA.suggest({ ...w, sides: -80 }, w, MA.suiteOf('clean')).why[4], /nothing to work with/); assert.deepEqual(MA.placeChain('mono').map((e) => e.enabled), [false, true]); assert.deepEqual(MA.placeChain('').map((e) => e.enabled), [false, false]);
+});
+
+// ---- Instruments ----
+test('parts: every ready instrument and kit is a text the engine can read, and every beat lies on its grid', () => {
+  for (const x of [...PA.INSTRUMENTS, ...PA.KITS]) { const t = PA.patchText(x.ins, () => undefined), rows = t.split('\n'); assert.match(rows[0], /^kind=\d;([a-zA-Z]+=-?[\d.]+;)*$/, x.id); if (x.ins.zones) { assert.equal(rows.length, 17, x.id); for (const r of rows.slice(1)) assert.equal(r.split(',').length, 16, r); } const all = new Set(PA.knobsOf(x.ins.kind).flatMap((g) => g.knobs.map((k) => k.key))); for (const [k, v] of Object.entries(x.ins.knobs)) { if (['kit', 'filter', 'tuneA', 'levelA'].includes(k)) continue; assert.ok(all.has(k), `${x.id} ${k}`); const q = PA.knobsOf(x.ins.kind).flatMap((g) => g.knobs).find((y) => y.key === k)!; assert.ok(v >= q.min && v <= q.max, `${x.id} ${k} ${v}`); } }
+  assert.equal(new Set([...PA.INSTRUMENTS, ...PA.KITS].map((x) => x.id)).size, PA.INSTRUMENTS.length + PA.KITS.length);
+  for (const b of PA.BEATS) { assert.ok(PA.KITS.some((k) => k.id === b.kit), b.id); for (const [pad, row] of b.rows) { assert.ok(pad < 16); for (const r of row.split('|')) assert.match(r, /^[xoX.234]{16}$/, `${b.id} ${pad} ${r}`); } const n = PA.beatNotes(b, 2, 4); assert.ok(n.length > 8 && n.every((x) => x.at < 8)); }
+});
+test('parts: notes become rows in time, with swing, a human hand and repeats, always the same', () => {
+  const p: PA.Part = { ins: PA.readyIns('keys-grand'), notes: [{ at: 0, beats: 1, note: 60, vel: 0.8 }, { at: 0.25, beats: 0.25, note: 64, vel: 0.5 }], bars: 1, over: 2, swing: 1, human: 0, bpm: 120, beats: 4 };
+  assert.equal(PA.noteText(p), '0,24000,60,0.8;9000,6000,64,0.5;96000,24000,60,0.8;105000,6000,64,0.5;'); assert.equal(PA.partFrames(p), 192000); const h = { ...p, human: 1 }; assert.equal(PA.noteText(h), PA.noteText(h)); assert.notEqual(PA.noteText(h), PA.noteText(p));
+  const s = PA.setStep(p, 36, 3, 0.9, 3); assert.equal(PA.stepNotes(s, 36, 3).length, 3); assert.equal(PA.setStep(s, 36, 3, 0).notes.length, 2); assert.equal(PA.setBars(p, 3).notes.length, 6); assert.equal(PA.setBars(PA.setBars(p, 3), 1).notes.length, 2);
+  const key = { root: 0, scale: 'major' } as never; assert.equal(PA.helpText({ ...PA.NO_HELP }, key, 120), ''); assert.equal(PA.helpText({ ...PA.NO_HELP, chord: 'triad', arp: 1 }, key, 120), '2741,0,0,1,6000,1,0.7,0:2,4'); assert.equal(PA.helpText({ ...PA.NO_HELP, chord: 'triad' }, undefined, 120), '4095,0,1,0,6000,1,0.7,0:4,7');
+  const live = PA.fromPlayed([{ on: true, note: 60, vel: 0.7, frame: 26500 }, { on: true, note: 64, vel: 0.7, frame: 50000 }, { on: false, note: 60, vel: 0, frame: 51000 }, { on: false, note: 64, vel: 0, frame: 73000 }], 0, 24000, 2000); assert.equal(live.length, 2); assert.deepEqual(PA.quantise(live, 0.25, 1).map((n) => n.at), [1, 2]);
+});
+test('parts: a clip is as long as its bars, follows the tempo, and keeps the sounds it is made of', () => {
+  let p = setTempo(createProject('i'), 120); const own = { id: 's', file: 'audio/s.wav', kind: 'import' as const, name: 'Hum', channels: 1, frames: 48000, sampleRate: 48000 }, part: PA.Part = PA.newPart(p, PA.samplerOf('s', 'Hum', 60), [{ at: 0, beats: 1, note: 60, vel: 1 }], 2), a = { id: 'p1', file: 'audio/p1.wav', kind: 'import' as const, name: 'Hum', channels: 2, frames: 210000, sampleRate: 48000, part };
+  p = addImport({ ...p, assets: [own] }, a, 'other'); const id = regions(p, p.tracks[0])[0].id; p = layPart(p, id, { ...a, id: 'p2', file: 'audio/p2.wav' }); assert.equal(findRegion(p, id)!.region.end, 192000); parseProject(JSON.stringify(p)); assert.deepEqual(unusedSounds(p).map((x) => x.id), ['p1']);
+  const slow = setTempo(p, 60), q = layPart(slow, id, { ...a, id: 'p3', file: 'audio/p3.wav', frames: 400000, part: { ...part, bpm: 60 } }); assert.equal(findRegion(q, id)!.region.end, 384000); assert.throws(() => parseProject(JSON.stringify({ ...p, assets: p.assets.filter((x) => x.id !== 's') })));
 });

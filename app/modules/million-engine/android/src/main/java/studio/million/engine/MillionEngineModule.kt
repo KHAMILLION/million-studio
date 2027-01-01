@@ -182,6 +182,9 @@ class MillionEngineModule : Module() {
     }
     Function("press") { note: Int, velocity: Double -> Native.press(note, velocity.toFloat()) }
     Function("liftAll") { Native.liftAll() }
+    Function("loopNotes") { notes: String, frames: Double, origin: Double -> Native.loopNotes(notes, frames.toLong(), origin.toLong()) }
+    Function("loopStop") { Native.loopStop() }
+    Function("loopAt") { Native.loopAt().toDouble() }
     Function("handGain") { gain: Double -> Native.handGain(gain.toFloat()) }
     Function("writeDown") { on: Boolean -> Native.writeDown(on) }
     Function("playedNotes") { Native.playedNotes() }
