@@ -231,14 +231,14 @@ export class Studio {
   };
   hush = (): void => { if (this.messageTimer) clearTimeout(this.messageTimer); this.messageTimer = null; if (this.view.message) this.set({ message: '', action: null }); };
   /** Runs one piece of work at a time and turns any problem into words. */
-  run = async (busy: string, work: () => Promise<unknown>): Promise<boolean> => {
+  run = async (busy: string, work: () => Promise<unknown>, /** It starts the song: when it fails, nothing may sound on. */ sounds = false): Promise<boolean> => {
     if (this.working) return false;
     // The way to the earphones may just be opening. A tap on Record waits that moment and is not lost.
     if (this.opening) { this.working = true; await this.opening; this.working = false; }
     this.working = true;
     this.set({ busy });
     try { await work(); return true; }
-    catch (e) { const m = plainly(e); this.set({ busy: '' }); void tell('That did not work', m); return false; }
+    catch (e) { const m = plainly(e); if (sounds && this.view.mode === 'stopped') await engine.stop().catch(() => {}); this.set({ busy: '' }); void tell('That did not work', m); return false; }
     finally { this.working = false; this.set({ busy: '' }); }
   };
   private working = false;
@@ -1550,25 +1550,39 @@ export class Studio {
     this.sayEven();
     await this.openMouth(recordOn);
   }
-  private reloading = false;
+  private reloading: Promise<void> | null = null;
+  private again = false;
+  private goOn = -1; // where the song was moved to while it was being loaded again
   /** After an edit during playback: carry on from the same place. */
-  private async reload(): Promise<void> {
-    if (this.reloading) { this.again = true; return; }
-    this.reloading = true;
-    try {
+  private reload(): Promise<void> {
+    if (this.reloading) { this.again = true; return this.reloading; }
+    const here = () => this.view.mode === 'playing' && !this.stopping;
+    this.reloading = (async () => {
       do {
         this.again = false;
         const at = engine.status().position;
         await engine.stop();
+        if (!here()) return;
         await this.load();
         const length = E.songLength(this.view.project);
         this.sendLoop();
-        if (length) { await engine.play(at < length ? at : this.first()); this.applyWay(); } else { this.quiet(); return; }
-      } while (this.again && this.view.mode === 'playing');
-    } catch (e) { this.quiet(); this.say(plainly(e)); }
-    finally { this.reloading = false; }
+        // Stop may have been pressed meanwhile. Then nothing starts any more.
+        if (!here()) return;
+        if (!length) { this.quiet(); return; }
+        const to = this.goOn >= 0 ? this.goOn : this.scrubbing ? this.clock.position : at; this.goOn = -1;
+        await engine.play(to < length ? to : this.first());
+        this.applyWay();
+        // A finger that is still on the song keeps it.
+        if (this.scrubbing && here()) { this.scrubbing = false; this.follow(this.clock.position); }
+      } while (this.again && here());
+    })().catch(async (e) => { this.quiet(); await engine.stop().catch(() => {}); this.say(plainly(e)); }).finally(() => { this.reloading = null; this.goOn = -1; });
+    return this.reloading;
   }
-  private again = false;
+  /** Goes on from another place. While the song is being loaded again it starts there by itself. */
+  private playFrom(frame: number): void {
+    if (this.reloading) { this.goOn = frame; return; }
+    void this.ready.then(() => { if (this.reloading) this.goOn = frame; else if (this.view.mode === 'playing' && !this.stopping) return engine.play(frame); }).catch(() => void this.stop());
+  }
 
   /** `straight`: past the loop, for a part that is heard once. */
   play = (straight = false) => this.run('', async () => {
@@ -1583,13 +1597,13 @@ export class Studio {
     await engine.play(from);
     this.begin('playing');
     this.tick({ position: from, mark: from });
-  });
+  }, true);
   /** For playing an instrument into the song: counts in from the start of a bar, and goes on behind the end. */
   playAlong = async (): Promise<number> => {
     let begun = -1;
     await this.run('', async () => {
       if (this.view.mode !== 'stopped') await this.stop();
-      this.settle(); this.hushSound();
+      this.settle();
       const one = E.framesPerBar(this.view.project), from = Math.floor(this.clock.position / one + 0.02) * one;
       engine.setLoop(0, 0);
       await this.load();
@@ -1599,7 +1613,7 @@ export class Studio {
       this.begin('playing');
       this.tick({ position: from, mark: from });
       begun = from;
-    });
+    }, true);
     return begun;
   };
   /** The marked part repeats, or without one the whole song. */
@@ -1612,7 +1626,7 @@ export class Studio {
     if (this.view.mode !== 'playing') return;
     this.sendLoop();
     const at = engine.status().position;
-    void engine.play(now.on && (at < now.start || at >= now.end) ? now.start : at).catch(() => void this.stop());
+    this.playFrom(now.on && (at < now.start || at >= now.end) ? now.start : at);
   };
   toggle = (): Promise<unknown> => (this.view.mode === 'stopped' ? this.play() : this.stop());
 
@@ -1649,7 +1663,7 @@ export class Studio {
     this.set({ round: round ? 1 : 0 });
     this.tick({ position: from, mark: from });
     this.begin('recording');
-  });
+  }, true);
 
   private warned = false; // about Bluetooth, once is enough
   private begin(mode: Mode): void {
@@ -1699,6 +1713,8 @@ export class Studio {
   };
   private async finish(reason: string): Promise<void> {
     const at = engine.status().position, take = this.take, result = await engine.stop();
+    // A song that was just being loaded again must not start behind this.
+    if (this.reloading) { await this.reloading.catch(() => {}); await engine.stop().catch(() => {}); }
     this.closeMoves(); this.unlatch(at);
     this.take = null;
     this.quiet();
@@ -1894,7 +1910,7 @@ export class Studio {
     this.noteSession();
     // Behind the end there is nothing to play, so it rests where the finger left it.
     if (this.view.mode === 'playing' && !quietly && position >= E.songLength(this.view.project)) { this.scrubbing = false; void this.ready.then(() => this.stop()).then(() => this.tick({ position, mark: position })); return; }
-    if (this.view.mode === 'playing') { this.scrubbing = false; void this.ready.then(() => engine.play(position)).catch(() => void this.stop()); }
+    if (this.view.mode === 'playing') { this.scrubbing = false; this.playFrom(position); }
   };
   toStart = (): void => this.seek(0, true);
   private marked = 0; // when it went to the spot last

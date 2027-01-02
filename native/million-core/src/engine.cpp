@@ -109,18 +109,22 @@ void Engine::resetMeters() {
 
 Result Engine::setPerformance(const Performance& p) {
   std::lock_guard<std::mutex> lock(mutex_);
-  if (open_) return Result::fail("Stop playback first");
+  // Keys that are held ready, or a song that still sounds, end here. Only a take is never cut short.
+  if (recorder_) return Result::fail("Stop recording first");
+  if (open_) stopLocked();
   perf_ = p;
   return {};
 }
 
 Result Engine::setSong(const SongSpec& song) {
   std::lock_guard<std::mutex> lock(mutex_);
-  if (open_) return Result::fail("Stop playback first");
+  if (recorder_) return Result::fail("Stop recording first");
   const auto groups = std::count_if(song.tracks.begin(), song.tracks.end(), [](const TrackSpec& t) { return t.kind != TrackKind::Audio; });
   if (groups > 16) return Result::fail("That is too many groups");
   if (int(song.tracks.size() - size_t(groups)) > perf_.maxTracks)
     return Result::fail("This performance level allows " + std::to_string(perf_.maxTracks) + " tracks");
+  // What sounds belongs to the old song, or to keys under a finger. It ends here, so no state can refuse the new one.
+  if (open_) stopLocked();
   song_ = song;
   song_.clickSound = clickSound_;
   ++edits_;

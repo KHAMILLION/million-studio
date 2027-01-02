@@ -73,6 +73,11 @@ const laneText = (lanes: EngineLane[]): string => lanes.map((l) => `${l.target} 
 export interface PlayedKey { on: boolean; note: number; vel: number; frame: number }
 const craft = <T extends Reply>(kind: string, source: string, target: string, numbers: number[], list = '', step = 0) => read<T>(native.craft(kind, source, target, JSON.stringify({ numbers: numbers.map(Math.round), step, list })));
 
+// Orders that open, load, start or end the sound wait for each other here. Android
+// would run them side by side, and a start could overtake the end before it.
+let orders: Promise<unknown> = Promise.resolve();
+const inTurn = <T>(order: () => Promise<T>): Promise<T> => { const mine = orders.then(order); orders = mine.catch(() => {}); return mine; };
+
 let writes: Promise<unknown> = Promise.resolve();
 /** Runs something when everything that was being written is written. */
 export function afterWrites<T>(work: () => T | Promise<T>): Promise<T> { const mine = writes.then(work); writes = mine.catch(() => {}); return mine; }
@@ -80,13 +85,13 @@ export function afterWrites<T>(work: () => T | Promise<T>): Promise<T> { const m
 export const engine = {
   deviceInfo: (): DeviceInfo => JSON.parse(native.deviceInfo()),
   status: (): Status => JSON.parse(native.status()),
-  setLevel: (l: Level) => read<Reply>(native.setPerformance(LEVELS[l].tracks, LEVELS[l].bursts, LEVELS[l].prefetchMs, LEVELS[l].bits)),
-  setSong: (s: EngineSong) => read<Reply>(native.setSong(JSON.stringify(s))),
-  play: (from = 0) => read<Reply>(native.play(from)),
+  setLevel: (l: Level) => inTurn(() => read<Reply>(native.setPerformance(LEVELS[l].tracks, LEVELS[l].bursts, LEVELS[l].prefetchMs, LEVELS[l].bits))),
+  setSong: (s: EngineSong) => inTurn(() => read<Reply>(native.setSong(JSON.stringify(s)))),
+  play: (from = 0) => inTurn(() => read<Reply>(native.play(from))),
   /** Counts in first, then the song and the recording start together at `from`. With `rounds` the part of setLoop comes round again and again meanwhile. */
-  record: (uri: string, from = 0, countInBars = 0, rounds = false) => read<Reply>(native.record(uri, from, countInBars, rounds)),
+  record: (uri: string, from = 0, countInBars = 0, rounds = false) => inTurn(() => read<Reply>(native.record(uri, from, countInBars, rounds))),
   // A take can be partly damaged and still worth keeping, so no exception here.
-  stop: async (): Promise<Take> => JSON.parse(await native.stop()),
+  stop: (): Promise<Take> => inTurn(async () => JSON.parse(await native.stop()) as Take),
   setEffectEnabled: (track: number, effect: number, on: boolean): boolean => native.setEffectEnabled(track, effect, on),
   /** A turned knob, heard at once while playing. Track -1 is the whole song. */
   setEffectParams: (track: number, effect: number, params: Record<string, number>): boolean => native.setEffectParams(track, effect, Object.entries(params).map(([k, v]) => `${k}=${v.toFixed(5)};`).join('')),
@@ -109,8 +114,8 @@ export const engine = {
   /** Who sings hears the microphone through the effects of a track. 0 is off. */
   setMouth: (gain: number, track: number): void => native.setMouth(gain, track),
   /** Only the microphone is heard, until stop(). */
-  rehearse: () => read<Reply>(native.rehearse()),
-  listenStart: () => read<Reply>(native.listenStart()),
+  rehearse: () => inTurn(() => read<Reply>(native.rehearse())),
+  listenStart: () => inTurn(() => read<Reply>(native.listenStart())),
   /** The note right now, 0 is none. */
   listen: (): { hz: number; level: number; peak: number } => JSON.parse(native.listen()),
   /** How loud the mix is without mastering. */
@@ -126,7 +131,7 @@ export const engine = {
   /** The sound of the metronome, by its number in CLICKS. */
   setClickSound: (sound: number): void => native.setClickSound(sound),
   /** One bar of the metronome while nothing plays. stop() ends it. */
-  hearClick: (volume: number, bpm: number, beatsPerBar: number) => read<Reply>(native.hearClick(volume, bpm, beatsPerBar)),
+  hearClick: (volume: number, bpm: number, beatsPerBar: number) => inTurn(() => read<Reply>(native.hearClick(volume, bpm, beatsPerBar))),
   /** Loudness and highest sample of every second of the song, in dB. Shares its progress with an export. */
   measureLevels: async (s: EngineSong): Promise<Loudness & { seconds: { lufs: number; peakDb: number }[] }> => {
     const r = await read<Loudness & { loud: string; peak: string }>(native.measureLevels(JSON.stringify(s))), list = (t: string) => t.split(',').filter(Boolean).map((x) => Number(x) / 10), peaks = list(r.peak);
@@ -140,7 +145,7 @@ export const engine = {
   /** Repeats this part while playing, from the next play() on. 0, 0 is off. */
   setLoop: (from: number, to: number): void => native.setLoop(Math.round(from), Math.round(to)),
   /** While playing: from here on the song follows `scrubTo`. It keeps its pitch, forwards and in reverse. play() ends it. */
-  scrubStart: (from: number) => read<Reply>(native.scrubStart(Math.round(from))),
+  scrubStart: (from: number) => inTurn(() => read<Reply>(native.scrubStart(Math.round(from)))),
   /** A finger lies on the playing song and may move it: everything is made ready beside the sound, so it follows at once. */
   scrubReady: (from: number): Promise<void> => native.scrubReady(Math.round(from)),
   /** Where the pictures of the song stand. `runs`: the song goes on from there by itself. `busy`: a finger is at it. */
@@ -176,7 +181,7 @@ export const engine = {
   findKey: (wav: string) => read<Reply & { root: number; minor: boolean; clarity: number; cents: number }>(native.findKey(wav)),
   /** From a voice alone, out of its found notes. `clarity` 0: it does not say, as with rap. */
   findSungKey: (notes: string) => read<Reply & { root: number; minor: boolean; clarity: number; cents: number }>(native.findSungKey(notes)),
-  measureDelay: async (): Promise<DelayResult> => JSON.parse(await native.measureDelay()),
+  measureDelay: (): Promise<DelayResult> => inTurn(async () => JSON.parse(await native.measureDelay()) as DelayResult),
   importAudio: (source: string, destination: string) => read<Imported>(native.importAudio(source, destination)),
   inspectWav: (uri: string) => read<WavInfo>(native.inspectWav(uri)),
   exportWav: (s: EngineSong, uri: string, bits: 16 | 24 | 32) => read<Exported>(native.exportWav(JSON.stringify(s), uri, bits)),
@@ -205,8 +210,8 @@ export const engine = {
   chords: async (source: string, from: number, framesPerBeat: number, beats: number, beatsPerBar: number): Promise<ChordHeard[]> => (await craft<Reply & { list: string }>('chords', source, '', [from, beats, beatsPerBar], '', framesPerBeat)).list.split(';').filter(Boolean).map((x) => { const [beat, long, root, kind, sure] = x.split(',') as [string, string, string, string, string]; return { beat: Number(beat), beats: Number(long), root: Number(root), kind, sure: Number(sure) }; }),
   // ---- Instruments ----
   /** An instrument under the fingers, see patchText, through the effects of a track, -1 without any. */
-  holdInstrument: (patch: string, help: string, track: number) => read<Reply>(native.holdInstrument(patch, help, track)),
-  dropInstrument: (): Promise<void> => native.dropInstrument(),
+  holdInstrument: (patch: string, help: string, track: number) => inTurn(() => read<Reply>(native.holdInstrument(patch, help, track))),
+  dropInstrument: (): Promise<void> => inTurn(() => native.dropInstrument()),
   /** Down with a velocity from 0 to 1, up with 0. It goes straight into the audio callback. */
   press: (note: number, velocity: number): void => native.press(Math.round(note), velocity),
   liftAll: (): void => native.liftAll(),
@@ -216,7 +221,7 @@ export const engine = {
   loopStop: (): void => native.loopStop(),
   loopAt: (): number => native.loopAt(),
   /** Counts in, and goes on behind the end of the song. */
-  playOn: (from: number, bars: number) => read<Reply>(native.playOn(Math.round(from), bars)),
+  playOn: (from: number, bars: number) => inTurn(() => read<Reply>(native.playOn(Math.round(from), bars))),
   /** Writes down what is played from now on, with the place in the song. */
   writeDown: (on: boolean): void => native.writeDown(on),
   playedNotes: (): PlayedKey[] => String(native.playedNotes()).split(';').filter(Boolean).map((x) => { const [on, note, vel, frame] = x.split(',').map(Number) as [number, number, number, number]; return { on: on > 0, note, vel, frame }; }),

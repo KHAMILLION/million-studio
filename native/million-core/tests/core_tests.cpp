@@ -1587,6 +1587,15 @@ TEST(insLive, "Instruments: a key sounds at once beside a playing song, through 
   CHECK(e.setSong(SongSpec{}).ok); CHECK(e.holdInstrument(ins, "", -1).ok); CHECK(e.playOn(0, 1).ok); e.player().listen(true); waitUntil([&] { return e.status().position > 48000; }); const int64_t p0 = e.status().position; e.player().press(60, 1); const int64_t p1 = e.status().position; waitUntil([&] { return e.status().position > p1 + 48000; }); CHECK(e.status().state == State::Playing); long long put = 0; CHECK(std::sscanf(e.player().taken().c_str(), "%d,%d,%f,%lld;", &on, &note, &vel, &put) == 4); CHECK(put > p0 - 8000 && put < p1 + 48000); e.stop();
 }
 
+// What a hand did on a phone on 2 January 2027: the song was told to play again while it was being loaded again.
+TEST(takesOver, "Engine: a new song ends whatever still sounds, and only a recording is never cut short") {
+  saveWav(tmp("bed.wav"), std::vector<float>(48000 * 10, 0.2f), 1); auto sim = std::make_unique<SimDevice>(SimDevice::Options{}); Engine e(std::move(sim), {4, 4, 1500, 16}); auto song = oneClip(tmp("bed.wav"), 48000 * 10);
+  CHECK(e.setSong(song).ok); CHECK(e.holdInstrument("kind=0;", "", -1).ok);
+  CHECK(e.setSong(song).ok); CHECK(e.status().state == State::Stopped); CHECK(e.holdInstrument("kind=0;", "", -1).ok); CHECK(e.setPerformance({4, 4, 1500, 16}).ok); CHECK(e.setSong(song).ok); CHECK(e.playOn(0, 1).ok); CHECK(e.status().state == State::Playing); e.stop();
+  CHECK(e.play(0).ok); CHECK(e.scrubStart(24000).ok); e.stop(); CHECK(e.play(24000).ok); CHECK(e.setSong(song).ok); CHECK(e.status().state == State::Stopped); CHECK(e.play(0).ok); e.stop();
+  CHECK(e.record(tmp("kept.wav"), 0, 0, false).ok); CHECK(!e.setSong(song).ok); CHECK(!e.setPerformance({4, 4, 1500, 16}).ok); CHECK(e.status().state == State::Recording); CHECK(e.stop().ok);
+}
+
 int main(int argc, char** argv) {
   int bad = 0;
   for (auto& t : tests()) {
