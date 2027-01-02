@@ -359,8 +359,9 @@ TEST(seek, "Live use: seeking and moving controls while playing stays safe") {
   for (int i = 0; i < 60; ++i) {
     CHECK(e.play((i * 7919) % (48000 * 5)).ok);
     e.setTrackGain(i % 8, float(i % 10) / 10); e.setTrackPan(i % 8, float(i % 3) - 1); e.setTrackSolo(i % 8, i % 2); e.setTrackMute(i % 8, i % 3 == 0); e.setEffectEnabled(i % 8, i % 2, i % 4 < 2); e.status();
-    CHECK(!e.setSong(song).ok);  // refused while playing
     std::this_thread::sleep_for(std::chrono::milliseconds(3));
+    // A new song ends the one that plays, and the next round plays it.
+    if (i % 10 == 9) { CHECK(e.setSong(song).ok); CHECK(e.status().state == State::Stopped); }
   }
   auto st = e.status(); CHECK(st.missedFrames == 0); e.stop(); CHECK(e.status().state == State::Stopped);
 }
@@ -1384,7 +1385,7 @@ TEST(tuner, "Tuner: hears the note, deep and high, gives nothing for noise, and 
   for (double midi : {38.0, 45.2, 57.0, 64.7, 76.0}) { const auto x = sing(std::vector<double>(9600, midi), 0.01); const Heard h = hearPitch(&x[4800], 4096); CHECK(h.hz > 0); if (h.hz > 0) NEAR(midiOf(h.hz), midi, 0.05); }
   std::vector<float> hiss(4096); uint32_t s = 5; for (float& v : hiss) { s = s * 1664525u + 1013904223u; v = 0.2f * float(double(s) / 4294967296.0 - 0.5); } CHECK(hearPitch(hiss.data(), 4096).hz == 0); CHECK(hearPitch(hiss.data(), 900).hz == 0);
   SimDevice::Options o; o.noise = 0.1f; auto sim = std::make_unique<SimDevice>(o); SimDevice* d = sim.get(); Engine e(std::move(sim)); CHECK(e.listen().level == 0); CHECK(e.listenStart().ok); CHECK(d->config.input); waitUntil([&] { return d->played > 9600; }); const Heard h = e.listen(); CHECK(h.level > 0.03f); CHECK(h.hz == 0); CHECK(e.status().state == State::Measuring);
-  std::vector<float> x(48000, 0.1f); saveWav(tmp("tn.wav"), x, 1); CHECK(e.setSong(oneClip(tmp("tn.wav"), 48000)).ok == false); e.stop(); CHECK(e.listen().level == 0); CHECK(e.setSong(oneClip(tmp("tn.wav"), 48000)).ok); CHECK(e.listenStart().ok); CHECK(e.play(0).ok); CHECK(!d->config.input); waitUntil([&] { return d->played > 4800; }); CHECK(e.status().state == State::Playing); e.stop();
+  std::vector<float> x(48000, 0.1f); saveWav(tmp("tn.wav"), x, 1); CHECK(e.setSong(oneClip(tmp("tn.wav"), 48000)).ok); CHECK(e.status().state == State::Stopped); CHECK(e.listen().level == 0); CHECK(e.listenStart().ok); e.stop(); CHECK(e.listen().level == 0); CHECK(e.setSong(oneClip(tmp("tn.wav"), 48000)).ok); CHECK(e.listenStart().ok); CHECK(e.play(0).ok); CHECK(!d->config.input); waitUntil([&] { return d->played > 4800; }); CHECK(e.status().state == State::Playing); e.stop();
 }
 // ---- Lines, groups, shares and listening to another track ----
 
