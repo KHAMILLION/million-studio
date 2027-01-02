@@ -42,9 +42,9 @@ object SongView {
   fun sung(frame: Double, height: Double) {
     if (height < 0) lives = 0 else { if (live.size < 2 * lives + 2) live = live.copyOf(live.size * 2); live[2 * lives] = frame; live[2 * lives + 1] = height; lives++ }
     val list = live; val n = lives
-    main.post { open.forEach { it.painter.live(list, n); it.postInvalidateOnAnimation() } }
+    main.post { open.forEach { it.painter.live(list, n); if (!it.still) it.postInvalidateOnAnimation() } }
   }
-  private fun wake() { main.post { open.forEach { it.postInvalidateOnAnimation() } } }
+  private fun wake() { main.post { open.forEach { if (!it.still) it.postInvalidateOnAnimation() } } }
 
   /** Null until it has been read. Then everything is drawn once more. */
   internal fun shape(file: String): SongShape? {
@@ -75,6 +75,9 @@ class SongCanvas(context: Context, appContext: AppContext) : ExpoView(context, a
   internal val painter = SongPainter()
   private val density = resources.displayMetrics.density
   init { setWillNotDraw(false) }
+  /** Something whole lies over it, so it rests. */
+  internal var still = false
+  fun still(on: Boolean) { if (on == still) return; still = on; if (!on) postInvalidateOnAnimation() }
   fun scene(text: String) { painter.scene(text); postInvalidateOnAnimation() }
   fun curves(text: String) { painter.curves(text); postInvalidateOnAnimation() }
   override fun onAttachedToWindow() { super.onAttachedToWindow(); SongView.open.add(this) }
@@ -86,6 +89,6 @@ class SongCanvas(context: Context, appContext: AppContext) : ExpoView(context, a
     val again = painter.draw(canvas, width.toFloat(), height.toFloat(), density, SongView.clock, now, SongView::shape)
     val moving = SongView.clock.moving(now)
     SongView.count((System.nanoTime() - begun) / 1e6, now, moving)
-    if (moving || again) postInvalidateOnAnimation()
+    if ((moving || again) && !still) postInvalidateOnAnimation()
   }
 }

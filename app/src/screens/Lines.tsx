@@ -232,7 +232,8 @@ export function TargetMenu({ open, track, target, onClose, onHide, onPick }: { o
   const v = useStudio(), st = studio(), [group, setGroup] = useState(''), color = colorOfTrack(track), moved = new Set(movedKnobs(track)), all = open || group ? targetsOf(v.project, track) : [], has = (g: Target) => moved.has(g.id), pick = onPick ?? ((id: string) => st.showLine(track.id, id, target));
   const item = (g: Target): MenuItem => ({ label: g.name, on: g.id === target, ...(has(g) ? { dotAfter: color } : {}), onPress: () => { setGroup(''); pick(g.id); } });
   const names = [...new Set(all.map((g) => g.group).filter(Boolean))], lines = moved.has(target);
-  const first: MenuItem[] = [...all.filter((g) => !g.group).map(item), ...names.map((n, i): MenuItem => ({ label: n, more: true, line: i === 0, ...(all.some((g) => g.group === n && has(g)) ? { dotAfter: color } : {}), onPress: () => setGroup(n) })),
+  const last = all.find((g) => g.id === st.touched.get(track.id) && g.id !== target);
+  const first: MenuItem[] = [...(last ? [{ ...item(last), label: last.group ? `${last.group}, ${last.name}` : last.name, icon: 'tune' as const, note: 'Turned last' }] : []), ...all.filter((g) => !g.group && g !== last).map((g, i) => ({ ...item(g), ...(last && !i ? { line: true } : {}) })), ...names.map((n, i): MenuItem => ({ label: n, more: true, line: i === 0, ...(all.some((g) => g.group === n && has(g)) ? { dotAfter: color } : {}), onPress: () => setGroup(n) })),
     ...(onHide ? laneItems(track, target) : []),
     ...(onHide && v.page !== 'automation' ? [{ label: 'Draw with a finger', icon: 'pen' as const, line: true, on: v.pen === 'draw', onPress: () => st.setPen('draw') }, { label: 'Choose a piece', icon: 'choose' as const, on: v.pen === 'choose', onPress: () => st.setPen('choose') }] : []),
     ...(onHide && st.pieceCopied ? [{ label: 'Paste the piece here', icon: 'put' as const, line: true, onPress: () => st.pasteSpan(track.id, target) }] : []),
@@ -338,8 +339,8 @@ export function AutomationPage() {
         {forTrack && <Tap label="Movements" disabled={v.mode === 'recording'} onPress={() => { engine.feel(); st.set({ moving: forTrack.id }); }} style={s.presets}><Icon name="cWave" size={16} />{width > 345 && <Txt style={{ fontSize: 13, fontWeight: '700' }}>Movements</Txt>}</Tap>}
         <MenuButton label="Add a line" onPress={() => setAdding(true)} style={u.bare}><Icon name="plus" /></MenuButton></View>
       {!flat && <Pens />}
-      <View style={u.grow} onLayout={(e) => setTall(e.nativeEvent.layout.height)}>
-        <Under id="lines" style={u.grow}><KeptScroll id={placeName(v)} scrollEnabled={!busy} onScroll={(e) => setScroll(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 60 }}>
+      <View style={u.grow} onLayout={(e) => setTall(e.nativeEvent.layout.height - (flat ? 0 : 62))}>
+        <Under id="lines" style={u.grow}><KeptScroll id={placeName(v)} scrollEnabled={!busy} onScroll={(e) => setScroll(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: flat ? 60 : 124 }}>
           {rows.map(({ t, g }) => <View key={`${t.id}/${g.id}`} style={{ marginBottom: GAP }}>
             <View style={s.head}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colorOfTrack(t) }} /><Txt lines={1} style={{ fontSize: 13, fontWeight: '600' }}>{t.name}</Txt><Txt lines={1} style={{ fontSize: 13, color: C.soft, flexShrink: 1 }}>{g.group}</Txt></View>
             <View style={{ height: LANE }}><LaneView track={t} target={g.id} scale={scale} onBusy={setBusy} /><LaneChip track={t} target={g.id} /></View>
@@ -348,8 +349,8 @@ export function AutomationPage() {
         </KeptScroll>
         {rows.length > 0 && <Playhead needed={false} />}</Under>
         <DotTools top={under} />
+        {!flat && <View style={{ position: 'absolute', left: 6, right: 6, bottom: 2, borderRadius: 30 }}><Frost of="lines" corner={30} />{recorder}</View>}
       </View>
-      {!flat && recorder}
       <Menu pop title="When the finger lets go" onClose={() => setHow(false)} items={how ? [
         { label: 'The old line comes back', note: 'Written only while I touch', icon: 'cSmooth', on: !v.settings.latch, onPress: () => void st.changeSettings({ latch: false }) },
         { label: 'It stays where I left it', note: 'Until the song stops', icon: 'cHold', on: !!v.settings.latch, onPress: () => void st.changeSettings({ latch: true }) },
@@ -366,6 +367,6 @@ const s = StyleSheet.create({
   tools: { position: 'absolute', right: 10, flexDirection: 'row', borderRadius: 22, paddingHorizontal: 4, height: 44, alignItems: 'center' }, value: { height: 32, minWidth: 54, borderRadius: 16, paddingHorizontal: 11, marginHorizontal: 3, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip },
   word: { width: 54, fontSize: 12, fontWeight: '600', color: C.soft }, shaper: { position: 'absolute', left: 10, right: 10, borderRadius: 20, paddingLeft: 14, paddingRight: 4, paddingVertical: 4, flexDirection: 'row', alignItems: 'center', gap: 4 },
   pens: { flexDirection: 'row', gap: 6, paddingHorizontal: 14, paddingBottom: 8 }, penIn: { flex: 1, height: 36, borderRadius: 18, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip },
-  writeFlat: { height: 36, borderRadius: 18, paddingHorizontal: 14 }, bottom: { flexDirection: 'row', gap: 8, marginHorizontal: 14, marginTop: 6, marginBottom: 8 }, how: { width: 58, height: 44, borderRadius: 22, flexDirection: 'row', gap: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: C.glass },
-  write: { height: 44, borderRadius: 22, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: C.glass },
+  writeFlat: { height: 36, borderRadius: 18, paddingHorizontal: 14 }, bottom: { flexDirection: 'row', gap: 8, margin: 8 }, how: { width: 58, height: 44, borderRadius: 22, flexDirection: 'row', gap: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: C.pale },
+  write: { height: 44, borderRadius: 22, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: C.pale },
 });

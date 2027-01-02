@@ -14,7 +14,8 @@ import { advise, dropReleased, hearReleased, pickReleased } from '../making';
 import { FIRST_AMOUNT, loudWord, moveStep, PLACES, restOf, setFinish, setStep, STEPS, SUITES, suiteFrom, suiteOf, targetOf, type ReadySuite, type StepId, type ToneWish } from '../master';
 import { studio, useStudio } from '../studio';
 import { placeName } from '../trail';
-import { KeptScroll, useKept } from '../ui/keep';
+import { Footed } from '../ui/Footed';
+import { useKept } from '../ui/keep';
 import { anchorAt, Bare, Menu, MenuButton, Tap, Toggle, Txt, u } from '../ui/parts';
 import { Icon, type IconName } from '../ui/icons';
 import { Ready } from '../ui/Ready';
@@ -53,7 +54,7 @@ export function SuitePage() {
     <View style={u.grow}>
       <ToolTop title="Mastering Suite" help="suite" foot={foot}><Ready small={width < 400} kind="suite" title="Mastering Suite" items={SUITES} groups={['Kind of music']} what="Mastered the song" disabled={busy} begin={() => { before.current = f; }} put={(was, x) => setFinish(was, { on: true, amount: x.amount, suite: suiteFrom(x) })} after={(x) => { if (!x.own) setKind(x.id); setSaid(null); void st.matchMaster(); }}
         own={(o) => { const d = o.data as { amount: number; suite: ReadySuite['suite'] }; return { ...SUITES[0], id: o.id, name: o.name, note: '', group: 'Mine', own: true, ...d }; }} mine={() => ({ amount, suite })} /></ToolTop>
-      <KeptScroll id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 2, paddingBottom: 18, gap: 12 }}>
+      <Footed foot={!wide && foot} id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 2, paddingBottom: 18, gap: 12 }}>
         <View style={[side, { flexDirection: 'row', alignItems: 'center', gap: 10 }]}><Txt style={[u.grow, { color: C.soft, fontSize: 13 }]}>{on ? `${loudWord(amount)}, ${targetOf(amount).toFixed(1)} LUFS` : 'Off. You hear your mix as it is'}</Txt><Toggle label="Mastering" value={on} onChange={(x) => st.mastering({ on: x })} /></View>
         <View style={[side, q.card, { gap: 10 }]}><Head name="Made for"><MenuButton label="Kind of music" onPress={() => setMenu('kind')} style={q.small}><Txt lines={1} style={{ fontSize: 12.5, fontWeight: '700', maxWidth: 160 }}>{wishName}</Txt><Icon name="chev" size={12} color={C.soft} /></MenuButton></Head>
           {said ? <>{said.why.map((x) => <View key={x} style={{ flexDirection: 'row', gap: 8 }}><View style={{ width: 5, height: 5, borderRadius: 3, marginTop: 7, backgroundColor: C.brand }} /><Txt style={[u.grow, { fontSize: 13.5, lineHeight: 19 }]}>{x}</Txt></View>)}</> : <Txt style={{ fontSize: 13, color: C.soft, lineHeight: 19 }}>Tap Listen and suggest. It compares your mix with songs of this kind and sets the steps, with a reason for each</Txt>}
@@ -75,8 +76,7 @@ export function SuitePage() {
             {kind !== 'released' && <View style={{ flexDirection: 'row' }}><Small icon="wand" name="Bring mine closer to it" disabled={busy} onPress={() => { setKind('released'); void advise(other.tone).then((r) => { if (r) setSaid(r); }); }} /></View>}</>
             : <View style={{ gap: 10 }}><Txt style={{ fontSize: 13, color: C.soft, lineHeight: 19 }}>Choose a song you like from your phone. You hear both at the same loudness, and it can be the model. It stays on this phone</Txt><View style={{ flexDirection: 'row' }}><Small icon="folder" name="Choose a song" disabled={busy} onPress={() => void pickReleased()} /></View></View>}
         </View>
-      </KeptScroll>
-      {!wide && foot}
+      </Footed>
       <Menu pop title={menu && menu !== 'kind' ? STEPS.find((x) => x.id === menu)?.name : undefined} onClose={() => setMenu('')} items={menu === 'kind' ? [...SUITES.map((x) => ({ label: x.name, note: x.note, on: kind === x.id, onPress: () => { setKind(x.id); setSaid(null); } })), ...(other ? [{ label: other.name, note: 'The released song', on: kind === 'released', line: true, onPress: () => { setKind('released'); setSaid(null); } }] : [])]
         : menu ? [{ label: 'Earlier', icon: 'up', disabled: menu === 'loud' || suite.steps[0].id === menu, onPress: () => turn(moveStep(suite, menu, -1)) }, { label: 'Later', icon: 'chev', disabled: menu === 'loud' || suite.steps[3].id === menu, onPress: () => turn(moveStep(suite, menu, 1)) }, { label: 'Copy its settings', icon: 'copy', line: true, onPress: () => { copied = suite.steps.find((x) => x.id === menu) ?? null; st.say('Copied. Another song can take it'); } }, ...(copied?.id === menu ? [{ label: 'Paste the settings', icon: 'put' as const, onPress: () => turn(setStep(suite, menu, { on: copied!.on, params: copied!.params })) }] : []), { label: 'Back to rest', icon: 'undo', line: true, onPress: () => turn(setStep(suite, menu, { params: restOf(menu) })) }] : null} />
     </View>

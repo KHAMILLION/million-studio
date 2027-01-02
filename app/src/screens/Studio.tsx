@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BackHandler, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -21,8 +21,8 @@ import { Pills } from '../ui/swipe';
 import { C, colorOfTrack, shade } from '../ui/theme';
 import { useKeyboard } from '../ui/keyboard';
 import { Come } from '../ui/come';
-import { BelowContext, Frost, Under } from '../ui/frost';
-import { closeMixer, SlideMixer, SlidePanel } from '../ui/slide';
+import { AboveContext, BelowContext, Frost, StillContext, Under } from '../ui/frost';
+import { closeMixer, SlideMixer, SlidePanel, useCovered } from '../ui/slide';
 import { DrumsPage } from './Drums';
 import { InstrumentPage } from './Instrument';
 import { LibraryPage } from './Library';
@@ -46,7 +46,7 @@ import { useScreen } from '../ui/screen';
 
 export function StudioScreen() {
   const v = useStudio(), nav = useNav(), st = studio(), leaving = useRef(false), wide = useRef(0); wide.current = useScreen().width;
-  const edge = useSafeAreaInsets(), keys = useKeyboard(), room = useScreen(), flat = room.wide, [stack, setStack] = useState(0);
+  const edge = useSafeAreaInsets(), keys = useKeyboard(), room = useScreen(), flat = room.wide, [stack, setStack] = useState(0), [head, setHead] = useState(92), covered = useCovered();
   const leave = async () => {
     if (leaving.current) return;
     leaving.current = true;
@@ -77,25 +77,31 @@ export function StudioScreen() {
   // The effects of a track, one by one, have the whole screen. The controls stay where the thumb is.
   if (v.tab === 'tracks' && v.panel === 'effects' && v.rack) return flat ? <Come key="rack" from={60} style={u.grow}><View style={[u.grow, { flexDirection: 'row' }]}><View style={[u.grow, { overflow: 'hidden' }]}><View style={[u.grow, v.strip && { marginLeft: STANDING }]}><Rack /></View>{!keys && v.writing && <Writing />}{v.strip && <TrackStrip standing />}</View>{!keys && <Transport side />}</View></Come> : <Come key="rack" from={60} style={u.grow}><View style={[u.grow, { paddingTop: edge.top ? 0 : 6, paddingBottom: edge.bottom || keys ? 0 : 6 }]}><View style={[u.grow, { overflow: 'hidden' }]}><Rack /></View>{!keys && v.writing && <Writing />}{!keys && v.strip && <TrackStrip standing={false} />}{!keys && <Transport />}</View></Come>;
   const standing = stands(v) || (flat && v.strip && v.tab === 'tracks' && !v.mixer);
-  const tabs = <Pills style={s.tabs} mark={{ borderRadius: 18, backgroundColor: C.brand }} value={v.tab} again={v.tab === 'tracks' && !!ROOMS[v.page]} onPick={(name) => { engine.feel(); st.closeTool(); st.set({ tab: name as Tab, page: '', regionId: '' }); }} items={TABS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: flat ? (room.width < 760 ? s.smaller : s.small) : s.tab, face: (on) => <Icon name={icon} size={flat ? 19 : undefined} color={on ? C.ink : C.white} /> }))} />;
+  const tabs = <Pills style={[s.tabs, { backgroundColor: 'transparent' }]} mark={{ borderRadius: 18, backgroundColor: C.brand }} value={v.tab} again={v.tab === 'tracks' && !!ROOMS[v.page]} onPick={(name) => { engine.feel(); st.closeTool(); st.set({ tab: name as Tab, page: '', regionId: '' }); }} items={TABS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: flat ? (room.width < 760 ? s.smaller : s.small) : s.tab, face: (on) => <Icon name={icon} size={flat ? 19 : undefined} color={on ? C.ink : C.white} /> }))} />;
   // Drums, instruments, notes and sounds belong to the tracks, and take the whole room while they are open.
   const Room = v.tab === 'tracks' ? ROOMS[v.page] : undefined;
   // The song goes on under the bars, which are glass. A page that has its own end stays above them.
-  const floats = !flat && !Room && v.tab === 'tracks' && !v.panel && !v.tool && !v.turning && !v.fix, below = floats ? stack : 0;
-  const pills = <View style={!flat && floats && s.pillsBox}>{!flat && floats && <Frost of="song" corner={22} whole={C.glass} />}<Pills style={[s.pills, !flat && floats && { backgroundColor: 'transparent' }]} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: flat ? (room.width < 760 ? s.smaller : s.small) : s.pill, face: (on) => <><Icon name={icon} size={flat ? 19 : 21} color={on ? C.black : C.white} />{active[id] && <View style={[s.pillDot, flat && { right: 6, top: 5 }, { backgroundColor: on ? C.black : track ? colorOfTrack(track) : C.brand }]} />}</> }))} /></View>;
-  const exit = <Round icon="back" label="Leave the studio" onPress={leave} />, out = <Round icon="share" label="Export" disabled={recording} onPress={async () => { await st.stop(); nav.go({ name: 'export' }); }} />;
+  const song = v.tab === 'tracks' && !Room && !v.panel, floats = !flat && !keys && (song || v.tab === 'settings' || (v.tab === 'advanced' && !v.page)), below = floats ? stack : 0;
+  // At the upper end as well: what is long enough to be moved goes on under it.
+  const slides = song || v.tab === 'settings' || v.tab === 'lyrics' || (v.tab === 'advanced' && !v.page), above = slides ? head : 0;
+  const pills = <View style={[(floats || flat) && s.pillsBox, flat && { backgroundColor: C.pale }]}>{floats && <Frost of="song" corner={22} whole={C.glass} />}<Pills style={[s.pills, (floats || flat) && { backgroundColor: 'transparent' }]} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: flat ? (room.width < 760 ? s.smaller : s.small) : s.pill, face: (on) => <><Icon name={icon} size={flat ? 19 : 21} color={on ? C.black : C.white} />{active[id] && <View style={[s.pillDot, flat && { right: 6, top: 5 }, { backgroundColor: on ? C.black : track ? colorOfTrack(track) : C.brand }]} />}</> }))} /></View>;
+  // Sideways all of them stand on one strip of glass, and glass on glass would show nothing.
+  const pane = (x: ReactNode, corner = 21) => <View style={[{ borderRadius: corner }, flat && { backgroundColor: C.pale }]}>{!flat && <Frost of="song" corner={corner} whole={C.glass} />}{x}</View>;
+  const exit = pane(<Round clear icon="back" label="Leave the studio" onPress={leave} />, 20), out = pane(<Round clear icon="share" label="Export" disabled={recording} onPress={async () => { await st.stop(); nav.go({ name: 'export' }); }} />, 20);
   const ears = !recording && track?.role !== 'beat' && <HearButton />;
   return (
     <View style={[u.grow, { paddingTop: edge.top ? 0 : flat ? 4 : 8, paddingBottom: edge.bottom || keys || flat ? 0 : 6 }]}>
       {/* Sideways there is little height, so everything around the song fits in one row. While typing, the words need all of it. */}
-      {!flat ? <View style={s.head}>{exit}{tabs}{out}</View> : !keys && <View style={[s.flat, room.width < 760 && { gap: 4, paddingHorizontal: 4 }]}>{exit}{tabs}{v.tab === 'tracks' && !Room && !v.fix && pills}<View style={u.grow} />{v.tab === 'tracks' && !Room && room.width > 850 && ears}<Transport />{out}</View>}
-      {!Room && !(flat && (keys || (v.tab === 'tracks' && (v.mixer || (v.panel && v.panel !== 'voice'))))) && (v.tab === 'tracks' || v.tab === 'lyrics' || (v.tab === 'advanced' && v.page === 'automation')) && <Ruler />}
-      <View style={[u.grow, { overflow: 'hidden', marginBottom: -below }]}><BelowContext.Provider value={below}><Under id="song" style={u.grow}>
+      <View pointerEvents="box-none" style={{ zIndex: 3 }} onLayout={(e) => setHead(Math.round(e.nativeEvent.layout.height))}>
+      {!flat ? <View pointerEvents="box-none" style={s.head}>{exit}{pane(tabs)}{out}</View> : !keys && <View style={[s.flat, room.width < 760 && { gap: 4, paddingHorizontal: 4 }]}>{slides && <Frost of="song" corner={0} lens={0} whole={C.black} />}{exit}{pane(tabs, 20)}{v.tab === 'tracks' && !Room && !v.fix && pills}<View style={u.grow} />{v.tab === 'tracks' && !Room && room.width > 850 && ears}<Transport />{out}</View>}
+      {!Room && !(flat && (keys || (v.tab === 'tracks' && (v.mixer || (v.panel && v.panel !== 'voice'))))) && (v.tab === 'tracks' || v.tab === 'lyrics' || (v.tab === 'advanced' && v.page === 'automation')) && <View>{slides && <Frost of="song" corner={0} lens={0} whole={C.black} />}<Ruler /></View>}
+      </View>
+      <View style={[u.grow, { overflow: 'hidden', marginBottom: -below, marginTop: -above }]}><AboveContext.Provider value={above}><BelowContext.Provider value={below}><Under id="song" style={u.grow}>
         {Room ? <Come key={v.page} from={26} style={u.grow}><Room /></Come> : v.tab !== 'tracks' ? <Come key={v.tab} from={26} style={u.grow}>{v.tab === 'lyrics' ? <Lyrics /> : v.tab === 'settings' ? <StudioSettings /> : <Advanced />}</Come>
           : v.panel ? <SlidePanel under={<Tracks />}><View style={u.grow}>{v.panel === 'voice' ? <VoicePanel /> : v.panel === 'effects' ? <EffectsPanel /> : v.panel === 'pitch' ? <PitchPanel /> : v.panel === 'master' ? <MasteringPanel /> : v.panel === 'tuner' ? <TunerPanel /> : v.panel === 'sounds' ? <SoundsPanel /> : <TakesPanel />}</View></SlidePanel>
-          : <><Tracks />{v.mixer && <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { bottom: below }]}><SlideMixer><Mixer /></SlideMixer></View>}</>}
+          : <><StillContext.Provider value={covered && v.mixer}><Tracks /></StillContext.Provider>{v.mixer && <View pointerEvents="box-none" style={StyleSheet.absoluteFill}><SlideMixer><Mixer /></SlideMixer></View>}</>}
         {standing && <TrackStrip standing />}
-      </Under></BelowContext.Provider></View>
+      </Under></BelowContext.Provider></AboveContext.Provider></View>
       <View pointerEvents="box-none" onLayout={(e) => setStack(Math.round(e.nativeEvent.layout.height))}>
       {v.turning && !v.moving && (v.tab === 'tracks' || v.page === 'automation') ? <MoveTool key={v.turning} /> : v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{!keys && !!v.pen && v.tab === 'tracks' && <Penning />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && !Room && !flat && <View pointerEvents="box-none" style={s.voice}>{pills}<View style={u.grow} />{ears && (floats ? <View style={s.earsBox}><Frost of="song" corner={22} />{ears}</View> : ears)}</View>}
       {!keys && v.strip && !standing && <TrackStrip standing={false} />}
@@ -110,13 +116,13 @@ const TABS: [Tab, string, IconName][] = [['tracks', 'Tracks', 'arrange'], ['lyri
 const PANELS: [Panel, string, IconName][] = [['voice', 'Voice', 'mic'], ['effects', 'Effects', 'fx'], ['pitch', 'Pitch', 'voices']];
 
 /** While knobs write their lines, this says so and stops it. */
-const Penning = () => { const draw = useStudio().pen === 'draw'; return <Tap label="Put the pen away" onPress={() => studio().setPen('')} style={[s.writing, { backgroundColor: C.chip }]}><Icon name={draw ? 'pen' : 'choose'} size={14} color={C.brand} /><Txt style={{ fontSize: 13, fontWeight: '600', flex: 1 }}>{draw ? 'Draw on the lines' : 'Choose a piece of a line'}</Txt><Icon name="x" size={14} color={C.soft} /></Tap>; };
-const Writing = () => <Tap label="Stop recording moves" onPress={() => studio().toggleWriting()} style={s.writing}><View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: C.bad }} /><Txt style={{ fontSize: 13, fontWeight: '600', flex: 1 }}>Recording my moves</Txt><Icon name="x" size={14} color={C.soft} /></Tap>;
+const Penning = () => { const draw = useStudio().pen === 'draw'; return <Tap label="Put the pen away" onPress={() => studio().setPen('')} style={[s.writing, { backgroundColor: 'transparent' }]}><Frost of="song" corner={17} whole={C.glass} /><Icon name={draw ? 'pen' : 'choose'} size={14} color={C.brand} /><Txt style={{ fontSize: 13, fontWeight: '600', flex: 1 }}>{draw ? 'Draw on the lines' : 'Choose a piece of a line'}</Txt><Icon name="x" size={14} color={C.soft} /></Tap>; };
+const Writing = () => <Tap label="Stop recording moves" onPress={() => studio().toggleWriting()} style={[s.writing, { backgroundColor: 'transparent' }]}><Frost of="song" corner={17} tint="rgba(74,20,20,0.66)" whole="#2A1212" /><View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: C.bad }} /><Txt style={{ fontSize: 13, fontWeight: '600', flex: 1 }}>Recording my moves</Txt><Icon name="x" size={14} color={C.soft} /></Tap>;
 /** One line that is sung again. The record button records only what is marked on the ruler. */
 function FixBar() {
   const v = useStudio(), st = studio(), recording = v.mode === 'recording', playing = v.mode === 'playing', own = v.fix?.punch, done = <Button label="Done" disabled={recording} onPress={st.closeFix} style={{ minHeight: 36, height: 36, paddingHorizontal: 14 }} />, hear = <Bare icon={playing ? 'stop' : 'phones'} label={playing ? 'Stop' : own ? 'Hear this part' : 'Hear this line'} disabled={recording} onPress={st.hearFix} />, words = (text: string) => <View style={{ flex: 1, alignItems: 'center' }}><Txt lines={1} style={{ fontWeight: '700' }}>{text}</Txt></View>;
-  if (own) return <View style={s.fix}>{recording ? words(v.counting ? String(v.counting) : 'Records the red part') : <><View style={{ flex: 1, flexDirection: 'row', gap: 6, paddingLeft: 8 }}>{([['Starts here', 0], ['Stops here', 1]] as const).map(([name, end]) => <Tap key={name} label={`Recording ${name.toLowerCase()}`} onPress={() => st.punchHere(end)} style={s.punch}><Txt lines={1} style={{ fontSize: 13, fontWeight: '600' }}>{name}</Txt></Tap>)}</View>{hear}{done}</>}</View>;
-  return <View style={s.fix}><Bare icon="back" label="The line before" disabled={recording} onPress={() => void st.stepFix(-1)} />{words(recording ? (v.counting ? String(v.counting) : 'Sing the red line') : 'Sing this line')}<Bare icon="right" label="The next line" disabled={recording} onPress={() => void st.stepFix(1)} />{hear}{done}</View>;
+  if (own) return <View style={s.fix}><Frost of="song" corner={24} />{recording ? words(v.counting ? String(v.counting) : 'Records the red part') : <><View style={{ flex: 1, flexDirection: 'row', gap: 6, paddingLeft: 8 }}>{([['Starts here', 0], ['Stops here', 1]] as const).map(([name, end]) => <Tap key={name} label={`Recording ${name.toLowerCase()}`} onPress={() => st.punchHere(end)} style={s.punch}><Txt lines={1} style={{ fontSize: 13, fontWeight: '600' }}>{name}</Txt></Tap>)}</View>{hear}{done}</>}</View>;
+  return <View style={s.fix}><Frost of="song" corner={24} /><Bare icon="back" label="The line before" disabled={recording} onPress={() => void st.stepFix(-1)} />{words(recording ? (v.counting ? String(v.counting) : 'Sing the red line') : 'Sing this line')}<Bare icon="right" label="The next line" disabled={recording} onPress={() => void st.stepFix(1)} />{hear}{done}</View>;
 }
 function Transport({ side, floats }: { /** Over the song, as a bar of glass. */ floats?: boolean; /** Standing at the right end, for the rack when the phone lies. */ side?: boolean }) {
   const [clicks, setClicks] = useState(false), [ways, setWays] = useState(false), v = useStudio(), st = studio(), recording = v.mode === 'recording', playing = v.mode === 'playing', { width, wide } = useScreen(), tight = wide && !side && width < 760 ? s.tight : undefined, mixing = v.mixer && v.tab === 'tracks' && !v.panel, over = (!wide && v.tab !== 'tracks') || ['voice', 'effects', 'pitch'].includes(v.panel);
@@ -138,9 +144,9 @@ function Transport({ side, floats }: { /** Over the song, as a bar of glass. */ 
 // ---- Lyrics ----
 
 function Lyrics() {
-  const v = useStudio(), st = studio(), [menu, setMenu] = useState(''), [label, setLabel] = useState(''), [fresh, setFresh] = useState(''), [again, setAgain] = useState(0), list = useRef<ScrollViewInstance>(null), places = useRef(new Map<string, number>()), view = useRef({ y: 0, high: 400 }), at = useRef(''), keys = useKeyboard();
+  const above = useContext(AboveContext), v = useStudio(), st = studio(), [menu, setMenu] = useState(''), [label, setLabel] = useState(''), [fresh, setFresh] = useState(''), [again, setAgain] = useState(0), list = useRef<ScrollViewInstance>(null), places = useRef(new Map<string, number>()), view = useRef({ y: 0, high: 400 }), at = useRef(''), keys = useKeyboard();
   /** Keeps the line that is being written in sight, above the keyboard. */
-  const reveal = (id: string, line: number) => { const y = (places.current.get(id) ?? 0) + 40 + line * 30, { y: top, high } = view.current; if (y > top + high - 70) list.current?.scrollTo({ y: y - high + 110, animated: true }); else if (y < top + 40) list.current?.scrollTo({ y: Math.max(0, y - 60), animated: true }); };
+  const reveal = (id: string, line: number) => { const y = (places.current.get(id) ?? 0) + 40 + line * 30, { y: top, high } = view.current; if (y > top + high - 70) list.current?.scrollTo({ y: y - high + 110, animated: true }); else if (y < top + above + 40) list.current?.scrollTo({ y: Math.max(0, y - above - 60), animated: true }); };
   const lyrics = v.project.lyrics, put = (next: LyricSection[], undo = true) => st.edit({ ...st.view.project, lyrics: nameSections(next) }, 'Wrote lyrics', { sound: false, undo });
   /** A new section comes right behind the one that is being written, and is ready to be written on. */
   const add = (kind: string) => { const id = newId('l'), now = st.view.project.lyrics, here = keys ? now.findIndex((l) => l.id === at.current) : -1, n = [...now]; engine.feel(); n.splice(here < 0 ? n.length : here + 1, 0, { id, kind, name: kind, text: '' }); setFresh(id); put(n); };
@@ -149,7 +155,7 @@ function Lyrics() {
   const write = () => { const last = st.view.project.lyrics[lyrics.length - 1]; if (last) { setAgain((n) => n + 1); setFresh(last.id); return; } const id = newId('l'); setFresh(id); put([{ id, kind: '', name: '', text: '' }]); };
   return (
     <View style={u.grow}>
-      <KeptScroll id={`song/${v.project.id}/lyrics/`} list={list} keyboardShouldPersistTaps="always" scrollEventThrottle={32} onScroll={(e) => { view.current.y = e.nativeEvent.contentOffset.y; }} onLayout={(e) => { view.current.high = e.nativeEvent.layout.height; }} contentContainerStyle={{ padding: 20, paddingBottom: 0, flexGrow: 1 }}>
+      <KeptScroll id={`song/${v.project.id}/lyrics/`} list={list} keyboardShouldPersistTaps="always" scrollEventThrottle={32} onScroll={(e) => { view.current.y = e.nativeEvent.contentOffset.y; }} onLayout={(e) => { view.current.high = e.nativeEvent.layout.height; }} contentContainerStyle={{ padding: 20, paddingTop: 20 + above, paddingBottom: 0, flexGrow: 1 }}>
         {lyrics.map((l) => <LyricBox key={l.id} item={l} write={fresh === l.id ? again + 1 : 0} typing={keys > 0} onPlace={(y) => places.current.set(l.id, y)} onLine={(n) => reveal(l.id, n)} onFocus={() => { at.current = l.id; }} onLabel={() => setLabel(l.id)} onMenu={() => setMenu(l.id)} onText={(text, undo) => put(st.view.project.lyrics.map((x) => (x.id === l.id ? { ...x, text } : x)), undo)} />)}
         <Pressable accessibilityRole="button" accessibilityLabel="Write here" onPress={write} style={{ flex: 1, minHeight: 140 }}>{!lyrics.length && <Txt style={{ fontSize: 22, fontWeight: '700', color: C.faint }}>Write your song</Txt>}</Pressable>
       </KeptScroll>
@@ -191,7 +197,7 @@ function LyricBox({ item, write, typing: open, onPlace, onLine, onFocus, onLabel
 const s = StyleSheet.create({
   bar: { height: 60, marginHorizontal: 8, marginBottom: 4, paddingHorizontal: 6, paddingBottom: 0, borderRadius: 30 }, pillsBox: { borderRadius: 22 }, earsBox: { borderRadius: 22 }, tight: { width: 36 }, smaller: { width: 35, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' }, flat: { height: 46, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }, small: { width: 44, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' }, transportFlat: { height: 46, paddingHorizontal: 0, paddingBottom: 0, gap: 0 }, side: { width: 54, paddingVertical: 4, alignItems: 'center', justifyContent: 'space-between' },
   head: { height: 56, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, tabs: { flexDirection: 'row', padding: 2, borderRadius: 21, backgroundColor: C.glass }, tab: { width: 52, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  writing: { height: 34, marginHorizontal: 12, marginBottom: 4, borderRadius: 17, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 9, backgroundColor: '#2A1212' }, fix: { height: 48, paddingLeft: 4, paddingRight: 12, flexDirection: 'row', alignItems: 'center' },
+  writing: { height: 34, marginHorizontal: 12, marginBottom: 4, borderRadius: 17, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 9, backgroundColor: '#2A1212' }, fix: { height: 48, borderRadius: 24, marginHorizontal: 8, marginBottom: 4, paddingLeft: 4, paddingRight: 12, flexDirection: 'row', alignItems: 'center' },
   punch: { flexShrink: 1, height: 36, borderRadius: 18, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: '#3A1616' }, ears: { height: 42, minWidth: 48, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 5 }, voice: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 6, flexDirection: 'row' }, pills: { flexDirection: 'row', padding: 2, borderRadius: 22, backgroundColor: C.glass }, pill: { width: 58, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' }, pillDot: { position: 'absolute', right: 10, top: 7, width: 7, height: 7, borderRadius: 4, backgroundColor: C.brand },
   transport: { height: 56, paddingHorizontal: 8, paddingBottom: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, rec: { width: 46, height: 46, borderRadius: 23, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' },
   adding: { height: 52, borderTopWidth: 1, borderColor: C.line }, sections: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14 }, section: { height: 34, borderRadius: 17, paddingLeft: 10, paddingRight: 13, flexDirection: 'row', alignItems: 'center', gap: 5 },

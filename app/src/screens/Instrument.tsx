@@ -74,7 +74,7 @@ export function InstrumentPage() {
         <View style={[side, { flexDirection: 'row', alignItems: 'center', height: 30 }]}><Txt lines={1} style={[u.grow, { fontSize: 12.5, color: taking >= 0 ? C.brand : C.soft, fontWeight: '600' }]}>{taking >= 0 ? 'Writing down what you play' : keys.length ? keys[0] : ins.name}</Txt><Bare icon="minus" size={16} label="An octave lower" disabled={octave <= -3} onPress={() => setOctave(octave - 1)} /><Txt style={{ fontSize: 12.5, fontWeight: '700', width: 30, textAlign: 'center' }}>{`C${3 + octave}`}</Txt><Bare icon="plus" size={16} label="An octave higher" disabled={octave >= 3} onPress={() => setOctave(octave + 1)} /></View>
         <Piano low={Math.max(0, Math.min(96, low))} whites={whites} color={color} height={wide ? 104 : 136} songKey={p.key} />
       </View>
-      {!wide && <View style={q.foot}>{foot}</View>}
+      {!wide && <View style={[q.foot, side]}>{foot}</View>}
       <Menu pop color={color} onClose={() => setMenu('')} items={menu === 'rate' ? ARP_RATES.map((x, i) => ({ label: x.name, on: f.rate === i, onPress: () => setF({ rate: i }) })) : menu === 'sound' ? [
         { label: 'The chosen clip', note: soundOfClip(v.regionId)?.name ?? 'Tap a clip in the song first', icon: 'cWave', disabled: !soundOfClip(v.regionId), onPress: () => { const x = soundOfClip(v.regionId)!; setIns({ ...samplerOf(x.asset.id, x.name, zone?.root ?? 60), zones: [{ ...ZONE, name: x.name, asset: x.asset.id, start: x.start, end: x.end }] }); } },
         { label: 'From the sound library', icon: 'folder', onPress: () => pickSound('Milli Sampler', (x) => setIns(x.drum ? { ...samplerOf('', x.name, 60), zones: [{ ...ZONE, name: x.name, drum: x.drum }] } : samplerOf(x.asset!, x.name, 60))) },

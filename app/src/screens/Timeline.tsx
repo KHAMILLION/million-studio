@@ -3,9 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { useEffect, useMemo, useRef, useState, useContext } from 'react';
-import { PanResponder, StyleSheet, View } from 'react-native';
+import { PanResponder, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
 import { crossed, findRegion, framesPerBar, framesPerBeat, loopOf, moveRegion, moveRegionTo, moveRegions, reachOf, regions, rejoin, snapLine, splitRegion, treatmentOf, trimRegion, type Loop, type Region } from '../edit';
+import { findBlock } from '../blocks';
 import { fxOn } from '../effects';
 import { targetOf } from '../lanes';
 import { soundTracks } from '../routes';
@@ -23,7 +24,7 @@ import { CLOCK_NAMES, clockIn, CLOCKS, RATE, type ClockKind } from '../ui/time';
 import { pullMixer } from '../ui/slide';
 import { gainText } from './ClipTool';
 import { Pinch, Playhead } from '../ui/song';
-import { BelowContext, Frost, Under } from '../ui/frost';
+import { AboveContext, BelowContext, Frost, Under } from '../ui/frost';
 import * as sc from '../ui/scene';
 import { useShapes } from '../ui/shapes';
 import { SongCanvas } from '../ui/SongCanvas';
@@ -150,12 +151,12 @@ const onPill = (x: number, takes: number): boolean => x > 0 && x < 54 + String(t
 
 export function Tracks() {
   const v = useStudio(), nav = useNav(), { width } = useScreen(), scale = v.zoom / RATE, middle = width / 2;
-  const [held, setHeld] = useState<Held | null>(null), [box, setBox] = useState<Box | null>(null), [scroll, setScroll] = useState(0), [full, setTall] = useState(400), below = useContext(BelowContext), tall = full - below, [across, setAcross] = useState(false), [trackMenu, setTrackMenu] = useState('');
+  const [held, setHeld] = useState<Held | null>(null), [box, setBox] = useState<Box | null>(null), [scroll, setScroll] = useState(0), [full, setTall] = useState(400), below = useContext(BelowContext), above = useContext(AboveContext), tall = full - below, [across, setAcross] = useState(false), [trackMenu, setTrackMenu] = useState('');
   // Groups and shared effects have no sound of their own, so they stand in the mixer and not here. They come last in the song, so a row is also the place of its track.
   const list = useMemo(() => soundTracks(v.project), [v.project]), rows = useMemo(() => list.map((t) => regions(v.project, t)), [v.project, list]);
   // The lines of a track stand right under it and move the next ones down.
   const linesOf = (t: Track): string[] => (v.lines[t.id] ?? []).filter((x) => targetOf(v.project, t, x)), tops: number[] = [];
-  let bottom = 0;
+  let bottom = above;
   for (const t of list) { tops.push(bottom); bottom += ROW + linesOf(t).length * LANE; }
   const act = useRef({ v, rows, scale, held, middle, tops, list }); act.current = { v, rows, scale, held, middle, tops, list };
 
@@ -293,9 +294,12 @@ export function Tracks() {
     v.fix && list.map((t, i) => t.id === v.fix!.trackId && sc.piece({ from: v.fix!.start, to: v.fix!.end, y: tops[i], h: ROW - 1, color: '#FF5A5A4D' })),
     !linesIn && sc.glow(C.brand),
   ), [p, rows, held, box, v.trackId, v.regionId, v.many, v.tool, v.fix, v.lines, seen, high]);
+  // A tool lies over the lower part of the song. What it works on comes up into sight.
+  const list1 = useRef<ScrollViewInstance>(null), turned = v.turning ? findBlock(p, v.turning) : null, workRow = turned ? list.findIndex((t) => t.id === turned.track.id) : v.tool ? chosenRow : -1, workTop = workRow < 0 ? -1 : tops[workRow] + (turned ? ROW + Math.max(0, linesOf(list[workRow]).indexOf(turned.block.target)) * LANE : 0), workHigh = turned ? LANE : ROW;
+  useEffect(() => { if (workTop < 0 || below < 120) return; const low = workTop + workHigh - (full - below) + 10, top = workTop - above - 10; if (scroll < low) list1.current?.scrollTo({ y: low, animated: true }); else if (scroll > top) list1.current?.scrollTo({ y: Math.max(0, top), animated: true }); }, [workTop, below]);
   return (
     <View style={s.area} onLayout={(e) => setTall(e.nativeEvent.layout.height)}>
-      <Under id="tracks" style={u.grow}><KeptScroll id={`song/${v.project.id}/tracks/`} scrollEnabled={!held && !across && need > tall} onScroll={(e) => setScroll(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} showsVerticalScrollIndicator={false} contentContainerStyle={{ height: high }}>
+      <Under id="tracks" style={u.grow}><KeptScroll list={list1} id={`song/${v.project.id}/tracks/`} scrollEnabled={!held && !across && need > tall} onScroll={(e) => setScroll(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} showsVerticalScrollIndicator={false} contentContainerStyle={{ height: high }}>
         <View style={{ height: high }} {...hands} accessible accessibilityLabel={`Timeline with ${list.length} tracks`}>
           {list.map((t, i) => <View key={t.id} pointerEvents="none" style={[s.row, { top: tops[i] }, t.id === v.trackId && { backgroundColor: tint(colorOfTrack(t), 0.13) }]} />)}
           <SongCanvas style={{ position: 'absolute', left: 0, right: 0, top: 0, height: high }} scene={look} />
@@ -305,15 +309,15 @@ export function Tracks() {
         </View>
       </KeptScroll>
       {linesIn && <SongCanvas style={StyleSheet.absoluteFill} scene={sc.glow(C.brand)} />}
-      <Playhead needed={!!chosen || !!v.tool || toolRow >= 0} under={p.parts?.length ? 4 : 0} /></Under>
+      <Playhead needed={!!chosen || !!v.tool || toolRow >= 0} under={above || (p.parts?.length ? 4 : 0)} /></Under>
       {empty && <View pointerEvents="box-none" style={[s.empty, { top: Math.min(tall - 170, bottom + 90) }]}><View style={u.pair}><Button label="Import a beat" icon="note" onPress={() => st.importFile()} /><Button label="Record" icon="mic" onPress={() => { if (!p.tracks.some((t) => t.role === 'voice')) st.addVoice(); st.set({ panel: 'voice' }); }} /></View></View>}
       {(chosen || many.size > 0) && !held && !box && !v.tool && (
-        <View style={[s.tools, { top: Math.max(4, toolsTop) }, clear]}>
+        <View style={[s.tools, { top: Math.max(above + 4, toolsTop) }, clear]}>
           <Frost of="tracks" corner={22} /><ClipButtons chosen={chosen} />
         </View>
       )}
       <DotTools top={(id, target) => { const i = list.findIndex((t) => t.id === id), k = i < 0 ? -1 : linesOf(list[i]).indexOf(target), y = (tops[i] ?? 0) + ROW + k * LANE - scroll; return k < 0 ? null : y + LANE + 50 < tall ? y + LANE + 4 : y - 48; }} />
-      {!chosen && !many.size && toolRow >= 0 && !held && !v.tool && <View style={[s.tools, { top: Math.max(4, toolsTop) }, clear]}><Frost of="tracks" corner={22} /><Tap label="Paste at the line" onPress={st.paste} style={s.paste}><Icon name="put" color={C.brand} /><Txt style={{ fontWeight: '600', fontSize: 14 }}>Paste</Txt></Tap></View>}
+      {!chosen && !many.size && toolRow >= 0 && !held && !v.tool && <View style={[s.tools, { top: Math.max(above + 4, toolsTop) }, clear]}><Frost of="tracks" corner={22} /><Tap label="Paste at the line" onPress={st.paste} style={s.paste}><Icon name="put" color={C.brand} /><Txt style={{ fontWeight: '600', fontSize: 14 }}>Paste</Txt></Tap></View>}
       {!empty && !v.tool && !v.block && !v.dot && !v.span && <View style={[s.bring, { bottom: 12 + below, borderRadius: 23 }]}><Frost of="tracks" corner={23} whole={C.glass} /><Round clear icon="note" label="Import a sound" size={46} onPress={() => st.importFile()} /></View>}
       <TrackMenu trackId={trackMenu} onClose={() => setTrackMenu('')} />
     </View>
@@ -440,7 +444,7 @@ export function BigLane({ height }: { height: number }) {
 }
 
 const s = StyleSheet.create({
-  area: { flex: 1, overflow: 'hidden' }, clock: { fontSize: 12.5, fontWeight: '600', fontVariant: ['tabular-nums'] }, clockBox: { position: 'absolute', left: 0, width: RULER_LEFT, top: 0, bottom: 0, paddingLeft: 14, justifyContent: 'center', backgroundColor: C.black }, clockPill: { width: 60, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0C0E0C' }, snap: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#161916' },
+  area: { flex: 1, overflow: 'hidden' }, clock: { fontSize: 12.5, fontWeight: '600', fontVariant: ['tabular-nums'] }, clockBox: { position: 'absolute', left: 0, width: RULER_LEFT, top: 0, bottom: 0, paddingLeft: 14, justifyContent: 'center' }, clockPill: { width: 60, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: C.pale }, snap: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: C.pale },
   ruler: { height: 36 }, rulerLane: { position: 'absolute', left: RULER_LEFT, right: 0, top: 0, bottom: 0, overflow: 'hidden' }, magnet: { position: 'absolute', right: 8, top: 4 },
   
   line: { position: 'absolute', left: 0, right: 0, height: LANE },
@@ -451,7 +455,7 @@ const s = StyleSheet.create({
   
   
   
-  add: { position: 'absolute', left: 12 }, addButton: { width: 48, height: 48, borderRadius: 14, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
+  add: { position: 'absolute', left: 12 }, addButton: { width: 48, height: 48, borderRadius: 16, backgroundColor: C.pale, alignItems: 'center', justifyContent: 'center' },
   
   tools: { position: 'absolute', right: 10, flexDirection: 'row', borderRadius: 22, paddingHorizontal: 4, height: 44, alignItems: 'center' }, toolsHere: { backgroundColor: C.glass, position: 'relative', left: 0, right: 0, top: 0, alignSelf: 'center' }, paste: { height: 44, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 }, empty: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 14 }, bring: { position: 'absolute', right: 14, bottom: 12 },
 });

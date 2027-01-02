@@ -11,7 +11,8 @@ import { beatsPerBar, tempoOf } from '../format';
 import { dropWarp, hearUnwarped, hearWarp, hitsIn, putWarp, shapeOf, uriOf } from '../making';
 import { studio, useStudio } from '../studio';
 import { placeName } from '../trail';
-import { KeptScroll, useKept } from '../ui/keep';
+import { Footed } from '../ui/Footed';
+import { useKept } from '../ui/keep';
 import { Num } from '../ui/Num';
 import { Button, Menu, MenuButton, Txt, u } from '../ui/parts';
 import { Icon } from '../ui/icons';
@@ -52,7 +53,7 @@ export function WarpPage() {
     <View style={u.grow}>
       <ToolTop title="Time Warp" help="warp" foot={foot}><Ready kind="warp" title="Time Warp" color={color} items={PULLS} groups={['Voice', 'Drums']} disabled={busy || !ready} play={{ on: v.heard === 'warp', toggle: () => void hearWarp(piece, k.marks, k.kind, k.own) }} now={PULLS.find((x) => JSON.stringify(x.pull) === JSON.stringify(k.pull) && (!x.kind || x.kind === k.kind))?.id}
         begin={() => { old.current = k; }} run={(x) => { const pull = x.pull, kind = x.kind ?? old.current?.kind ?? k.kind; change({ pull, kind, marks: pulled(pull) }); }} drop={() => { if (old.current) keep(old.current); }} own={(o) => ({ ...(o.data as { pull: Pull; kind: WarpKind }), id: o.id, name: o.name, note: '', group: 'Mine', own: true })} mine={() => ({ pull: k.pull, kind: k.kind })} /></ToolTop>
-      <KeptScroll id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 4, paddingBottom: 18, gap: 16 }}>
+      <Footed foot={!wide && foot} id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 4, paddingBottom: 18, gap: 16 }}>
         <View style={side}><Wave name="The clip. Hold to add a line" height={140} shape={drawn} length={piece.length} color={color} lines={lines} at={after >= 0 ? after / slow : before} marks={k.marks.map((m, i) => ({ at: m.to, label: `Line ${i + 1}${Math.abs(m.to - m.at) > 24 ? ', moved' : ''}`, on: i === at, moved: Math.abs(m.to - m.at) > 24 }))}
           onTap={() => setAt(-1)} onHold={(x) => change({ marks: addMark(k.marks, x, piece.length) })} onMark={(i) => setAt(i === at ? -1 : i)} onPull={(i, x, done) => { if (!pulls.current) pulls.current = k.marks; const near = lines.reduce((b, l) => (Math.abs(l.at - x) < Math.abs(b - x) ? l.at : b), Infinity), to = Math.abs(near - x) < Math.min(step * 0.18, 1400) ? near : x; change({ marks: pullMark(k.marks, i, to, piece.length) }); setAt(i); if (done) pulls.current = null; }} /></View>
         <View style={[side, { flexDirection: 'row', gap: 6, alignItems: 'center', marginTop: -10, flexWrap: 'wrap' }]}>
@@ -69,8 +70,7 @@ export function WarpPage() {
           {k.own ? <View style={{ flexDirection: 'row', alignItems: 'center' }}><Txt style={[u.grow, { fontSize: 13.5, fontWeight: '600' }]}>Its own tempo</Txt><Num name="Its own tempo" show={`${k.own} BPM`} text={String(k.own)} onSet={(n) => change({ own: Math.max(40, Math.min(240, Math.round(n * 10) / 10)) })} /><Small name="Find it" onPress={() => void st.run('Finding the tempo', async () => { const r = await engine.tempo(uriOf(piece.asset)); if (r.bpm > 0) change({ own: Math.round(r.bpm * 10) / 10 }); else st.say('It has no steady beat'); })} /></View> : null}
           <Txt style={{ fontSize: 12.5, color: C.soft, lineHeight: 18 }}>{k.own ? (Math.abs(slow - 1) < 0.001 ? `The song is in ${bpm} BPM too. Change the tempo of the song and this clip goes along` : `From ${k.own} to ${bpm} BPM. ${(total / 48000).toFixed(1)} s instead of ${(piece.length / 48000).toFixed(1)} s`) : 'The clip gets the tempo of the song, and keeps it when you change that'}</Txt>
         </View>
-      </KeptScroll>
-      {!wide && foot}
+      </Footed>
       <Menu pop color={color} onClose={() => setAside(false)} items={aside ? [{ label: 'Hear it with the song', icon: 'play', disabled: !piece.made, onPress: () => { st.hushSound(); st.seek(f.region.start); void st.play(); } }, { label: 'Another clip of this track', icon: 'right', disabled: regions(p, f.track).length < 2, onPress: () => { const all = regions(p, f.track), i = all.findIndex((r) => r.id === f.region.id); st.set({ regionId: all[(i + 1) % all.length].id }); } }, { label: 'Take the warp off', note: 'Back to the first sound', icon: 'undo', line: true, disabled: !piece.made, onPress: () => { keep(null); dropWarp(f.region.id); } }] : null} />
     </View>
   );

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PanResponder, StyleSheet, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
@@ -23,6 +23,7 @@ import { Num } from '../ui/Num';
 import { KeptScroll, useKept } from '../ui/keep';
 import { Hold } from '../ui/Hold';
 import { Pages, Pills } from '../ui/swipe';
+import { AboveContext, BelowContext, Frost, Under } from '../ui/frost';
 import { C } from '../ui/theme';
 import { useBelow } from './Bottom';
 import { PartsMenu } from './SongParts';
@@ -168,13 +169,14 @@ function AboutPart() {
 
 // ---- The pages ----
 
-function Tabs({ items, at, onGo }: { items: string[]; at: number; onGo: (i: number) => void }) {
-  return <Pills line style={s.tabs} value={items[at]} onPick={(x) => { engine.feel(); onGo(items.indexOf(x)); }} items={items.map((x) => ({ id: x, label: x, style: { height: 42, justifyContent: 'center' }, face: (on) => <Txt style={{ fontSize: 16, fontWeight: '700', color: on ? C.white : 'rgba(255,255,255,0.6)' }}>{x}</Txt> }))} />;
+function Tabs({ items, at, onGo, low }: { low?: boolean; items: string[]; at: number; onGo: (i: number) => void }) {
+  return <Pills line style={[s.tabs, low && { marginBottom: 0 }]} value={items[at]} onPick={(x) => { engine.feel(); onGo(items.indexOf(x)); }} items={items.map((x) => ({ id: x, label: x, style: { height: 42, justifyContent: 'center' }, face: (on) => <Txt style={{ fontSize: 16, fontWeight: '700', color: on ? C.white : 'rgba(255,255,255,0.6)' }}>{x}</Txt> }))} />;
 }
 const PARTS: Page[] = ['', 'recording', 'engine'];
 export function StudioSettings({ onEdge }: { onEdge?: (by: -1 | 1) => void }) {
-  const v = useStudio(), st = studio(), at = Math.max(0, PARTS.indexOf(v.page)), go = (i: number) => st.set({ page: PARTS[i] });
-  return <View style={u.grow}><Tabs items={['Song', 'Recording', 'Audio Engine']} at={at} onGo={go} /><Pages at={at} count={3} onGo={go} onEdge={onEdge && ((by) => { if (by < 0) onEdge(by); })}><KeptScroll key={at} id={`studio/settings//////${at}`} showsVerticalScrollIndicator={false} contentContainerStyle={s.page}>{at === 0 ? <SongPart /> : at === 1 ? <RecordingPart inside /> : <EnginePart inside />}</KeptScroll></Pages></View>;
+  const v = useStudio(), st = studio(), at = Math.max(0, PARTS.indexOf(v.page)), go = (i: number) => st.set({ page: PARTS[i] }), above = useContext(AboveContext), below = useContext(BelowContext);
+  // The three names stand on the glass as well, and the page goes on under both.
+  return <View style={u.grow}><View style={{ position: 'absolute', left: 0, right: 0, top: above, zIndex: 2 }}>{above > 0 && <Frost of="settings" corner={0} lens={0} whole={C.black} />}<Tabs items={['Song', 'Recording', 'Audio Engine']} at={at} onGo={go} low /></View><Under id="settings" style={u.grow}><Pages at={at} count={3} onGo={go} onEdge={onEdge && ((by) => { if (by < 0) onEdge(by); })}><KeptScroll key={at} id={`studio/settings//////${at}`} showsVerticalScrollIndicator={false} contentContainerStyle={[s.page, { paddingTop: above + 52, paddingBottom: 20 + below }]}>{at === 0 ? <SongPart /> : at === 1 ? <RecordingPart inside /> : <EnginePart inside />}</KeptScroll></Pages></Under></View>;
 }
 export function Settings({ onEdge }: { onEdge?: (by: -1 | 1) => void }) {
   const [at, setAt] = useKept('screen/settings//at', 0), below = useBelow();

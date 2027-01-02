@@ -13,7 +13,8 @@ import { BEAT_GROUPS, beatNotes, BEATS, DRUMS, inOrder, KITS, MOST_PART_BARS, ne
 import { studio, useStudio } from '../studio';
 import { placeName } from '../trail';
 import { Pads, useHands, useRound } from '../ui/hands';
-import { KeptScroll, useKept } from '../ui/keep';
+import { Footed } from '../ui/Footed';
+import { useKept } from '../ui/keep';
 import { anchorAt, Bare, Menu, MenuButton, Tap, Txt, u } from '../ui/parts';
 import { Icon } from '../ui/icons';
 import { Ready } from '../ui/Ready';
@@ -71,7 +72,7 @@ export function DrumsPage() {
         <Bare icon="undo" size={18} label="Undo in the beat" disabled={!past.current.length} onPress={() => { const was = past.current.pop(); if (was) keep({ clip: kept?.clip ?? '', part: was }); draw((n) => n + 1); }} />
         <View style={{ flexDirection: 'row', height: 34, borderRadius: 17, backgroundColor: C.chip, padding: 3 }}>{([['steps', 'Steps'], ['pads', 'Pads']] as const).map(([id, name]) => <Tap key={id} label={name} on={view === id} onPress={() => { engine.feel(); setView(id); }} style={{ paddingHorizontal: 13, borderRadius: 14, justifyContent: 'center', backgroundColor: view === id ? C.white : 'transparent' }}><Txt style={{ fontSize: 12.5, fontWeight: '700', color: view === id ? C.black : C.white }}>{name}</Txt></Tap>)}</View>
       </View>
-      <KeptScroll id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 4, paddingBottom: 18, gap: 14 }}>
+      <Footed foot={!wide && foot} id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 4, paddingBottom: 18, gap: 14 }}>
         <View style={[side, { flexDirection: 'row', alignItems: 'center', gap: 5 }]}>{Array.from({ length: Math.min(part.bars, 8) }, (_, i) => i + Math.floor(bar / 8) * 8).filter((i) => i < part.bars).map((i) => <Tap key={i} label={`Bar ${i + 1}`} on={i === bar} onPress={() => { engine.feel(); setBarAt(i); }} onLongPress={(x, y) => { setBarAt(i); anchorAt(x, y); setMenu('bar'); }} style={{ flex: 1, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: i === bar ? C.white : C.chip }}><Txt style={{ fontSize: 12, fontWeight: '700', color: i === bar ? C.black : C.white }}>{i + 1}</Txt>{step >= 0 && Math.floor(step / per) === i && <View style={{ position: 'absolute', bottom: 3, width: 14, height: 3, borderRadius: 2, backgroundColor: i === bar ? '#2E7D00' : C.brand }} />}</Tap>)}<Bare icon="minus" size={15} label="One bar less" disabled={part.bars < 2} onPress={() => change(setBars(part, part.bars - 1))} /><Bare icon="plus" size={15} label="One bar more" disabled={part.bars >= MOST_PART_BARS} onPress={() => change(setBars(part, part.bars + 1))} /></View>
         {view === 'steps' ? <View style={side}>{rows.map((i) => { const list = signs.get(i) ?? []; return <Steps key={i} name={zoneOf(i)!.name} pad={i} notes={list} sign={list.map((n) => `${n.at},${n.vel}`).join()} from={bar * per} per={per} color={color} at={step} on={i === pad} onStep={put} onHold={(a, s, x, y) => { setPad(a); anchorAt(x, y); setMenu({ pad: a, step: s }); }} onName={(a) => { engine.feel(); setPad(a); engine.press(PAD0 + a, 0.9); }} />; })}
           <View style={{ flexDirection: 'row', marginTop: 8 }}><Small name={all ? 'Only the used ones' : 'All 16 sounds'} onPress={() => setAll(!all)} /></View></View>
@@ -89,8 +90,7 @@ export function DrumsPage() {
           <Row name="Human" note="A little beside the beat, and not all equally loud" color={color} value={part.human} rest={0} show={(x) => `${Math.round(x * 100)}%`} onDone={(human) => change({ human })} />
           <View style={{ flexDirection: 'row', alignItems: 'center' }}><Txt style={{ fontSize: 13.5, fontWeight: '600', flex: 1 }}>Times over in the song</Txt><Bare icon="minus" size={16} label="Fewer times" disabled={part.over < 2} onPress={() => change({ over: part.over - 1 })} /><Num name="Times over" show={String(part.over)} text={String(part.over)} onSet={(n) => change({ over: Math.max(1, Math.min(32, Math.round(n))) })} style={{ width: 30, alignItems: 'center' }} /><Bare icon="plus" size={16} label="More times" disabled={part.over >= 32} onPress={() => change({ over: part.over + 1 })} /></View>
         </View>
-      </KeptScroll>
-      {!wide && foot}
+      </Footed>
       <Menu pop color={color} title={cell ? `${zoneOf(cell.pad)?.name}, step ${(cell.step % per) + 1}` : menu === 'bar' ? `Bar ${bar + 1}` : undefined} onClose={() => setMenu(null)} items={cell ? [
         { label: 'Soft', on: now[0]?.vel <= 0.5, onPress: () => setNow(0.42) }, { label: 'Normal', on: now[0]?.vel > 0.5 && now[0]?.vel < 0.95, onPress: () => setNow(0.8) }, { label: 'Loud', on: now[0]?.vel >= 0.95, onPress: () => setNow(1) },
         ...[2, 3, 4].map((n, i) => ({ label: `${n} times quickly`, icon: 'loop' as const, line: i === 0, on: now.length === n, onPress: () => setNow(now[0]?.vel ?? 0.8, now.length === n ? 1 : n) })), { label: 'Take it out', icon: 'trash', line: true, disabled: !now.length, onPress: () => setNow(0) },

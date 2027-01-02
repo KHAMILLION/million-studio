@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Animated, Easing, PanResponder, StyleSheet, View } from 'react-native';
 
 import { studio } from '../studio';
@@ -45,26 +45,30 @@ export function SlidePanel({ children, under }: { children: ReactNode; under: Re
 // ---- The mixer ----
 
 const mixerX = new Animated.Value(0);
-let pulled = false;
+let pulled = false, covers = false;
+const told = new Set<() => void>(), cover = (on: boolean) => { if (on === covers) return; covers = on; told.forEach((f) => f()); };
+/** Does the mixer lie over all of the song, and stand still? Then nobody has to draw what is under it again and again. */
+export const useCovered = (): boolean => useSyncExternalStore((f) => { told.add(f); return () => { told.delete(f); }; }, () => covers);
 /** The studio's side of the gesture: a finger pulls the mixer in from the left. */
 export const pullMixer = {
-  start: (width: number) => { pulled = true; mixerX.setValue(-width); studio().set({ mixer: true, regionId: '' }); },
+  start: (width: number) => { pulled = true; cover(false); mixerX.setValue(-width); studio().set({ mixer: true, regionId: '' }); },
   move: (dx: number, width: number) => mixerX.setValue(Math.min(0, dx - width)),
-  end: (dx: number, vx: number, width: number) => { pulled = false; if (dx > width * 0.25 || vx > 0.5) go(mixerX, 0); else go(mixerX, -width, () => studio().set({ mixer: false })); },
+  end: (dx: number, vx: number, width: number) => { pulled = false; if (dx > width * 0.25 || vx > 0.5) go(mixerX, 0, () => cover(true)); else go(mixerX, -width, () => studio().set({ mixer: false })); },
 };
 export function SlideMixer({ children }: { children: ReactNode }) {
   const { width } = useScreen();
-  useEffect(() => { if (!pulled) { mixerX.setValue(-width); go(mixerX, 0); } }, [width]);
+  useEffect(() => { if (!pulled) { mixerX.setValue(-width); go(mixerX, 0, () => cover(true)); } return () => cover(false); }, [width]);
   const hands = useMemo(() => PanResponder.create({
     // Sliders and lifted strips keep their own finger; everything else can swipe the mixer away.
     onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
     onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: () => cover(false),
     onPanResponderMove: (_, g) => mixerX.setValue(g.dx),
-    onPanResponderRelease: (_, g) => { if (Math.abs(g.dx) > width * 0.25 || Math.abs(g.vx) > 0.5) go(mixerX, g.dx < 0 ? -width : width, () => studio().set({ mixer: false })); else go(mixerX, 0); },
-    onPanResponderTerminate: () => go(mixerX, 0),
+    onPanResponderRelease: (_, g) => { if (Math.abs(g.dx) > width * 0.25 || Math.abs(g.vx) > 0.5) go(mixerX, g.dx < 0 ? -width : width, () => studio().set({ mixer: false })); else go(mixerX, 0, () => cover(true)); },
+    onPanResponderTerminate: () => go(mixerX, 0, () => cover(true)),
   }).panHandlers, [width]);
   return <Animated.View {...hands} style={[StyleSheet.absoluteFill, { transform: [{ translateX: mixerX }] }]}>{children}</Animated.View>;
 }
-export const closeMixer = (width: number) => go(mixerX, -width, () => studio().set({ mixer: false }));
+export const closeMixer = (width: number) => { cover(false); go(mixerX, -width, () => studio().set({ mixer: false })); };
 
 const s = StyleSheet.create({ panel: { ...StyleSheet.absoluteFill, backgroundColor: C.black } });

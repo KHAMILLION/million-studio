@@ -96,6 +96,7 @@ class MillionEngineModule : Module() {
     View(SongCanvas::class) {
       Prop("scene") { view: SongCanvas, text: String -> view.scene(text) }
       Prop("curves") { view: SongCanvas, text: String -> view.curves(text) }
+      Prop("still") { view: SongCanvas, on: Boolean -> view.still(on) }
     }
     View(GlassUnder::class) { Prop("name") { view: GlassUnder, name: String -> view.name(name) } }
     View(GlassPane::class) {

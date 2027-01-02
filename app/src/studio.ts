@@ -518,6 +518,7 @@ export class Studio {
   private move(id: string, target: string, value: number, live: boolean): boolean {
     const key = `${id}/${target}`, p = this.view.project, t = L.holderOf(p, id), g = L.targetOf(p, t, target);
     if (!t || !g) return false;
+    this.touched.set(id, target);
     if (this.moves?.key === key || (this.view.writing && this.view.mode === 'playing')) { this.write(id, t, g, value, live); return true; }
     const points = L.pointsOf(t, target), laid = !points.length && !!t.blocks?.some((b) => b.target === target) && !g.step;
     if (!points.length && !laid) return false;
@@ -693,6 +694,8 @@ export class Studio {
   toggleWriting = (): void => { engine.feel('press'); if (this.view.writing) { this.closeMoves(); this.unlatch(this.now()); this.layPlayed(); } this.set({ writing: !this.view.writing }); };
   // ---- A piece of a line ----
   setPen = (pen: View['pen']): void => { engine.feel(); this.set({ pen: this.view.pen === pen ? '' : pen, dot: null, span: null }); };
+  /** The knob of each track that was turned last. It stands first where a line is chosen. */
+  touched = new Map<string, string>();
   /** What is chosen: the line, and the piece of it. */
   spanned = (): { track: Track; g: L.Target; points: AutomationPoint[]; s: L.Span } | null => {
     const s = this.view.span, p = this.view.project, track = s ? L.holderOf(p, s.trackId) : undefined, g = s ? L.targetOf(p, track, s.target) : undefined;

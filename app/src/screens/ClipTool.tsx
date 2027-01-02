@@ -14,6 +14,7 @@ import { Num } from '../ui/Num';
 import { Icon, type IconName } from '../ui/icons';
 import { AskName, Bare, Menu, MenuButton, Slider, Tap, Txt, u } from '../ui/parts';
 import { Ready } from '../ui/Ready';
+import { Frost } from '../ui/frost';
 import { C, colorOfTrack } from '../ui/theme';
 import { lengthText, RATE } from '../ui/time';
 
@@ -47,7 +48,7 @@ export function ClipTool() {
     return <View style={s.fade}><Txt style={{ width: 62, fontSize: 14, fontWeight: '600' }}>{label}</Txt><Slider big label={label} value={Math.min(frames, most)} max={most} rest={0} text={k.show(frames / RATE)} color={color} onChange={(f) => set(f, true)} onDone={(f) => set(f, false)} /><Num plain name={label} show={k.show(frames / RATE)} text={(frames / RATE).toFixed(2)} note="In seconds" onSet={(n) => set(Math.max(0, Math.min(most, n * RATE)), false)} style={s.fadeText} /><MenuButton label={`Shape of ${label.toLowerCase()}: ${SHAPES.find((x) => x.id === shapes[end])?.name}`} onPress={() => setShaping(end)} style={s.shape}><Icon name={SHAPES.find((x) => x.id === shapes[end])?.icon ?? 'cLinear'} size={18} color={color} /></MenuButton></View>;
   };
   return (
-    <View style={s.box}>
+    <View style={s.box}><Frost of="song" corner={24} />
       <View style={s.line}>{t.working >= 0 && <View style={{ height: 2, width: `${Math.max(3, t.working * 100)}%`, backgroundColor: color }} />}</View>
       <View style={s.top}>
         <Bare icon="x" label="Put it back" onPress={st.cancelTool} />
@@ -76,7 +77,7 @@ export function ClipTool() {
   );
 }
 const s = StyleSheet.create({
-  box: { backgroundColor: '#121412', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 6, overflow: 'hidden' }, line: { height: 2 }, top: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, height: 52 }, words: { flex: 1, alignItems: 'center' }, note: { fontSize: 12, color: C.soft, marginTop: 1 },
+  box: { borderRadius: 24, marginHorizontal: 6, marginBottom: 4, paddingBottom: 6, overflow: 'hidden' }, line: { height: 2 }, top: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, height: 52 }, words: { flex: 1, alignItems: 'center' }, note: { fontSize: 12, color: C.soft, marginTop: 1 },
   done: { width: 40, height: 40, borderRadius: 20, marginHorizontal: 4, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' }, value: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, height: 38 }, number: { fontSize: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
   quick: { flexDirection: 'row', gap: 6, paddingHorizontal: 14, paddingTop: 2, paddingBottom: 4 }, quickOne: { flex: 1, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip }, shape: { width: 38, height: 40, alignItems: 'center', justifyContent: 'center', marginRight: -10 },
   chip: { height: 32, borderRadius: 16, paddingHorizontal: 13, justifyContent: 'center', backgroundColor: C.chip }, chipText: { fontSize: 13, fontWeight: '600' }, row: { flexDirection: 'row', alignItems: 'center', paddingLeft: 6, paddingRight: 12, height: 54 }, step: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }, sign: { fontSize: 25, lineHeight: 30 },

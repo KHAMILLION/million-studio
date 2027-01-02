@@ -58,7 +58,7 @@ export function MoveTool() {
   const slide = (label: string, value: number, text: string, on: (x: number, now: boolean) => void, rest?: number) => <View style={s.slide}><Txt style={s.word}>{label}</Txt><View style={u.grow}><Slider label={label} value={value} rest={rest} color={color} text={text} onChange={(x) => on(x, true)} onDone={(x) => on(x, false)} /></View><Txt style={s.number}>{text}</Txt></View>;
   const steps = m.steps ?? PATTERN;
   return (
-    <View style={s.box}>
+    <View style={s.box}><Frost of="song" corner={24} />
       <View style={s.top}>
         <Bare icon="x" label="Put it back" onPress={() => { const old = was.current && findBlock(was.current, id); if (old && old.block !== f.block) st.blocks(changeBlock(st.view.project, id, { move: old.block.move, points: old.block.points }), 'Put a movement back'); st.set({ turning: '' }); }} />
         <View style={{ flex: 1, alignItems: 'center' }}><Txt lines={1} style={{ fontSize: 15, fontWeight: '700' }}>{f.block.name ?? 'Movement'}</Txt><Txt lines={1} style={{ fontSize: 12, color: C.soft }}>{[g?.group, g?.name].filter(Boolean).join(', ')}</Txt></View>
@@ -165,7 +165,7 @@ export const clearBlocks = (p: Project, t: Track, target: string): Project => bl
 
 
 const s = StyleSheet.create({
-  box: { backgroundColor: '#121412', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 8, overflow: 'hidden' }, top: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, height: 52 }, done: { width: 40, height: 40, borderRadius: 20, marginHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
+  box: { borderRadius: 24, marginHorizontal: 6, marginBottom: 4, paddingBottom: 8, overflow: 'hidden' }, top: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, height: 52 }, done: { width: 40, height: 40, borderRadius: 20, marginHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
   row: { gap: 6, paddingHorizontal: 12, paddingBottom: 8 }, chip: { minWidth: 46, minHeight: 36, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 5, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip },
   slide: { height: 42, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16 }, word: { width: 52, fontSize: 13, fontWeight: '600' }, number: { width: 42, fontSize: 13, fontWeight: '700', textAlign: 'right', fontVariant: ['tabular-nums'] }, last: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 12, paddingTop: 6 },
   steps: { height: 46, flexDirection: 'row', gap: 5, paddingHorizontal: 14, paddingBottom: 8 }, step: { flex: 1, justifyContent: 'flex-end', borderRadius: 6, backgroundColor: C.chip, paddingHorizontal: 3, paddingBottom: 2 },
