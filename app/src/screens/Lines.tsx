@@ -214,7 +214,7 @@ export const LaneView = memo(function LaneView({ track, target, scale, top = 0, 
     live?.points && live.at !== undefined && live.at >= 0 && sc.tag(live.points[live.at].frame, y(live.points[live.at].value) > 34 ? y(live.points[live.at].value) - 32 : y(live.points[live.at].value) + 12, 72, 22, g.show(live.points[live.at].value)),
   );
   return (
-    <View {...hands} accessible accessibilityLabel={`Line of ${g.name}, ${track.name}. ${points.length} points${blocksOf(track, target).length ? `, ${blocksOf(track, target).length} blocks` : ''}`} style={[s.lane, { top }]}>
+    <View {...hands} accessible accessibilityLabel={`Line of ${g.name}, ${track.name}. ${points.length} points${blocksOf(track, target).length ? `, ${blocksOf(track, target).length} block${blocksOf(track, target).length > 1 ? 's' : ''}` : ''}`} style={[s.lane, { top }]}>
       <SongCanvas style={StyleSheet.absoluteFill} scene={look} />
     </View>
   );

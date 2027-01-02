@@ -179,8 +179,8 @@ def screenshots():
     a, b = bounds("Lyrics"), bounds("Advanced"); adb("shell", "input", "swipe", str((a[0] + a[2]) // 2), str((a[1] + a[3]) // 2), str((b[0] + b[2]) // 2), str((a[1] + a[3]) // 2), "500"); time.sleep(2); shot("7-advanced")
     note("Sliding along the menu opens Advanced", bounds("Vocal Align") != (0, 300, 1080, 1500))
     step("7-automation", "Automation"); tap("Add a line"); tap("Vocal", last=True); step("7-automation-knobs", "Volume", last=True); lane = bounds("Line of Volume, Vocal. 0 points")
-    for x, y in ((420, 30), (520, 100), (600, 40)): adb("shell", "input", "tap", str(x), str(lane[1] + y)); time.sleep(1.5); print("      " + named("Line of Volume"))
-    shot("7-automation-points"); note("Taps put points on a line", bounds("Line of Volume, Vocal. 3 points") != (0, 300, 1080, 1500)); tap("Back")
+    for x, y in ((420, 50), (520, 100), (600, 50)): adb("shell", "input", "tap", str(x), str(lane[1] + y)); time.sleep(1.5); print("      " + named("Line of Volume"))
+    shot("7-automation-points"); note("Taps put points on a line", named("Line of Volume, Vocal.").startswith("Line of Volume, Vocal. 3 points")); tap("Back")
     step("7-routing", "Routing"); tap("Add a group or a shared effect"); step("7-routing-add", "Group", last=True); tap("Add a group or a shared effect"); step("7-routing-shared", "Shared reverb"); tap("Back")
     for x in ("Vocal Align", "Time FX", "Mix Snapshots"): find(x); step("7-" + x.lower().replace(" ", "-"), x); tap("Back")
     tap("Settings"); down(1100, 200); down(1100, 200); step("7-parts", "Song parts"); step("7-parts-verse", "Verse", last=True); tap("Tracks"); a = bounds("Timeline with 1 tracks"); adb("shell", "input", "tap", str((a[0] + a[2]) // 2 + 60), str(a[1] + 60)); time.sleep(1); tap("More for this clip"); step("7-line-again", "Sing one line again", 3); tap("Record. Hold for the ways to record", 7); shot("7-line-recording"); time.sleep(5); shot("7-line-done"); tap("Done"); step("7-mixer-groups", "Mixer"); tap("Mixer")
@@ -318,9 +318,9 @@ def tools():
     find("Mix Snapshots"); tap("Mix Snapshots"); tap("Keep this mix"); shot("14-mixes"); tap("Back")
     find("Arranger"); tap("Arranger"); tap("New part"); tap("Verse", last=True); tap("New part"); tap("Chorus", last=True); shot("14-arranger"); tap("Back")
     # A line in the song: two points, and the tools of one of them.
-    tap("Tracks"); tap("Mixer"); begins("Options for "); tap("Automation", 3); lane = bounds(named("Line of "))
-    for px, py in ((250, 40), (520, 100)): adb("shell", "input", "tap", str(px), str(lane[1] + py)); time.sleep(1.5)
-    adb("shell", "input", "tap", "250", str(lane[1] + 40)); time.sleep(1.5); shot("14-point"); note("A tap on a point opens its tools", there("More for this point"))
+    tap("Tracks"); tap(named("Back to where you were")); tap(named("Back to where you were")); tap("Mixer"); begins("Options for "); tap("Automation", 3); lane = bounds(named("Line of "))
+    for px, py in ((420, 50), (560, 100)): adb("shell", "input", "tap", str(px), str(lane[1] + py)); time.sleep(1.5)
+    adb("shell", "input", "tap", "420", str(lane[1] + 50)); time.sleep(1.5); shot("14-point"); note("A tap on a point opens its tools", there("More for this point"))
     begins("Curve: "); shot("14-curves"); tap("Smooth"); shot("14-curved"); tap("More for this point"); shot("14-point-more"); adb("shell", "input", "keyevent", "BACK"); time.sleep(1)
     tap("Mixer"); tap("Options for the whole song"); tap("Level history", 10); shot("14-levels"); tap("Back")
     tap("Settings"); tap("Recording"); shot("14-recording"); adb("shell", "input", "swipe", "360", "1100", "360", "300", "600"); time.sleep(2); tap("Input level", 5); shot("14-input-level"); tap("Back")
@@ -355,7 +355,7 @@ def sounds():
         along(group)
         for x in names: find(x); tap(x, 4); shot("18-" + x[6:].lower()); tap("Remove " + x, 2); tap("Add effect", 3); along(group)
     adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Show " + last, 2); tap("Presets for " + last, 3); shot("17-presets"); tap("Slow tide"); note("A ready setting is put on and kept", tap("Done"))
-    tap("Back"); tap("Close panel"); tap("Advanced"); tap("Automation"); tap(named("Presets for Moves for "), 3); shot("17-moves"); tap("Last word of every line", 3); shot("17-moves-on"); note("A ready move draws its line", tap("Done") and there("Goes in")); tap("Tracks")
+    tap("Back"); tap("Close panel"); tap("Advanced"); tap("Automation"); tap("Movements", 3); shot("17-moves"); tap("Last word of every line", 3); shot("17-moves-on"); note("A ready move draws its line", tap("Done") and there("Goes in")); tap("Tracks")
     # What our own copy in Google Drive looks like when it is opened from there: the song without its sounds.
     script = """import { createProject, serialiseProject } from './app/src/format.ts'; process.stdout.write(serialiseProject({ ...createProject('Out of Drive'), id: 'drive1' }))"""
     open("build/drive.million", "w").write(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True).stdout)
