@@ -32,8 +32,8 @@ export function clip(p: Project, r: Region, x: { y: number; h: number; bar: numb
   const waves = r.clips.flatMap((c) => { const file = knownShape(p, c.asset); return file ? [file, c.sourceStartFrame, c.startFrame, c.lengthFrames, Math.pow(10, c.gainDb / 20)] : []; });
   return put('clip', r.start, r.end, x.y, x.h, x.bar, x.body, x.color, x.ink, x.wave, !!x.chosen, !!x.lifted, r.takes > 1 ? `${r.takes} takes` : '', x.name, x.about, r.group.fadeInFrames, r.group.fadeOutFrames, x.stick ?? 6, `${shapeNumber(r.group.fadeInShape)},${shapeNumber(r.group.fadeOutShape)}`, ...waves);
 }
-/** `points`: frame, height, and 1 when it stays there until the next one. It goes on to both sides. */
-export const line = (points: [number, number, number][], color: string, thick: number): string => put('line', points.map(([f, y, hold]) => `${Math.round(f)},${Math.round(y * 10) / 10},${hold}`).join(), color, thick, false);
+/** `points`: frame, height, and 1 when it stays there until the next one. It goes on to both sides, unless it `ends` with its points. */
+export const line = (points: [number, number, number][], color: string, thick: number, ends = false): string => put('line', points.map(([f, y, hold]) => `${Math.round(f)},${Math.round(y * 10) / 10},${hold}`).join(), color, thick, ends);
 export const dot = (at: number, y: number, r: number, color: string, edge?: string, thick = 0): string => put('dot', at, y, r, color, edge, thick);
 export const tag = (at: number, y: number, wide: number, high: number, name: string): string => put('tag', at, y, wide, high, name);
 export const bars = (p: Project, color: string): string => put('bars', framesPerBar(p), color);

@@ -61,7 +61,7 @@ export function Ready<T extends ReadyItem>(props: Props<T>) {
   </>;
 }
 const seek = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
-function ReadyList<T extends ReadyItem>({ kind, title, items, groups, now, color = C.brand, put, what = 'Chose a preset', after, run, drop, play, above, own, mine, face, onClose }: Props<T> & { onClose: () => void }) {
+export function ReadyList<T extends ReadyItem>({ kind, title, items, groups, now, color = C.brand, put, what = 'Chose a preset', after, run, drop, play, above, own, mine, face, onClose }: Props<T> & { onClose: () => void }) {
   const v = useStudio(), st = studio(), { height, width, wide } = useScreen(), side = wide ? Math.max(0, (width - 620) / 2) : 0, { bottom } = useSafeAreaInsets(), come = useComing(COMING), [group, setGroup] = useKept(`ready/${kind}`, 'All'), [find, setFind] = useState<string | null>(null);
   const [on, setOn] = useState(now ?? ''), [tried, setTried] = useState(false), [naming, setNaming] = useState<{ id: string; text: string } | null>(null), [menu, setMenu] = useState<T | null>(null), over = useRef(false);
   const kept = own ? st.ownOf(kind).map(own) : [], all = [...kept, ...items], loved = v.settings.loved ?? [], star = (x: T) => `${kind}:${x.id}`;
@@ -76,7 +76,7 @@ function ReadyList<T extends ReadyItem>({ kind, title, items, groups, now, color
   return (
     <Layer onBack={() => close(true)}>
       <Pressable style={StyleSheet.absoluteFill} onPress={() => close(true)} accessibilityLabel="Close presets" />
-      <Animated.View style={[s.sheet, { left: side, right: side, height: Math.round(height * (wide ? 0.86 : find !== null ? 0.9 : 0.58)), paddingBottom: bottom, transform: [{ translateY: come.interpolate({ inputRange: [0, 1], outputRange: [height * 0.4, 0] }) }] }]}><Frost corner={26} />
+      <Animated.View style={[s.sheet, { left: side, right: side, height: Math.round(height * (wide ? 0.86 : find !== null ? 0.9 : 0.58)), paddingBottom: bottom, transform: [{ translateY: come.interpolate({ inputRange: [0, 1], outputRange: [height * 0.4, 0] }) }] }]}><Frost corner={26} soft={26} tint="rgba(24,28,24,0.84)" />
         <View style={s.top}>
           <Bare icon="x" label={tried ? 'Put it back' : 'Close'} onPress={() => close(false)} />
           <Txt lines={1} style={s.title}>{title}</Txt>

@@ -13,7 +13,7 @@ import { studio, useStudio } from '../studio';
 import { placeName } from '../trail';
 import { HelpMark } from '../ui/HelpMark';
 import { Icon } from '../ui/icons';
-import { KeptScroll } from '../ui/keep';
+import { Footed } from '../ui/Footed';
 import { AskName, Bare, Button, Dots, Menu, MenuButton, Tap, Txt, u } from '../ui/parts';
 import { Ready } from '../ui/Ready';
 import { useScreen } from '../ui/screen';
@@ -66,12 +66,11 @@ export function ArrangerPage() {
         {orders.map((x) => { const on = x === open; return on ? <MenuButton key={x.id} on label={`${x.name}, open. Options`} onPress={() => setOrderMenu(x.id)} style={[s.order, { backgroundColor: C.white }]}><Txt lines={1} style={{ fontSize: 13, fontWeight: '700', color: C.black }}>{x.name}</Txt><Icon name="chev" size={11} color={C.black} /></MenuButton> : <Tap key={x.id} label={`Open ${x.name}`} disabled={busy} onPress={() => { setPicked(null); st.openOrder(x.id); }} style={s.order}><Txt lines={1} style={{ fontSize: 13, fontWeight: '600' }}>{x.name}</Txt></Tap>; })}
         <Tap label="Try another order" disabled={busy || !list.length} onPress={() => { setPicked(null); st.newOrder(); }} style={s.order}><Icon name="plus" size={14} />{!orders.length && <Txt style={{ fontSize: 13, fontWeight: '600' }}>Try another order</Txt>}</Tap>
       </ScrollView>
-      <KeptScroll id={placeName(v)} style={u.grow} scrollEnabled={held < 0} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 2, paddingBottom: 20 }}>
+      <Footed foot={(!flat || !!picked) && foot} id={placeName(v)} style={u.grow} scrollEnabled={held < 0} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 2, paddingBottom: 20 }}>
         {p.parts?.length ? <View style={{ height: list.length * STEP }}><View {...hands} collapsable={false} style={StyleSheet.absoluteFill}>{list.map(row)}</View>
           {held < 0 && !picked && list.map((x, i) => <View key={x.key} style={{ position: 'absolute', right: 2, top: i * STEP, height: HIGH, justifyContent: 'center' }}><Dots label={`Options for ${x.name || 'the part without a name'}`} size={17} color={C.soft} onPress={() => setMenu(i)} /></View>)}</View>
           : <View style={s.empty}><Icon name="blocks" size={34} color={C.faint} /><Txt style={{ color: C.soft }}>No song parts yet</Txt></View>}
-      </KeptScroll>
-      {(!flat || !!picked) && foot}
+      </Footed>
       <PartsMenu open={adding} fresh behind onClose={() => setAdding(false)} />
       <Menu pop title={chosen?.name} onClose={() => setMenu(-1)} items={chosen ? [
         { label: 'Copy with the music', icon: 'copy', onPress: () => st.copyMusic([menu]) },
@@ -95,5 +94,5 @@ export function ArrangerPage() {
 
 const s = StyleSheet.create({
   top: { height: 48, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center' }, row: { position: 'absolute', left: 0, right: 0, height: HIGH, borderRadius: 16, overflow: 'hidden', backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', gap: 12 }, empty: { alignItems: 'center', gap: 12, paddingVertical: 70 },
-  foot: { flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingVertical: 8 }, footUp: { paddingHorizontal: 0, paddingVertical: 0, marginRight: 8, gap: 8 }, low: { minHeight: 36, height: 36, borderRadius: 18, paddingHorizontal: 14 }, order: { height: 32, maxWidth: 160, borderRadius: 16, paddingHorizontal: 13, flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: C.chip }, check: { width: 22, height: 22, borderRadius: 7, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip }, bar: { height: 50, borderRadius: 25, marginHorizontal: 14, marginVertical: 8, paddingLeft: 18, paddingRight: 4, flexDirection: 'row', alignItems: 'center', backgroundColor: C.glass },
+  foot: { flexDirection: 'row', gap: 8, padding: 7 }, footUp: { paddingHorizontal: 0, paddingVertical: 0, marginRight: 8, gap: 8 }, low: { minHeight: 36, height: 36, borderRadius: 18, paddingHorizontal: 14 }, order: { height: 32, maxWidth: 160, borderRadius: 16, paddingHorizontal: 13, flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: C.chip }, check: { width: 22, height: 22, borderRadius: 7, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip }, bar: { height: 54, paddingLeft: 20, paddingRight: 8, flexDirection: 'row', alignItems: 'center' },
 });

@@ -8,7 +8,7 @@
 // readyfx.ts, those of Time FX in timefx.ts.
 
 import type { Shares } from './align.ts';
-import { framesPerBar, framesPerBeat, linesIn, regions, songLength } from './edit.ts';
+import { framesPerBar, linesIn, regions, songLength } from './edit.ts';
 import { addEffect, MOST_UNITS, paramsFor, UNITS, unitById, type UnitId } from './effects.ts';
 import type { AutomationPoint, Curve, Effect, FadeShape, Project, SongPart, Track } from './format.ts';
 import { asKind, chordsOf, closeChords, type KeysPlan, type Kind, type Pattern } from './keys.ts';
@@ -73,16 +73,16 @@ function into(old: AutomationPoint[], piece: AutomationPoint[], rest: number): A
   return inOrder([...old.filter((q) => q.frame < from), ...(from > 0 && !old.some((q) => q.frame < from) ? [point(0, was(0), 'hold')] : []), ...(from > 1 ? [point(from - 1, was(from - 1), 'hold')] : []), ...piece, ...old.filter((q) => q.frame > to)]);
 }
 /** An effect of this track, added when it is not there yet. */
-function need(p: Project, t: Track, ids: UnitId[], setting: string): { p: Project; e: Effect } | string {
+export function need(p: Project, t: Track, ids: UnitId[], setting: string): { p: Project; e: Effect } | string {
   const types = ids.map((id) => unitById(id)!.type), e = t.effects.find((x) => types.includes(x.type));
   // What rests or is off has to be heard for this.
   if (e) { const next = { ...p, tracks: p.tracks.map((x) => { if (x.id !== t.id) return x; const { effectsOff: _o, ...y } = x; return { ...y, effects: x.effects.map((q) => (q.id === e.id ? { ...q, enabled: true } : q)) }; }) }; return { p: next, e: { ...e, enabled: true } }; }
   const u = unitById(ids[0])!, r = addEffect(p, t.id, u);
   if (!r) return `${MOST_UNITS} effects are the most for one track`;
-  const params = paramsFor(u.settings.find((x) => x.name === setting)!, p.tempoMap[0].bpm), next = { ...r.project, tracks: r.project.tracks.map((x) => (x.id === t.id ? { ...x, effects: x.effects.map((q) => (q.id === r.id ? { ...q, params: { ...q.params, ...params } } : q)) } : x)) };
+  const params = paramsFor((u.settings.find((x) => x.name === setting) ?? u.settings[0])!, p.tempoMap[0].bpm), next = { ...r.project, tracks: r.project.tracks.map((x) => (x.id === t.id ? { ...x, effects: x.effects.map((q) => (q.id === r.id ? { ...q, params: { ...q.params, ...params } } : q)) } : x)) };
   return { p: next, e: next.tracks.find((x) => x.id === t.id)!.effects.find((q) => q.id === r.id)! };
 }
-const ECHOES: UnitId[] = ['echo', 'pingpong', 'tape', 'taps', 'drift', 'twin', 'slap'];
+export const ECHOES: UnitId[] = ['echo', 'pingpong', 'tape', 'taps', 'drift', 'twin', 'slap'];
 /** An echo that only hears these words. What is inside rings out behind them. */
 function thrown(x: MoveAt, words: Span[], setting = 'Throw'): Project | string {
   if (!words.length) return SUNG;
@@ -115,7 +115,7 @@ const wordAt = (x: MoveAt) => x.voice.lines.flatMap((l) => l.words).find((w) => 
 const first = (x: MoveAt) => (x.t.id === WHOLE ? Math.min(...x.p.tracks.flatMap((t) => regions(x.p, t).slice(0, 1).map((r) => r.start)), songLength(x.p) ? Infinity : -1) : regions(x.p, x.t)[0]?.start ?? -1);
 /** Bars are counted from where the line is, on the nearest bar. */
 const barAt = (x: MoveAt) => { const bar = framesPerBar(x.p); return Math.round(x.at / bar) * bar; };
-const tuned = (x: MoveAt): { p: Project; t: Track } => { const p = x.t.tune?.on ? x.p : changeTune(x.p, x.t.id, { on: true }); return { p, t: p.tracks.find((t) => t.id === x.t.id)! }; };
+export const tuned = (x: MoveAt): { p: Project; t: Track } => { const p = x.t.tune?.on ? x.p : changeTune(x.p, x.t.id, { on: true }); return { p, t: p.tracks.find((t) => t.id === x.t.id)! }; };
 
 const move = (group: (typeof MOVE_GROUPS)[number], name: string, note: string, words: string, make: Move['make']): Move => ({ id: name, name, note, group, words, make });
 export const MOVES: Move[] = [
@@ -145,8 +145,6 @@ export const MOVES: Move[] = [
   move('Volume', 'Verse a little softer', 'One and a half dB less', 'gain part', (x) => byPart(x, isVerse, 'gainDb', x.t.gainDb, Math.max(-60, x.t.gainDb - 1.5))),
   move('Volume', 'Swells into the chorus', 'Two bars up to every hook', 'gain rise build', (x) => { const hooks = partsOf(x.p).filter(isHook), two = 2 * framesPerBar(x.p), low = Math.max(-60, x.t.gainDb - 9); return hooks.length ? setPoints(x.p, x.t.id, 'gainDb', inOrder([point(0, x.t.gainDb, 'hold'), ...hooks.flatMap((q) => (q.startFrame >= two ? [point(q.startFrame - two, low, 'smooth'), point(q.startFrame, x.t.gainDb, 'hold')] : []))])) : PARTS; }),
 
-  move('Left and right', 'Slow drift', 'To and fro over eight bars', 'pan auto move', (x) => { const end = songLength(x.p), eight = 8 * framesPerBar(x.p), n = Math.max(1, Math.round(end / eight)); return !end ? EMPTY : setPoints(x.p, x.t.id, 'pan', Array.from({ length: n * 2 + 1 }, (_, i) => point((i * eight) / 2, i % 2 ? 0.5 : -0.5, 'smooth'))); }),
-  move('Left and right', 'Side to side on the beat', 'One beat left, one beat right', 'pan auto jump', (x) => { const end = songLength(x.p), beat = framesPerBeat(x.p); return !end ? EMPTY : setPoints(x.p, x.t.id, 'pan', Array.from({ length: Math.min(4000, Math.ceil(end / beat)) }, (_, i) => point(i * beat, i % 2 ? 0.7 : -0.7, 'hold'))); }),
   move('Left and right', 'Ad-libs switch sides', 'Every line comes from the other side', 'pan auto adlib answer', (x) => (x.voice.lines.length ? setPoints(x.p, x.t.id, 'pan', inOrder([point(0, -0.6, 'hold'), ...x.voice.lines.map((l, i) => point(Math.max(0, l.from - 2400), i % 2 ? 0.6 : -0.6, 'hold'))])) : SUNG)),
   move('Left and right', 'From left to right', 'Four bars from the line on', 'pan auto sweep pass', (x) => { const at = barAt(x); return setPoints(x.p, x.t.id, 'pan', into(pointsOf(x.t, 'pan'), [point(at, -1), point(at + 4 * framesPerBar(x.p), 1, 'linear'), point(at + 4 * framesPerBar(x.p) + 4800, x.t.pan, 'hold')], x.t.pan)); }),
 

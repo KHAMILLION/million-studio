@@ -72,6 +72,7 @@ class GlassPane(context: Context, appContext: AppContext) : ExpoView(context, ap
   private var back: GlassLook? = null
   private val dp = resources.displayMetrics.density
   private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp }
+  private val sheen = Paint()
   private var found: GlassUnder? = null
   // While the pane or the page under it moves, another piece of it has to be seen.
   private val look = ViewTreeObserver.OnPreDrawListener {
@@ -98,7 +99,9 @@ class GlassPane(context: Context, appContext: AppContext) : ExpoView(context, ap
   override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) {
     super.onSizeChanged(w, h, oldW, oldH)
     // Light from above left, and a little of it again at the other end.
-    rim.shader = LinearGradient(0f, 0f, w * 0.35f, h.toFloat(), intArrayOf(0x3DFFFFFF, 0x0DFFFFFF, 0x24FFFFFF), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+    // A breath of light of its own, so that a pane is a pane on a black page as well.
+    sheen.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(0x1CFFFFFF, 0x0AFFFFFF, 0x10FFFFFF), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+    rim.shader = LinearGradient(0f, 0f, w * 0.35f, h.toFloat(), intArrayOf(0x4DFFFFFF, 0x12FFFFFF, 0x2EFFFFFF), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
   }
 
   override fun onDraw(canvas: Canvas) {
@@ -108,6 +111,8 @@ class GlassPane(context: Context, appContext: AppContext) : ExpoView(context, ap
       val b = back ?: GlassLook().also { back = it }
       b.draw(canvas, this, under, soft, lens, corner)
       canvas.drawColor(tint)
+      canvas.drawPaint(sheen)
+      if (corner < 1) return // a strip from edge to edge has no rim
       val half = rim.strokeWidth / 2
       canvas.drawRoundRect(half, half, width - half, height - half, corner - half, corner - half, rim)
     } else canvas.drawColor(tint or (0xFF shl 24))

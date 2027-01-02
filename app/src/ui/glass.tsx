@@ -2,25 +2,39 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { memo, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { Circle, Path } from 'react-native-svg';
 
-// The mixer is dark glass. Every track lies on its own pane, and its colour is
-// light: a bar on the left, the filling of the fader, the arc of the knob. The
-// chosen pane is lit in that colour. No metal, no shadows, no gradients.
+import { studio } from '../studio';
 
-export const PANE = '#191C19';
-/** How thick a fader is. The whole of it is filled, like a glass. */
+// The mixer is glass over the song. Every track lies on a clear pane of its own
+// colour, and its colour is light: a bar on the left, the slim way of the fader,
+// the arc of the knob. What is heard glows in the fader itself.
+
+/** How thick a fader is to the finger. What is seen of it is slimmer. */
 export const THICK = 24;
-/** A fader: a glass that is filled up to the level. `share` 0 to 1, `zero` is where 0 dB lies. */
-export const Glass = memo(function Glass({ share, zero, color, up, dim }: { share: number; zero?: number; color: string; up?: boolean; dim?: boolean }) {
-  const at = `${Math.max(0, Math.min(1, share)) * 100}%` as const, mark = zero === undefined ? null : (`${zero * 100}%` as const);
+const SLIM = 10, IN = (THICK - SLIM) / 2;
+/** How loud a track is right now, as light that fills what holds it. */
+const Glow = memo(function Glow({ index, color, up, long }: { index: number; color: string; up?: boolean; long: number }) {
+  const x = useRef(new Animated.Value(0)).current;
+  useEffect(() => studio().onPulse((l) => Animated.timing(x, { toValue: Math.max(0, Math.min(1, ((l[index] ?? 0) - 0.2) / 0.8)), duration: 90, easing: Easing.linear, useNativeDriver: true }).start()), [index, x]);
+  const far = x.interpolate({ inputRange: [0, 1], outputRange: up ? [long, 0] : [-long, 0] });
+  return <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: color, transform: up ? [{ translateY: far }] : [{ translateX: far }] }]} />;
+});
+/** A fader: a slim way that is filled up to the level. `share` 0 to 1, `zero` is where 0 dB lies, `level` the track whose loudness shines in it. */
+export const Glass = memo(function Glass({ share, zero, color, up, dim, level }: { share: number; zero?: number; color: string; up?: boolean; dim?: boolean; level?: number }) {
+  const at = `${Math.max(0, Math.min(1, share)) * 100}%` as const, mark = zero === undefined ? null : (`${zero * 100}%` as const), [long, setLong] = useState(0), shines = level !== undefined;
   return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: THICK / 2, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.10)' }]}>
-      <View style={[{ position: 'absolute', backgroundColor: color, opacity: dim ? 0.55 : 1 }, up ? { left: 0, right: 0, bottom: 0, height: at } : { left: 0, top: 0, bottom: 0, width: at }]} />
-      {mark && <View style={[{ position: 'absolute', backgroundColor: 'rgba(0,0,0,0.35)' }, up ? { left: 0, right: 0, height: 1.5, bottom: mark } : { top: 0, bottom: 0, width: 1.5, left: mark }]} />}
-      <View style={[{ position: 'absolute', borderRadius: 2, backgroundColor: '#FFFFFF' }, up ? { left: 6, right: 6, height: 3, bottom: at, marginBottom: -5 } : { top: 6, bottom: 6, width: 3, left: at, marginLeft: -6 }]} />
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <View style={[{ position: 'absolute', borderRadius: SLIM / 2, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.16)' }, up ? { top: 0, bottom: 0, left: IN, right: IN } : { left: 0, right: 0, top: IN, bottom: IN }]}>
+        <View onLayout={(e) => setLong(up ? e.nativeEvent.layout.height : e.nativeEvent.layout.width)} style={[{ position: 'absolute', overflow: 'hidden' }, up ? { left: 0, right: 0, bottom: 0, height: at } : { left: 0, top: 0, bottom: 0, width: at }]}>
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: color, opacity: (shines ? 0.5 : 0.95) * (dim ? 0.7 : 1) }]} />
+          {shines && long > 0 && <Glow index={level} color={color} up={up} long={long} />}
+        </View>
+        {mark && <View style={[{ position: 'absolute', backgroundColor: 'rgba(0,0,0,0.45)' }, up ? { left: 0, right: 0, height: 1.5, bottom: mark } : { top: 0, bottom: 0, width: 1.5, left: mark }]} />}
+      </View>
+      <View style={[{ position: 'absolute', borderRadius: 3.5, backgroundColor: '#FFFFFF' }, up ? { left: 1, right: 1, height: 7, bottom: at, marginBottom: -3.5 } : { top: 1, bottom: 1, width: 7, left: at, marginLeft: -3.5 }]} />
     </View>
   );
 });

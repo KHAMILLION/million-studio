@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { engine } from '../engine';
@@ -13,6 +13,7 @@ import { keyName } from '../tune';
 import { Icon } from '../ui/icons';
 import { KeptScroll } from '../ui/keep';
 import { Tap, Txt } from '../ui/parts';
+import { AboveContext, BelowContext } from '../ui/frost';
 import { C } from '../ui/theme';
 import { TONE, Works } from '../ui/Works';
 import { AlignPage } from './Align';
@@ -51,11 +52,11 @@ function Tool({ x, wide }: { x: Coming; wide: number }) {
   );
 }
 export function Advanced() {
-  const v = useStudio(), { width, wide: flat } = useScreen();
+  const v = useStudio(), { width, wide: flat } = useScreen(), above = useContext(AboveContext), below = useContext(BelowContext);
   const Page = PAGES[v.page];
   if (Page) return <Page />;
   return (
-    <KeptScroll id={'studio/advanced//////'} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 4, paddingBottom: 24, gap: 10 }}>
+    <KeptScroll id={'studio/advanced//////'} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 4 + above, paddingBottom: 24 + below, gap: 10 }}>
       <Desk />
       {flat ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{PRO.map((x) => <Tool key={x.id} x={x} wide={Math.floor((width - 28 - 20) / 3)} />)}</View> : PRO.map((x) => <Tool key={x.id} x={x} wide={Math.min(width - 28, 560)} />)}
     </KeptScroll>

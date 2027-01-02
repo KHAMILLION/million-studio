@@ -94,7 +94,7 @@ function Knob({ at, y, label, on, moved, perPoint, start, onPull, onTap }: { at:
 }
 export const side: StyleProp<ViewStyle> = { marginHorizontal: 14 };
 export const t = StyleSheet.create({
-  top: { height: 48, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center' }, foot: { flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingVertical: 8 }, headRow: { flexDirection: 'row', alignItems: 'center', minHeight: 28, gap: 6 }, head: { fontSize: 13, fontWeight: '700', color: C.soft },
+  top: { height: 48, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center' }, foot: { flexDirection: 'row', gap: 8, padding: 7 }, headRow: { flexDirection: 'row', alignItems: 'center', minHeight: 28, gap: 6 }, head: { fontSize: 13, fontWeight: '700', color: C.soft },
   small: { height: 28, borderRadius: 14, paddingHorizontal: 10, flexDirection: 'row', gap: 5, alignItems: 'center', backgroundColor: C.chip }, chip: { height: 36, borderRadius: 18, paddingHorizontal: 4, flexDirection: 'row', gap: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip },
   card: { borderRadius: 18, backgroundColor: C.card, padding: 14, gap: 8 }, empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, paddingBottom: 60, paddingHorizontal: 40 }, aside: { width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center', backgroundColor: C.glass },
 });

@@ -1,4 +1,4 @@
-# Million Studio project format, version 0.16.0
+# Million Studio project format, version 0.17.0
 
 This document may be used by anyone, for any program, under CC BY 4.0. The reference implementation is `app/src/format.ts`.
 
@@ -35,7 +35,7 @@ A project is a folder. For sharing it is packed as a zip file ending in `.millio
 
 ### Track
 
-`{ id, type, role, name, gainDb, pan, mute, solo, safe?, instrument?, tune?, effects, effectsOff?, preset?, blend?, automation, out?, sends?, clips, takeGroups }`
+`{ id, type, role, name, gainDb, pan, mute, solo, safe?, instrument?, tune?, effects, effectsOff?, preset?, blend?, automation, blocks?, out?, sends?, clips, takeGroups }`
 
 `type` is `audio`, `midi`, `group` or `shared`. The last two have no clips: other tracks play into a group (`out` is the id of the group), or give a part of themselves to a shared effect (`sends` is a list of `{ to, gainDb }`, taken after volume and side). A group plays into the whole song and may have `sends`. A shared effect gives only what it adds, without the sound that goes in. Groups and shared effects stand behind the other tracks. `role` is `voice`, `beat` or `other`, and decides what belongs in an instrumental or an acapella. `pan` runs from -1 (left) to 1 (right).
 
@@ -116,6 +116,14 @@ A note is `{ tick, lengthTicks, pitch, velocity }`, with ticks counted from the 
 
 `{ target, points }`, where a point is `{ frame, value, curve, amount? }`. `curve` says how the line goes on to the next point: `linear`, `hold`, `bend` (`amount` from -1 to 1), `smooth`, `stairs`, `pulse` or `wave` (`amount` is how many). A program that does not know a curve may draw a straight line. `target` is `gainDb`, `pan`, `sends/<track id>`, `effects/<effect id>/<setting>`, `effects/<effect id>/on` (0 or 1), or `tune/<knob>`. Before the first point and after the last one the value stays as it is there. With a line, the resting value of the knob does not count. Between two points the line is straight in the way of the knob: in decibels for the volume, and by ratio for frequencies and times.
 
+### Automation on a clip (`blocks` on a track)
+
+May be left out. A list of `{ id, target, clip, start, length?, points, move?, round?, turn?, off?, link?, name? }`. `clip` is the `id` of a clip or of a take group on the same track. `start` counts in frames from the beginning of that clip, and the `frame` of each point counts from `start`. Both may be negative after the left end of a clip was trimmed. Without `length` the block is as long as its clip, and it is never heard outside of it. With `round`, the points up to that many frames are repeated, beginning `turn` frames inside a round. `off` rests it. Blocks with the same `link` have the same `points`, `move` and `round`.
+
+With `move` the points do not count, and the knob follows `{ wave, beats, depth, from, first, smooth, seed?, steps?, grow? }`: one round of `wave` (`sine`, `triangle`, `square`, `ramp`, `fall`, `pump`, `steps` or `random`) takes `beats`, counted from the beginning of the song, and goes `depth` (0 to 1) of the whole way of the knob, `around`, `below` or `above` the place where the knob stands. `first` is -1 to begin low, 1 to begin high. `smooth` softens jumps. `steps` are eight heights. `grow` is 1 to grow over the block and -1 to die away.
+
+A block is heard over the line of its track. Where a block ends with its clip and the track has no line for that knob, the last value stays until the next clip begins, so that what rings out does not jump. A program that does not know blocks plays the knob where it stands.
+
 ### Song part (`parts`)
 
 May be left out. A list of `{ id, name, startFrame, lengthFrames }` in order. Parts never lie on each other, and there may be empty room between them.
@@ -166,3 +174,4 @@ Sound is placed in frames and notes in ticks. A vocal must stay exactly where it
 | 0.14.0 | `timeFx`, `snapshots`, `safe` on a track (heard while others play alone), `aligned` on an asset, and more kinds of `curve` with an `amount`. All may be left out |
 | 0.15.0 | `fadeInShape` and `fadeOutShape` on a clip and a take group. Both may be left out |
 | 0.16.0 | Everything here may be left out. `master.automation` is heard. `before` and `off` on a share, `outOff` on a track. `align` on a track: words pinned by hand and places left alone. Snapshots keep ways, lines and a note. `orders`: other orders of the same song. `mods` on a track and on `master`: movements, see `mods.ts`. `chords`: the chords of the song, in beats, and what follows them. `master.finish.suite`: every step of mastering. On an asset: `keys` with its shape, `slices`, `warp` and `part`, which say how a sound was made so it can be opened again |
+| 0.17.0 | `blocks` on a track, in a mix snapshot and in an order of the song: automation that lies on a clip. Lines of older songs stay lines |

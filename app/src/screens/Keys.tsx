@@ -19,7 +19,8 @@ import { placeName } from '../trail';
 import { HelpMark } from '../ui/HelpMark';
 import { Ready } from '../ui/Ready';
 import { Icon } from '../ui/icons';
-import { KeptScroll, useKept } from '../ui/keep';
+import { Footed } from '../ui/Footed';
+import { useKept } from '../ui/keep';
 import { Num } from '../ui/Num';
 import { Bare, Button, Menu, MenuButton, Slider, Tap, Txt, u } from '../ui/parts';
 import { C, colorOfTrack, tint } from '../ui/theme';
@@ -78,7 +79,7 @@ export function KeysPage() {
       <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Play on Keys</Txt>{flat && foot}<HelpMark id="keys" /><Ready kind="keys" play={{ on: v.heard === 'keys', toggle: () => (v.heard === 'keys' ? st.hushSound() : void st.playKeys(plan, from, false)) }} title="Play on Keys" color={color} items={[...MOODS, ...PHRASES]} groups={['Afrobeats', 'Sad', 'Happy', 'Dark', 'Gospel', 'Trap', 'Chords', 'Runs', 'Bass']} disabled={busy}
             begin={() => { old.current = plan; }} run={(x) => { setPlan(x.plan ?? { ...phrase(x, p.key, plan.dice), ...(plan.shape ? { shape: plan.shape } : {}) }); setAt(0); setLook(look + 1); }} drop={() => { if (old.current) setPlan(old.current); }}
             own={(o) => ({ ...PHRASES[0], id: o.id, name: o.name, note: '', group: 'Mine', own: true, plan: o.data as KeysPlan })} mine={() => plan} />{plan.pattern === 'random' && <Bare icon="loop" label="Throw the dice again" onPress={() => { engine.feel(); change({ dice: plan.dice + 1 }); }} />}</View>
-      <KeptScroll id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 4, paddingBottom: 18, gap: 18 }}>
+      <Footed foot={!flat && foot} id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 4, paddingBottom: 18, gap: 18 }}>
         <View style={{ gap: 8 }}><Txt style={[s.head, s.side]}>Sound</Txt>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, gap: 6 }}>
             {made?.piece && <Tap label={`What it was made of, ${made.piece.name}`} on={source === 'piece'} onPress={() => { engine.feel(); setSource('piece'); }} style={[s.chip, s.wide, source === 'piece' && { backgroundColor: color }]}><Icon name="cWave" size={16} color={source === 'piece' ? C.ink : C.white} /><Txt lines={1} style={{ fontSize: 13, fontWeight: '600', color: source === 'piece' ? C.ink : C.white, maxWidth: 130 }}>{made.piece.name}</Txt></Tap>}
@@ -114,8 +115,7 @@ export function KeysPage() {
             </>}
           </View>
         </View>
-      </KeptScroll>
-      {!flat && foot}
+      </Footed>
       <Menu pop onClose={() => setAside(false)} items={aside ? [{ label: 'Put it in as a new clip', icon: 'put', onPress: () => void st.playKeys(plan, from, true) }, { label: 'Begin a new one', icon: 'plus', onPress: () => { setOpenId(''); if (source === 'piece') setSource('flute'); } }] : null} />
     </View>
   );
@@ -124,5 +124,5 @@ const s = StyleSheet.create({
   footUp: { paddingHorizontal: 0, paddingVertical: 0, marginRight: 8, gap: 8 }, low: { minHeight: 36, height: 36, borderRadius: 18, paddingHorizontal: 14 }, small: { height: 28, borderRadius: 14, paddingHorizontal: 10, marginLeft: 6, flexDirection: 'row', gap: 5, alignItems: 'center', backgroundColor: C.chip }, tiny: { minWidth: 0, width: '22.9%', height: 34, borderRadius: 11, paddingHorizontal: 4 }, card: { borderRadius: 18, backgroundColor: C.card, padding: 14, gap: 8 }, aside: { width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center', backgroundColor: C.glass },
   top: { height: 48, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center' }, side: { marginHorizontal: 14 }, head: { fontSize: 13, fontWeight: '700', color: C.soft }, hint: { fontSize: 12.5, color: C.faint },
   chip: { height: 36, borderRadius: 18, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip }, wide: { flexDirection: 'row', gap: 6, paddingHorizontal: 13 }, bar: { minWidth: 62, height: 42, borderRadius: 13, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center' },
-  key: { position: 'absolute', top: 0, borderBottomLeftRadius: 7, borderBottomRightRadius: 7, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 7 }, foot: { flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingVertical: 8 },
+  key: { position: 'absolute', top: 0, borderBottomLeftRadius: 7, borderBottomRightRadius: 7, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 7 }, foot: { flexDirection: 'row', gap: 8, padding: 7 },
 });

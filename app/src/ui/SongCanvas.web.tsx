@@ -86,9 +86,9 @@ function draw(c: CanvasRenderingContext2D, W: number, H: number, scene: string, 
       if (on(10)) { round(L + 1, y + 1, R - 1, z - 1, r); c.strokeStyle = '#FFFFFF'; c.lineWidth = 2; c.stroke(); }
     } else if (q[0] === 'line') {
       const p = q[1].split(',').map(Number), start = Math.max(0, X(0)), m = p.length / 3; if (!q[1]) continue;
-      c.save(); c.beginPath(); c.rect(start, 0, W, H); c.clip(); c.beginPath(); c.moveTo(Math.min(start, X(p[0])), p[1]);
+      c.save(); c.beginPath(); c.rect(start, 0, W, H); c.clip(); c.beginPath(); c.moveTo(on(4) ? X(p[0]) : Math.min(start, X(p[0])), p[1]);
       for (let i = 0; i < m; i++) { if (i && p[3 * i - 1] === 1) c.lineTo(X(p[3 * i]), p[3 * i - 2]); c.lineTo(X(p[3 * i]), p[3 * i + 1]); }
-      c.lineTo(Math.max(W, X(p[3 * m - 3])), p[3 * m - 2]); c.strokeStyle = q[2]; c.lineWidth = n(3); c.stroke(); c.restore();
+      if (!on(4)) c.lineTo(Math.max(W, X(p[3 * m - 3])), p[3 * m - 2]); c.strokeStyle = q[2]; c.lineWidth = n(3); c.stroke(); c.restore();
     } else if (q[0] === 'dot') { c.beginPath(); c.arc(X(n(1)), n(2), n(3), 0, 7); if (q[4]) { c.fillStyle = q[4]; c.fill(); } if (n(6)) { c.strokeStyle = q[5]; c.lineWidth = n(6); c.stroke(); }
     } else if (q[0] === 'tag') { const x = X(n(1)), w = n(3); round(x - w / 2, n(2), x + w / 2, n(2) + n(4), n(4) / 2); c.fillStyle = '#FFFFFF'; c.fill(); c.font = FONT(12.5); words(q[5], x - Math.min(w, c.measureText(q[5]).width) / 2, n(2) + n(4) / 2, 12.5, '#000000', w);
     } else if (q[0] === 'bars') { const bar = n(1); let every = 1; while (every < 128 && every * bar * s < 44) every *= 2; for (let b = Math.max(0, Math.floor(frameAt(-50) / bar / every) * every); b * bar < frameAt(W); b += every) words(String(b + 1), X(b * bar), 8, 11, q[2], 50);

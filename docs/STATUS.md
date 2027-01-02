@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 1 January 2027, version 0.18.1.
+Last updated: 2 January 2027, version 0.19.0.
 
 A virtual phone proves that the code runs. It does not prove real microphone, speaker or timing behaviour.
 
@@ -84,6 +84,10 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Writing down what is played (0.18) | Engine test and preview. 46 ms are taken off for the way from finger to speaker, which is a guess |
 | Keys over USB (0.18) | Written and compiled. **Never tried with a real keyboard** |
 | Sound library with own sounds (0.18) | Preview |
+| Play and Record after a finger rested on the song, and while an instrument is open (0.19) | The fault was reported from the owner's phone and shown in the real engine on a computer. Engine test, a walk with 26 holds and a sound engine that answers late, and a step of the self test. **Not confirmed on the owner's phone yet** |
+| Automation that lies on its clip: moving, trimming, cutting, copying, merging, other orders of the song, mix snapshots (0.19) | 320 random changes of clips: every word keeps the automation it had. Preview by finger, self test |
+| 30 ready movements that follow the tempo (0.19) | Tests: each one stays inside its knob and fits any clip. The self test changes between all of them while a song plays. How they sound is not judged |
+| The mixer as glass over the song, bars of glass over song and pages (0.19) | Preview, pictures of a virtual Android 15. **How smooth it runs needs the owner's phone.** While the mixer covers the song, the song under it is not drawn |
 | Exchanging a whole chain of effects while the song plays | No gap and no click, in the engine tests |
 | What the needle, bars and lamps on a unit show | Compared with the real change of the sound in the engine tests |
 | Blend, chains of one's own, moving and removing effects | Editing tests, and the computer preview |
@@ -124,7 +128,7 @@ The 1 dropout is within the pass mark, which allows one while starting. The ten-
 | Loudness and peak measurement | Matches the reference values of ITU-R BS.1770 |
 | MP3 and WAV import | Five real kinds of MP3 match the original sound |
 | Takes in groups, picking takes by part, split, trim, copy, move, fades | Editing tests, and 10,000 random edits that always leave a song that can be saved |
-| Project format 0.16, with an upgrade from 0.15, 0.14, 0.13, 0.12, 0.11, 0.10, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2 and 0.1 | Format tests |
+| Project format 0.17, with an upgrade from 0.16, 0.15, 0.14, 0.13, 0.12, 0.11, 0.10, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2 and 0.1 | Format tests |
 | Export progress across all files and steps, and cancelling | Engine tests, and the computer preview |
 | Last session, deleted songs, earlier versions | Storage tests |
 | The screens and gestures | A computer preview with a pretend engine: hold and drag, snap, trim, mixer order, undo, and being killed during a recording and while writing |
@@ -137,7 +141,7 @@ See the newest release for the result of its own run. A release is only made whe
 
 | Feature | What is missing |
 | --- | --- |
-| Everything new in 0.5.0 to 0.18.1 on a real phone | Not measured |
+| Everything new in 0.5.0 to 0.19.0 on a real phone | Not measured |
 | Signing in with Google | Written the way Android offers it, without any library of Google. It needs a phone with a Google account, so it has never run. The owner's phone will be the first |
 | Songs in Google Drive while the app is closed | Not there. It goes on when the app is opened again, from where it stopped |
 | Clip changes, covers and tempo finding from 0.3.0 and 0.4.0 on a real phone | Not measured. The engine test covers them |

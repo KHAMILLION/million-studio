@@ -74,8 +74,8 @@ export const Line = () => <View style={u.line} />;
  * the end. With `rest`, it holds on to that value for a moment as it passes,
  * and two quick taps go back to it.
  */
-export function Slider({ label, value, min = 0, max = 1, rest, from, onChange, onDone, color = C.white, track = 'rgba(255,255,255,0.24)', text, disabled, big, calm, glass, dim }: {
-  label: string; value: number; min?: number; max?: number; rest?: number; from?: number; onChange?: (v: number) => void; onDone?: (v: number) => void; color?: string; track?: string; text?: string; disabled?: boolean; big?: boolean; /** Stands in a page that scrolls: takes the finger only when it moves sideways. */ calm?: boolean; /** A thick one of the mixer. */ glass?: boolean; dim?: boolean;
+export function Slider({ label, value, min = 0, max = 1, rest, from, onChange, onDone, color = C.white, track = 'rgba(255,255,255,0.24)', text, disabled, big, calm, glass, dim, level }: {
+  label: string; value: number; min?: number; max?: number; rest?: number; from?: number; onChange?: (v: number) => void; onDone?: (v: number) => void; color?: string; track?: string; text?: string; disabled?: boolean; big?: boolean; /** Stands in a page that scrolls: takes the finger only when it moves sideways. */ calm?: boolean; /** A thick one of the mixer. */ glass?: boolean; dim?: boolean; /** The track whose loudness shines in it. */ level?: number;
 }) {
   const [live, setLive] = useState<number | null>(null), box = useRef({ width: 1, at: 0, dx: 0, time: 0, tapped: 0 });
   const act = useRef({ onChange, onDone, min, max, value, disabled, rest, calm }); act.current = { onChange, onDone, min, max, value, disabled, rest, calm };
@@ -108,7 +108,7 @@ export function Slider({ label, value, min = 0, max = 1, rest, from, onChange, o
     <View {...pan.panHandlers} accessible accessibilityRole="adjustable" accessibilityLabel={label} accessibilityValue={{ text: text ?? `${Math.round(share * 100)}%` }}
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]} onAccessibilityAction={(e) => { const n = Math.max(min, Math.min(max, v + (e.nativeEvent.actionName === 'increment' ? step : -step))); onChange?.(n); onDone?.(n); }}
       onLayout={(e) => { box.current.width = Math.max(1, e.nativeEvent.layout.width - dot); }} style={[u.slider, big && { height: 48 }, disabled && u.off]}>
-      {glass ? <View pointerEvents="none" style={{ height: THICK }}><Glass share={share} zero={zero} color={color} dim={dim} /></View> : <View pointerEvents="none" style={{ marginHorizontal: dot / 2, height: dot, justifyContent: 'center' }}>
+      {glass ? <View pointerEvents="none" style={{ height: THICK }}><Glass share={share} zero={zero} color={color} dim={dim} level={level} /></View> : <View pointerEvents="none" style={{ marginHorizontal: dot / 2, height: dot, justifyContent: 'center' }}>
         <View style={[u.track, { backgroundColor: track }]} />
         <View style={[u.bar, { left: `${Math.min(start, share) * 100}%`, width: `${Math.abs(share - start) * 100}%`, backgroundColor: color }]} />
         <View style={{ position: 'absolute', width: dot, height: dot, borderRadius: dot / 2, marginLeft: -dot / 2, left: `${share * 100}%`, backgroundColor: color }} />

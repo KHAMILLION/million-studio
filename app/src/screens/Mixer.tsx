@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, PanResponder, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { moveTrack, setTrack } from '../edit';
@@ -11,7 +11,7 @@ import { engine } from '../engine';
 import type { Track } from '../format';
 import { useNav } from '../nav';
 import { studio, useStudio } from '../studio';
-import { Glass, PANE, Pill, THICK } from '../ui/glass';
+import { Glass, Pill, THICK } from '../ui/glass';
 import { Icon } from '../ui/icons';
 import { Meter } from '../ui/Meter';
 import { AskName, Dots, Menu, PanKnob, Slider, Tap, Txt, u } from '../ui/parts';
@@ -22,30 +22,34 @@ import { useLined } from '../ui/lined';
 import { TrackIcon } from '../ui/TrackIcon';
 import { C, colorOfTrack, tint } from '../ui/theme';
 import { TrackMenu } from './TrackMenu';
+import { AboveContext, BelowContext, Frost, Under } from '../ui/frost';
+import { clear } from '../ui/scene';
 import { KeptScroll } from '../ui/keep';
 import { useScreen } from '../ui/screen';
 
 // The mixer: one pane of glass for each track, and the whole song below them.
 
-const STRIP = 84, SIDE = 58;
+const STRIP = 84, SIDE = 58, FOOT = 114;
+/** The pane of a track: clear glass in its own colour, and lit while the track is chosen. The others step back. */
+const paneOf = (color: string, on: boolean): ViewStyle => ({ backgroundColor: clear(color, on ? 0.34 : 0.13) });
 
 export function Mixer() {
-  const v = useStudio(), st = studio(), nav = useNav(), { width, wide: flat } = useScreen(), [menu, setMenu] = useState(''), [drag, setDrag] = useState<{ from: number; dy: number } | null>(null), [rename, setRename] = useState<Track | null>(null), [whole, setWhole] = useState(false), [typing, setTyping] = useState<string | null>(null), finished = !!v.project.master.finish?.on;
+  const v = useStudio(), st = studio(), nav = useNav(), { width, wide: flat } = useScreen(), [menu, setMenu] = useState(''), [drag, setDrag] = useState<{ from: number; dy: number } | null>(null), [rename, setRename] = useState<Track | null>(null), [whole, setWhole] = useState(false), [typing, setTyping] = useState<string | null>(null), finished = !!v.project.master.finish?.on, above = useContext(AboveContext), below = useContext(BelowContext);
   const tracks = v.project.tracks, to = drag ? Math.max(0, Math.min(tracks.length - 1, drag.from + Math.round(drag.dy / STRIP))) : -1, wide = width - SIDE - 8, metered = tracks.find((t) => t.id === v.metered);
   const lying = (
     <>
-      <KeptScroll id={`song/${v.project.id}/mixer/`} scrollEnabled={!drag} showsVerticalScrollIndicator={false} style={u.grow}>
+      <Under id="desk" style={u.grow}><KeptScroll id={`song/${v.project.id}/mixer/`} scrollEnabled={!drag} showsVerticalScrollIndicator={false} style={u.grow} contentContainerStyle={{ paddingTop: above + 6, paddingBottom: below + FOOT }}>
         <View style={{ height: tracks.length * STRIP + 66 }}>
           {tracks.map((t, i) => {
             const mine = drag?.from === i, on = t.id === v.trackId, color = colorOfTrack(t);
             const shift = !drag || mine ? 0 : i > drag.from && i <= to ? -STRIP : i < drag.from && i >= to ? STRIP : 0;
             return (
-              <Strip key={t.id} index={i} count={tracks.length} onDrag={setDrag} onTwice={() => setRename(t)} style={[s.strip, { width: wide, top: i * STRIP + shift + (mine ? drag.dy : 0), backgroundColor: on ? tint(color, 0.27) : PANE }, mine && s.stripUp]}>
+              <Strip key={t.id} index={i} count={tracks.length} onDrag={setDrag} onTwice={() => setRename(t)} style={[s.strip, { width: wide, top: i * STRIP + shift + (mine ? drag.dy : 0) }, paneOf(color, on), mine && s.stripUp]}>
                 <View style={[s.light, { backgroundColor: color, opacity: t.mute ? 0.3 : 1 }]} />
                 <View style={s.stripTop}><Txt style={{ fontSize: 11, width: 18, opacity: 0.8 }}>{i + 1}</Txt><Txt lines={1} style={[u.grow, { fontSize: 14, fontWeight: '700' }, on && { color }]}>{t.name}</Txt>
                   <Switches track={t} />
                   <View style={{ marginHorizontal: -8 }}><Dots label={`Options for ${t.name}`} size={18} onPress={() => setMenu(t.id)} /></View></View>
-                <View style={s.stripLow}><Fader track={t} dim={!on} /><Pan track={t} /></View>
+                <View style={s.stripLow}><Fader track={t} level={i} dim={!on} /><Pan track={t} /></View>
               </Strip>
             );
           })}
@@ -56,8 +60,8 @@ export function Mixer() {
           })}
           <View style={[s.side, { top: tracks.length * STRIP, height: 62 }]}><Tap label="Add track" onPress={() => nav.go({ name: 'newTrack' })} style={s.add}><Icon name="plus" size={21} /></Tap></View>
         </View>
-      </KeptScroll>
-      <View style={s.foot}>
+      </KeptScroll></Under>
+      <View style={[s.foot, { bottom: Math.max(4, below) }]}><Frost of="desk" corner={24} tint="rgba(30,34,30,0.72)" whole="#20241F" calm={v.mode !== 'stopped'} />
         <View style={s.master}><Tap label="Show the level of the whole song" on={!metered} onPress={() => { engine.feel(); st.meter(''); }} style={[s.whole, !metered && { backgroundColor: C.brandDark }]}><Txt style={{ fontSize: 13, fontWeight: '600', color: metered ? C.white : C.brand }}>Whole song</Txt></Tap><Master />
           <Tap label="Mastering" on={finished} onPress={() => { engine.feel(); st.set({ panel: 'master', mixer: false }); }} style={[s.wand, finished && { backgroundColor: C.brand }]}><Icon name="wand" size={18} color={finished ? C.ink : C.white} /></Tap>
           <View style={{ marginLeft: -6, marginRight: -10 }}><Dots label="Options for the whole song" size={18} onPress={() => setWhole(true)} /></View></View>
@@ -77,11 +81,11 @@ export function Mixer() {
         </KeptScroll>
         <DeskMaster onMenu={() => setWhole(true)} />
       </View>
-      <Meter name={metered?.name ?? 'Whole song'} />
+      <View style={{ marginHorizontal: 8, borderRadius: 16, paddingTop: 5, backgroundColor: C.pale }}><Meter name={metered?.name ?? 'Whole song'} /></View>
     </>
   );
   return (
-    <View style={s.mixer}>
+    <View style={[s.mixer, flat && { paddingTop: above }]}><Frost of="tracks" corner={0} tint="rgba(8,10,8,0.62)" whole={C.black} soft={26} lens={0} />
       {flat ? desk : lying}
       <TrackMenu trackId={menu} onClose={() => setMenu('')} />
       <Menu pop title="Whole song" onClose={() => setWhole(false)} items={whole ? [
@@ -176,16 +180,8 @@ export const stands = (v: ReturnType<typeof useStudio>): boolean => v.strip && v
 /** The width a panel has. The voice panel lets the strip lie over it. */
 export const useRoom = (): number => { const v = useStudio(), { width } = useScreen(); return width - (stands(v) && v.panel !== 'voice' ? STANDING : 0); };
 
-/** How loud a track is, as a line that grows. */
-function Level({ index, ink, up, rail }: { index: number; ink: string; up?: boolean; rail: string }) {
-  const x = useRef(new Animated.Value(0)).current;
-  useEffect(() => studio().onPulse((l) => Animated.timing(x, { toValue: Math.max(0, Math.min(1, ((l[index] ?? 0) - 0.2) / 0.8)), duration: 80, easing: Easing.linear, useNativeDriver: false }).start()), [index, x]);
-  const size = x.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] });
-  return up ? <View style={{ width: 4, borderRadius: 2, alignSelf: 'stretch', justifyContent: 'flex-end', backgroundColor: rail }}><Animated.View style={{ height: size, borderRadius: 2, backgroundColor: ink }} /></View>
-    : <View style={{ height: 3, borderRadius: 2, backgroundColor: rail }}><Animated.View style={{ width: size, height: 3, borderRadius: 2, backgroundColor: ink }} /></View>;
-}
 /** The volume, standing up. Moves like the lying one: finely under a slow finger, and two taps go back to 0 dB. */
-function Tall({ name, own, color, onLive, onDone, onNumber }: { name: string; own: number; color: string; onLive: (db: number) => void; onDone: (db: number) => void; onNumber?: (db: number | null) => void }) {
+function Tall({ name, level, own, color, onLive, onDone, onNumber }: { name: string; /** The track whose loudness shines in it. */ level?: number; own: number; color: string; onLive: (db: number) => void; onDone: (db: number) => void; onNumber?: (db: number | null) => void }) {
   const [live, setLive] = useState<number | null>(null), [tall, setTall] = useState(0), act = useRef({ tall, own, onLive, onDone, onNumber }); act.current = { tall, own, onLive, onDone, onNumber };
   const hands = useMemo(() => {
     let at = 0, dy = 0, time = 0, tapped = 0;
@@ -205,11 +201,11 @@ function Tall({ name, own, color, onLive, onDone, onNumber }: { name: string; ow
   }, []);
   const db = live ?? own;
   return <View {...hands} accessible accessibilityRole="adjustable" accessibilityLabel={`${name} volume`} accessibilityValue={{ text: `${dbText(db)} dB` }} accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]} onAccessibilityAction={(e) => onDone(fromSlider(Math.max(0, Math.min(1, toSlider(own) + (e.nativeEvent.actionName === 'increment' ? 0.05 : -0.05)))))} onLayout={(e) => setTall(e.nativeEvent.layout.height)} style={{ flex: 1, width: 40, alignItems: 'center' }}>
-      <View style={{ flex: 1, width: THICK + 4 }}><Glass up share={toSlider(db)} zero={toSlider(0)} color={color} /></View></View>;
+      <View style={{ flex: 1, width: THICK + 4 }}><Glass up share={toSlider(db)} zero={toSlider(0)} color={color} level={level} /></View></View>;
 }
-function TallFader({ track, onNumber }: { track: Track; onNumber?: (db: number | null) => void }) {
+function TallFader({ track, level, onNumber }: { track: Track; level: number; onNumber?: (db: number | null) => void }) {
   const own = useLined(track, 'gainDb', track.gainDb), st = studio();
-  return <Tall name={track.name} own={own} color={colorOfTrack(track)} onLive={(n) => st.liveGain(track.id, n)} onDone={(n) => st.mix(track.id, { gainDb: n })} onNumber={onNumber} />;
+  return <Tall level={level} name={track.name} own={own} color={colorOfTrack(track)} onLive={(n) => st.liveGain(track.id, n)} onDone={(n) => st.mix(track.id, { gainDb: n })} onNumber={onNumber} />;
 }
 
 // ---- The desk: the mixer when the phone lies on its side ----
@@ -219,10 +215,10 @@ const WIDE = 118, NEXT = WIDE + 6;
 function DeskStrip({ t, i, count, drag, onDrag, onTwice, onMenu }: { t: Track; i: number; count: number; drag: { from: number; dy: number } | null; onDrag: (d: { from: number; dy: number } | null) => void; onTwice: () => void; onMenu: () => void }) {
   const v = useStudio(), on = t.id === v.trackId, color = colorOfTrack(t), mine = drag?.from === i, to = drag ? Math.max(0, Math.min(count - 1, drag.from + Math.round(drag.dy / NEXT))) : -1, shift = !drag || mine ? 0 : i > drag.from && i <= to ? -NEXT : i < drag.from && i >= to ? NEXT : 0, own = useLined(t, 'gainDb', t.gainDb), [live, setLive] = useState<number | null>(null);
   return (
-    <Strip across index={i} count={count} onDrag={onDrag} onTwice={onTwice} style={[s.desk, { left: 8 + i * NEXT + shift + (mine ? drag.dy : 0), backgroundColor: on ? tint(color, 0.27) : PANE }, mine && s.stripUp]}>
+    <Strip across index={i} count={count} onDrag={onDrag} onTwice={onTwice} style={[s.desk, { left: 8 + i * NEXT + shift + (mine ? drag.dy : 0) }, paneOf(color, on), mine && s.stripUp]}>
       <View style={[s.deskLight, { backgroundColor: color, opacity: t.mute ? 0.3 : 1 }]} />
       <View accessible accessibilityRole="button" accessibilityLabel={`Select ${t.name}`} accessibilityState={{ selected: on }} accessibilityActions={[{ name: 'activate' }]} onAccessibilityAction={() => choose(t.id)} style={s.deskTop}><TrackIcon track={t} index={i} on={on} playing={v.mode !== 'stopped'} size={17} /><Txt lines={1} style={[u.grow, { fontSize: 13, fontWeight: '700' }, on && { color }]}>{t.name}</Txt></View>
-      <View style={{ flex: 1, flexDirection: 'row', paddingLeft: 4 }}><View style={{ width: 40 }}><TallFader track={t} onNumber={setLive} /></View><View style={{ paddingVertical: 8 }}><Level index={i} ink={color} rail={RAIL} up /></View>
+      <View style={{ flex: 1, flexDirection: 'row', paddingLeft: 4 }}><View style={{ width: 40 }}><TallFader track={t} level={i} onNumber={setLive} /></View>
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'space-evenly' }}><Switches track={t} standing /><Pan track={t} /></View></View>
       <View style={s.deskLow}><VolumeNumber track={t} db={live ?? own} /><Dots label={`Options for ${t.name}`} size={18} onPress={onMenu} /></View>
     </Strip>
@@ -239,10 +235,9 @@ function DeskMaster({ onMenu }: { onMenu: () => void }) {
     </View>
   );
 }
-const RAIL = 'rgba(255,255,255,0.14)';
 /** The mixer strip of the chosen track, so its volume can be moved without leaving what is open. Standing on the left, or flat above the buttons. */
 export function TrackStrip({ standing }: { standing: boolean }) {
-  const v = useStudio(), st = studio(), index = v.project.tracks.findIndex((t) => t.id === v.trackId), t = v.project.tracks[index], { width, wide: flat } = useScreen(), come = useRef(new Animated.Value(0)).current, [menu, setMenu] = useState(''), volume = useLined(t, 'gainDb', t?.gainDb ?? 0);
+  const v = useStudio(), st = studio(), index = v.project.tracks.findIndex((t) => t.id === v.trackId), t = v.project.tracks[index], { width, wide: flat } = useScreen(), come = useRef(new Animated.Value(0)).current, above = useContext(AboveContext), [menu, setMenu] = useState(''), volume = useLined(t, 'gainDb', t?.gainDb ?? 0);
   useEffect(() => { Animated.timing(come, { toValue: 1, duration: 170, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }, [come]);
   const hands = useMemo(() => PanResponder.create({ onMoveShouldSetPanResponder: (_, g) => g.dx < -14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5, onPanResponderTerminationRequest: () => false, onPanResponderRelease: (_, g) => { if (g.dx < -34) st.set({ strip: false }); } }).panHandlers, []);
   if (!t) return null;
@@ -251,21 +246,21 @@ export function TrackStrip({ standing }: { standing: boolean }) {
   const dots = <Dots label={`Options for ${t.name}`} size={18} onPress={() => setMenu(t.id)} />, icon = <TrackIcon track={t} index={index} on playing={v.mode !== 'stopped'} />, number = <VolumeNumber track={t} db={volume} />;
   // Standing, it is as tall as it is wide when it lies.
   return standing ? (
-    <View pointerEvents="box-none" style={s.stands}><Animated.View {...hands} accessibilityLabel={`Mixer strip of ${t.name}`} style={[s.stand, { height: Math.max(338, width - 12), backgroundColor: back, transform: [{ translateX: come.interpolate({ inputRange: [0, 1], outputRange: [-STANDING, 0] }) }] }]}>
+    <View pointerEvents="box-none" style={[s.stands, above > 0 && { top: above + 6 }]}><Animated.View {...hands} accessibilityLabel={`Mixer strip of ${t.name}`} style={[s.stand, { height: Math.max(338, width - 12), backgroundColor: back, transform: [{ translateX: come.interpolate({ inputRange: [0, 1], outputRange: [-STANDING, 0] }) }] }]}>
       <Tap label="Open the whole mixer" onPress={full} style={s.arrow}><Icon name="right" size={18} /></Tap>
       {!flat && icon}<Txt lines={1} style={{ fontSize: 12, fontWeight: '700', color, marginTop: 3, marginBottom: 6, maxWidth: STAND - 10 }}>{t.name}</Txt>
       <Switches track={t} standing />
       <View style={{ marginTop: 8 }}>{pan}</View>
-      <View style={{ flex: 1, flexDirection: 'row', marginTop: 8, marginLeft: 8 }}><TallFader track={t} /><View style={{ paddingVertical: 8 }}><Level index={index} ink={color} rail={RAIL} up /></View></View>
+      <View style={{ flex: 1, flexDirection: 'row', marginTop: 8, marginLeft: 8 }}><TallFader track={t} level={index} /></View>
       {number}
       <View style={{ marginVertical: -6 }}>{dots}</View>
       <TrackMenu trackId={menu} onClose={() => setMenu('')} />
     </Animated.View></View>
   ) : (
-    <Animated.View {...hands} accessibilityLabel={`Mixer strip of ${t.name}`} style={[s.lying, { backgroundColor: back, opacity: come }]}>
+    <Animated.View {...hands} accessibilityLabel={`Mixer strip of ${t.name}`} style={[s.lying, { opacity: come }]}><Frost of="song" corner={20} tint={clear(tint(color, 0.4), 0.62)} whole={back} />
       <View style={{ width: 38, alignItems: 'center' }}>{icon}</View>
       <View style={u.grow}><View style={[s.stripTop, { height: 38 }]}><Txt lines={1} style={[u.grow, { fontSize: 14, fontWeight: '700', color }]}>{t.name}</Txt><Switches track={t} /><View style={{ marginHorizontal: -8 }}>{dots}</View></View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 38 }}><View style={u.grow}><View style={{ flexDirection: 'row', alignItems: 'center' }}><Fader track={t} /></View></View>{pan}</View><Level index={index} ink={color} rail={RAIL} /></View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 38 }}><View style={u.grow}><View style={{ flexDirection: 'row', alignItems: 'center' }}><Fader track={t} level={index} /></View></View>{pan}</View></View>
       <Tap label="Open the whole mixer" onPress={full} style={{ width: 38, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' }}><Icon name="right" size={18} /></Tap>
       <TrackMenu trackId={menu} onClose={() => setMenu('')} />
     </Animated.View>
@@ -276,9 +271,9 @@ export function TrackStrip({ standing }: { standing: boolean }) {
 function VolumeNumber({ track, db, wide }: { track: Track; db: number; wide?: number }) {
   return <Num plain name={`${track.name} volume`} show={dbText(db)} text={String(Math.round(db * 10) / 10)} note="In dB, from -60 to 12" onSet={(n) => studio().mix(track.id, { gainDb: Math.max(-60, Math.min(12, n)) })} style={{ fontSize: 11.5, textAlign: 'right', opacity: 0.85, ...(wide ? { width: wide } : {}) }} />;
 }
-function Fader({ track, dim }: { track: Track; dim?: boolean }) {
+function Fader({ track, level, dim }: { track: Track; level: number; dim?: boolean }) {
   const own = useLined(track, 'gainDb', track.gainDb), [live, setLive] = useState<number | null>(null), st = studio(), db = live ?? own;
-  return <><Slider glass dim={dim || track.mute} label={`${track.name} volume`} value={toSlider(own)} text={`${dbText(db)} dB`} color={colorOfTrack(track)} rest={toSlider(0)} onChange={(x) => { const n = fromSlider(x); setLive(n); st.liveGain(track.id, n); }} onDone={(x) => { setLive(null); st.mix(track.id, { gainDb: fromSlider(x) }); }} />
+  return <><Slider glass level={level} dim={dim || track.mute} label={`${track.name} volume`} value={toSlider(own)} text={`${dbText(db)} dB`} color={colorOfTrack(track)} rest={toSlider(0)} onChange={(x) => { const n = fromSlider(x); setLive(n); st.liveGain(track.id, n); }} onDone={(x) => { setLive(null); st.mix(track.id, { gainDb: fromSlider(x) }); }} />
     <VolumeNumber track={track} db={db} wide={36} /></>;
 }
 function Master() {
@@ -288,11 +283,11 @@ function Master() {
 }
 
 const s = StyleSheet.create({
-  desk: { position: 'absolute', top: 0, bottom: 4, width: WIDE, borderRadius: 18, overflow: 'hidden', paddingTop: 8 }, deskLight: { position: 'absolute', left: 14, right: 14, top: 4, height: 3.5, borderRadius: 2 }, deskTop: { height: 30, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10 }, deskLow: { height: 32, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 12 }, deskMaster: { width: 104, marginLeft: 4, marginRight: 8, marginBottom: 4, paddingTop: 6, paddingHorizontal: 6, borderRadius: 18, alignItems: 'center', backgroundColor: PANE },
-  mixer: { ...StyleSheet.absoluteFill, overflow: 'hidden', backgroundColor: C.black }, strip: { position: 'absolute', left: 8, height: STRIP - 6, borderRadius: 18, overflow: 'hidden', paddingLeft: 14, paddingRight: 2 }, light: { position: 'absolute', left: 5, top: 12, bottom: 12, width: 3.5, borderRadius: 2 }, stripUp: { zIndex: 5, elevation: 8, opacity: 0.94 }, stripTop: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40 }, stripLow: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingLeft: 4, paddingRight: 10 },
+  desk: { position: 'absolute', top: 0, bottom: 4, width: WIDE, borderRadius: 18, overflow: 'hidden', paddingTop: 8 }, deskLight: { position: 'absolute', left: 14, right: 14, top: 4, height: 3.5, borderRadius: 2 }, deskTop: { height: 30, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10 }, deskLow: { height: 32, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 12 }, deskMaster: { width: 104, marginLeft: 4, marginRight: 8, marginBottom: 4, paddingTop: 6, paddingHorizontal: 6, borderRadius: 18, alignItems: 'center', backgroundColor: C.pale },
+  mixer: { ...StyleSheet.absoluteFill, overflow: 'hidden' }, strip: { position: 'absolute', left: 8, height: STRIP - 6, borderRadius: 18, overflow: 'hidden', paddingLeft: 14, paddingRight: 2 }, light: { position: 'absolute', left: 5, top: 12, bottom: 12, width: 3.5, borderRadius: 2 }, stripUp: { zIndex: 5, elevation: 8, opacity: 0.94 }, stripTop: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40 }, stripLow: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingLeft: 4, paddingRight: 10 },
   msPill: { flexDirection: 'row', gap: 4 }, fx: { width: PILL, height: 26, borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.08)' }, fxKnob: { width: KNOB, height: 26 },
-  side: { position: 'absolute', right: 0, width: SIDE, height: STRIP - 2, alignItems: 'center', justifyContent: 'center' }, sideButton: { width: 46, height: 56, borderRadius: 14, alignItems: 'center', justifyContent: 'center' }, add: { width: 46, height: 46, borderRadius: 14, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
-  foot: { borderTopWidth: 1, borderColor: C.line, backgroundColor: C.black }, master: { height: 48, paddingLeft: 12, paddingRight: 16, flexDirection: 'row', alignItems: 'center', gap: 8 }, whole: { height: 30, borderRadius: 15, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: C.glass },
+  side: { position: 'absolute', right: 0, width: SIDE, height: STRIP - 2, alignItems: 'center', justifyContent: 'center' }, sideButton: { width: 46, height: 56, borderRadius: 14, alignItems: 'center', justifyContent: 'center' }, add: { width: 46, height: 46, borderRadius: 16, backgroundColor: C.pale, alignItems: 'center', justifyContent: 'center' },
+  foot: { position: 'absolute', left: 8, right: 8, height: FOOT - 12, borderRadius: 24, overflow: 'hidden' }, master: { height: 48, paddingLeft: 12, paddingRight: 16, flexDirection: 'row', alignItems: 'center', gap: 8 }, whole: { height: 30, borderRadius: 15, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: C.glass },
   wand: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.glass, alignItems: 'center', justifyContent: 'center' },
   stands: { position: 'absolute', left: LEFT, top: PANEL_TOP, bottom: 6, zIndex: 4, justifyContent: 'flex-end' }, stand: { width: STAND, maxHeight: '100%', borderRadius: 20, alignItems: 'center', paddingBottom: 2, elevation: 8 }, arrow: { width: 44, height: 30, alignItems: 'center', justifyContent: 'center' },
   lying: { height: 86, marginHorizontal: 6, marginBottom: 4, borderRadius: 20, flexDirection: 'row', alignItems: 'center', paddingBottom: 4 },

@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { copyTrack, removeTrack, setTrack } from '../edit';
-import { pointsOf } from '../lanes';
+import { movedKnobs, pointsOf } from '../lanes';
 import { groupsOf, isSound, setOut, sharedOf } from '../routes';
 import { engine, type InputKind } from '../engine';
 import type { Track } from '../format';
@@ -29,11 +29,12 @@ export function TrackMenu({ trackId, onClose }: { trackId: string; onClose: () =
   const t = p.tracks.find((x) => x.id === (trackId || id));
   if (!t) return null;
   const change = (c: Parameters<typeof setTrack>[2], what: string) => st.edit(setTrack(st.view.project, t.id, c), what, { sound: false });
-  const sound = isSound(t), line = v.lines[t.id]?.[0] ?? t.automation.find((l) => l.points.length)?.target ?? 'gainDb', group = p.tracks.find((x) => x.id === t.out);
+  const sound = isSound(t), line = v.lines[t.id]?.[0] ?? movedKnobs(t)[0] ?? st.touched.get(t.id) ?? 'gainDb', group = p.tracks.find((x) => x.id === t.out);
   const pan = t.pan === 0 ? 'Middle' : `${Math.round(Math.abs(t.pan) * 100)} ${t.pan < 0 ? 'left' : 'right'}`, volume = t.gainDb <= -59.5 ? 'Off' : `${t.gainDb > 0 ? '+' : ''}${t.gainDb.toFixed(1)} dB`;
   const main: MenuItem[] = [
     { label: 'Effects', icon: 'tune', more: true, onPress: () => st.set({ trackId: t.id, panel: 'effects', mixer: false, tab: 'tracks' }) },
-    { label: 'Automation', icon: 'curve', more: true, ...(t.automation.some((l) => l.points.length) ? { dotAfter: colorOfTrack(t) } : {}), onPress: () => st.openLine(t.id, line) },
+    { label: 'Automation', icon: 'curve', more: true, ...(movedKnobs(t).length ? { dotAfter: colorOfTrack(t) } : {}), onPress: () => st.openLine(t.id, line) },
+    ...(sound && t.clips.length ? [{ label: 'Movements', icon: 'cWave' as const, more: true, onPress: () => st.openMoves(t.id) }] : []),
     ...(t.role !== 'beat' && t.type === 'audio' ? [{ label: 'Pitch correction', icon: 'transpose' as const, more: true, onPress: () => st.set({ trackId: t.id, panel: 'pitch' as const, mixer: false, tab: 'tracks' as const }) }] : []),
     { label: 'Rename', icon: 'pen', onPress: () => setAsk({ what: 'name', text: t.name }) },
     ...(sound ? [{ label: 'Duplicate', icon: 'dup', onPress: () => { if (st.room()) st.edit(copyTrack(p, t.id), 'Duplicated a track'); } }] : []) as MenuItem[],

@@ -15,7 +15,8 @@ import { placeName } from '../trail';
 import { HelpMark } from '../ui/HelpMark';
 import { Ready } from '../ui/Ready';
 import { Icon } from '../ui/icons';
-import { KeptScroll, useKept } from '../ui/keep';
+import { Footed } from '../ui/Footed';
+import { useKept } from '../ui/keep';
 import { AskName, Bare, Button, Dots, Menu, MenuButton, Tap, Toggle, Txt, u } from '../ui/parts';
 import { C, colorOfTrack } from '../ui/theme';
 import { useScreen } from '../ui/screen';
@@ -35,13 +36,12 @@ export function MixesPage() {
   return (
     <View style={u.grow}>
       <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} /><Txt style={[u.grow, { fontSize: 19, fontWeight: '700' }]}>Mix Snapshots</Txt>{flat && foot}<HelpMark id="snapshots" /><Ready kind="mixes" title="Ready mixes" items={READY_MIXES} groups={MIX_GROUPS} what="Chose a ready mix" disabled={v.mode === 'recording'} put={(q, x) => x.make(q)} /></View>
-      <KeptScroll id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 6, paddingBottom: 20, gap: 14 }}>
+      <Footed foot={!flat && foot} id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 6, paddingBottom: 20, gap: 14 }}>
         {list.length ? <View style={s.grid}>{list.map((x) => { const on = isMix(p, x.id); return <Tap key={x.id} label={on ? `${x.name}, heard now` : `Bring back ${x.name}`} on={on} onPress={() => { if (on) engine.feel(); else st.recallMix(x.id, what); }} style={[s.tile, { width: wide }, on && { backgroundColor: '#1E3A0E' }]}>
           <Faders x={x} w={wide - 32} /><View style={{ flexDirection: 'row', alignItems: 'center', height: 36, marginRight: -12 }}><Txt lines={1} style={[u.grow, { fontSize: 15, fontWeight: '700', color: on ? C.brand : C.white }]}>{x.name}</Txt><Dots label={`Options for ${x.name}`} size={17} color={C.soft} onPress={() => setMenu(x.id)} /></View>{x.note ? <Txt lines={2} style={{ fontSize: 12.5, color: C.soft, marginTop: -8, marginBottom: 6 }}>{x.note}</Txt> : null}</Tap>; })}</View>
           : <View style={s.empty}><Icon name="layers" size={34} color={C.faint} /><Txt style={{ color: C.soft }}>No mixes yet</Txt></View>}
         {list.length > 0 && <View style={s.card}><Txt style={{ fontWeight: '600' }}>What a tap brings back</Txt><View style={{ flexDirection: 'row', gap: 7 }}>{KEPT.map((k) => { const on = what.includes(k.id); return <Tap key={k.id} label={k.name} on={on} onPress={() => { engine.feel(); const next = on ? what.filter((x) => x !== k.id) : [...what, k.id]; if (next.length) setWhat(next); }} style={[s.chip, on && { backgroundColor: C.brand }]}><Txt style={{ fontSize: 14, fontWeight: '600', color: on ? C.ink : C.white }}>{k.name}</Txt></Tap>; })}</View></View>}
-      </KeptScroll>
-      {!flat && foot}
+      </Footed>
       <Menu pop title={chosen?.name} onClose={() => setMenu('')} items={chosen ? [
         { label: 'Rename', icon: 'pen', onPress: () => setName({ id: chosen.id, text: chosen.name }) },
         { label: 'Note', icon: 'book', onPress: () => setName({ id: chosen.id, text: chosen.note ?? '', note: true }) },
@@ -74,7 +74,7 @@ function Against() {
 }
 
 const s = StyleSheet.create({
-  foot: { flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingVertical: 8 }, footUp: { paddingHorizontal: 0, paddingVertical: 0, marginRight: 8, gap: 8 }, low: { minHeight: 36, height: 36, borderRadius: 18, paddingHorizontal: 14 }, side: { borderRadius: 26, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 12 }, which: { height: 38, borderRadius: 19, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, backgroundColor: C.chip },
+  foot: { flexDirection: 'row', gap: 8, padding: 7 }, footUp: { paddingHorizontal: 0, paddingVertical: 0, marginRight: 8, gap: 8 }, low: { minHeight: 36, height: 36, borderRadius: 18, paddingHorizontal: 14 }, side: { borderRadius: 26, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 12 }, which: { height: 38, borderRadius: 19, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, backgroundColor: C.chip },
   top: { height: 48, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center' }, grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }, tile: { borderRadius: 20, backgroundColor: C.card, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6, gap: 8 },
   card: { borderRadius: 20, backgroundColor: C.card, padding: 16, gap: 12 }, chip: { flex: 1, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip }, empty: { alignItems: 'center', gap: 12, paddingVertical: 70 },
 });

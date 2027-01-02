@@ -10,8 +10,7 @@
 import { addEffect, unitById, unitOf, type UnitId } from './effects.ts';
 import type { AutomationPoint, Mod, Project, Track } from './format.ts';
 import { beatsPerBar, newId, SAMPLE_RATE, tempoOf } from './format.ts';
-import { holderOf, pointsOf, setPoints, targetsOf, thin, valueOn, WHOLE, type Target } from './lanes.ts';
-import { spread } from './curves.ts';
+import { heardLine, holderOf, pointsOf, setPoints, targetOf, targetsOf, thin, valueOn, WHOLE, type Target } from './lanes.ts';
 
 // Worked out here and not taken from edit.ts: format.ts needs this file, and edit.ts needs format.ts.
 const songLength = (p: Project): number => p.tracks.reduce((n, t) => t.clips.reduce((m, c) => (c.type === 'audio' ? Math.max(m, c.startFrame + c.lengthFrames) : m), n), 0) + SAMPLE_RATE * 3;
@@ -94,7 +93,7 @@ function marksOf(m: Mod): number[] {
 }
 /** Where a modulator is at a moment of the song. */
 export function modAt(p: Project, t: Track, m: Mod, frame: number): number {
-  if (m.kind === 'macro') { const line = pointsOf(t, `mods/${m.id}/value`); return line.length ? valueOn(line, frame) : m.value; }
+  if (m.kind === 'macro') { const line = heardLine(p, t, targetOf(p, t, `mods/${m.id}/value`)); return line.length ? valueOn(line, frame) : m.value; }
   if (m.kind === 'follow') { const e = envelope(p, t, m), i = Math.max(0, frame / 480), a = Math.floor(i); return (e[a] ?? 0) + ((e[a + 1] ?? 0) - (e[a] ?? 0)) * (i - a); }
   return waveAt(m, frame / roundOf(p, m));
 }
@@ -114,21 +113,21 @@ export function modLines(p: Project, t: Track): { target: string; points: Automa
   for (const id of new Set(mods.flatMap((m) => m.knobs.map((k) => k.target)))) {
     const g = all.find((x) => x.id === id);
     if (!g) continue;
-    const mine = mods.filter((m) => m.knobs.some((k) => k.target === id)), key = JSON.stringify([t.id, id, g.now, tempoOf(p), beatsPerBar(p), mine, pointsOf(t, id), mine.map((m) => pointsOf(t, `mods/${m.id}/value`)), unheard(p).length]), old = known.get(key);
+    const mine = mods.filter((m) => m.knobs.some((k) => k.target === id)), key = JSON.stringify([t.id, id, g.now, tempoOf(p), beatsPerBar(p), mine, pointsOf(t, id), mine.map((m) => pointsOf(t, `mods/${m.id}/value`)), (t.blocks ?? []).filter((b) => b.target === id || b.target.startsWith('mods/')), t.blocks ? t.clips.map((c) => (c.type === 'audio' ? [c.startFrame, c.lengthFrames] : 0)) : 0, unheard(p).length]), old = known.get(key);
     const points = old ?? movement(p, t, g, mine); if (!old) known.set(key, points);
     if (points.length) out.push({ target: id, points });
   }
   return out;
 }
 function movement(p: Project, t: Track, g: Target, mods: Mod[]): AutomationPoint[] {
-  const line = spread(pointsOf(t, g.id), g), base = (f: number) => g.place(line.length ? valueOn(line, f) : g.now), area = spans(p, t), long = area.reduce((n, s) => n + s.to - s.from, 0), frames = new Set<number>();
+  const line = heardLine(p, t, g), base = (f: number) => g.place(line.length ? valueOn(line, f) : g.now), area = spans(p, t), long = area.reduce((n, s) => n + s.to - s.from, 0), frames = new Set<number>();
   // So many looks that the line stays small, however fast it goes.
   const count = mods.reduce((n, m) => n + (m.kind === 'macro' ? 0 : m.kind === 'follow' ? long / 960 : (long / roundOf(p, m)) * marksOf(m).length), 0), every = Math.max(1, Math.ceil(count / MOST_POINTS));
   for (const s of area) {
     frames.add(s.from); frames.add(s.to);
     for (const q of line) if (q.frame > s.from && q.frame < s.to) { frames.add(q.frame); if (q.curve === 'hold') frames.add(Math.max(s.from, q.frame - 1)); }
     for (const m of mods) {
-      if (m.kind === 'macro') { for (const q of pointsOf(t, `mods/${m.id}/value`)) if (q.frame > s.from && q.frame < s.to) frames.add(q.frame); continue; }
+      if (m.kind === 'macro') { for (const q of heardLine(p, t, targetOf(p, t, `mods/${m.id}/value`))) if (q.frame > s.from && q.frame < s.to) frames.add(q.frame); continue; }
       if (m.kind === 'follow') { for (let f = Math.ceil(s.from / 960) * 960; f < s.to; f += 960 * every) frames.add(f); continue; }
       const round = roundOf(p, m), marks = marksOf(m);
       for (let k = Math.floor(s.from / round + m.phase) - 1; (k - m.phase) * round < s.to; k++) for (let i = 0; i < marks.length; i += marks.length > 4 ? every : 1) { const f = Math.round((k - m.phase + marks[i]) * round); if (f > s.from && f < s.to) frames.add(f); }

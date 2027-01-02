@@ -151,7 +151,7 @@ export function splitStretch(p: Project, at: number, frame: number): Project | n
 // ---- Other orders of the same song ----
 export const MOST_ORDERS = 8;
 type Held = NonNullable<SongOrder['held']>;
-const hold = (p: Project): Held => ({ tracks: p.tracks.map((t) => ({ id: t.id, clips: t.clips, takeGroups: t.takeGroups, automation: t.automation })), ...(p.parts ? { parts: p.parts } : {}), ...(p.timeFx ? { timeFx: p.timeFx } : {}), lines: p.master.automation });
+const hold = (p: Project): Held => ({ tracks: p.tracks.map((t) => ({ id: t.id, clips: t.clips, takeGroups: t.takeGroups, automation: t.automation, ...(t.blocks ? { blocks: t.blocks } : {}) })), ...(p.parts ? { parts: p.parts } : {}), ...(p.timeFx ? { timeFx: p.timeFx } : {}), lines: p.master.automation });
 export const ordersOf = (p: Project): SongOrder[] => p.orders ?? [];
 export const openOrder = (p: Project): SongOrder | undefined => ordersOf(p).find((x) => !x.held);
 /** A second order, which begins as a copy of this one and is opened at once. */
@@ -167,7 +167,7 @@ export function switchOrder(p: Project, id: string): Project {
   const to = ordersOf(p).find((x) => x.id === id);
   if (!to?.held) return p;
   const { parts: _p, timeFx: _t, ...rest } = p, held = to.held;
-  return { ...rest, tracks: p.tracks.map((t) => { const k = held.tracks.find((x) => x.id === t.id); return k ? { ...t, clips: k.clips, takeGroups: k.takeGroups, automation: k.automation } : t; }), master: { ...p.master, automation: held.lines }, ...(held.parts ? { parts: held.parts } : {}), ...(held.timeFx ? { timeFx: held.timeFx } : {}),
+  return { ...rest, tracks: p.tracks.map((t) => { const k = held.tracks.find((x) => x.id === t.id); if (!k) return t; const { blocks: _b, ...own } = t; return { ...own, clips: k.clips, takeGroups: k.takeGroups, automation: k.automation, ...(k.blocks ? { blocks: k.blocks } : {}) }; }), master: { ...p.master, automation: held.lines }, ...(held.parts ? { parts: held.parts } : {}), ...(held.timeFx ? { timeFx: held.timeFx } : {}),
     orders: p.orders!.map((x) => (x.id === id ? { id: x.id, name: x.name } : x.held ? x : { ...x, held: hold(p) })) };
 }
 export const renameOrder = (p: Project, id: string, name: string): Project => ({ ...p, orders: ordersOf(p).map((x) => (x.id === id ? { ...x, name } : x)) });

@@ -252,14 +252,14 @@ final class SongPainter {
     final float start = Math.max(0, X(0));
     int i = 0;
     while (i < n - 1 && X(p[3 * (i + 1)]) < start) i++;
-    path.moveTo(Math.min(start, X(p[3 * i])), (float) p[3 * i + 1] * D);
+    path.moveTo(x.on ? X(p[3 * i]) : Math.min(start, X(p[3 * i])), (float) p[3 * i + 1] * D); // `on`: it ends with its points
     for (; i < n; i++) {
       final float at = X(p[3 * i]), y = (float) p[3 * i + 1] * D;
       if (i > 0 && p[3 * i - 1] == 1) path.lineTo(at, (float) p[3 * i - 2] * D);
       path.lineTo(at, y);
       if (at > W) break;
     }
-    if (i >= n) path.lineTo(W, (float) p[3 * n - 2] * D);
+    if (i >= n && !x.on) path.lineTo(W, (float) p[3 * n - 2] * D);
     c.save(); c.clipRect(start, 0, W, H);
     stroke.setColor(x.color); stroke.setStrokeWidth(x.w * D); c.drawPath(path, stroke); c.restore();
   }

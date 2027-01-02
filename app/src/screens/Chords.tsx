@@ -13,7 +13,8 @@ import { findChords, hearChords } from '../making';
 import { studio, useStudio } from '../studio';
 import { placeName } from '../trail';
 import { keyName, NOTES } from '../tune';
-import { KeptScroll, useKept } from '../ui/keep';
+import { Footed } from '../ui/Footed';
+import { useKept } from '../ui/keep';
 import { anchorAt, Bare, Menu, MenuButton, Tap, Txt, u } from '../ui/parts';
 import { Icon } from '../ui/icons';
 import { Ready } from '../ui/Ready';
@@ -47,7 +48,7 @@ export function ChordsPage() {
     <View style={u.grow}>
       <ToolTop title="Chord Track" help="chords" foot={foot}><Ready kind="chords" title="Chord Track" items={PROGRESSIONS} groups={PROGRESSION_GROUPS} what="Put chords in" disabled={busy} begin={() => { old.current = p; }} play={{ on: v.heard === 'chords', toggle: () => void hearChords('chords', chordsIn(studio().view.project)) }}
         put={(before, x) => { const from = now && chordsIn(before).some((c) => c.id === now.id) ? now.at : 0, r = putChords(before, from, stepsIn(x, keyFor(before))); return r.project; }} own={(o) => ({ ...(o.data as Pick<Progression, 'list'>), id: o.id, name: o.name, note: '', group: 'Mine', own: true, steps: [] })} mine={() => (list.length ? { list: list.slice(0, 64).map((c) => ({ at: c.at - list[0].at, beats: c.beats, root: c.root, kind: c.kind })) } : null)} /></ToolTop>
-      <KeptScroll id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 4, paddingBottom: 18, gap: 16 }}>
+      <Footed foot={!wide && foot} id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 4, paddingBottom: 18, gap: 16 }}>
         {!list.length && <Txt style={[side, { color: C.soft, lineHeight: 21 }]}>No chords yet. Let it find them in your beat, take some from Presets, or tap a bar</Txt>}
         <ScrollView ref={strip} nestedScrollEnabled showsVerticalScrollIndicator={false} style={[side, { flexGrow: 0, maxHeight: (wide ? 2 : 4.5) * 56 }]} contentContainerStyle={{ gap: 6 }}>{Array.from({ length: rows }, (_, r) => { const from = r * row, here = at >= from && at < from + row; return <View key={r} style={{ height: 50, borderRadius: 10, overflow: 'hidden', backgroundColor: '#0E100E' }}>
           <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, flexDirection: 'row' }}>{Array.from({ length: per }, (_x, b) => <Tap key={b} label={`Bar ${r * per + b + 1}, free`} onPress={() => { engine.feel(); const last = [...list].reverse().find((c) => c.at < from + b * beats); putAt(from + b * beats, copied ?? nextFor(key, last)[0]); }} style={{ flex: 1, borderLeftWidth: b ? 1 : 0, borderColor: '#242824', padding: 5 }}><Txt style={{ fontSize: 10, color: C.faint }}>{r * per + b + 1}</Txt></Tap>)}</View>
@@ -64,8 +65,7 @@ export function ChordsPage() {
         <View style={[side, q.card, { gap: 4 }]}><Txt style={q.head}>What follows the chords</Txt>
           <Switch name="Harmonies" note="Other voices sing the notes of the chord" on={p.chords?.voices ?? true} onPress={() => follow({ voices: !(p.chords?.voices ?? true) })} /><Switch name="Tuning" note="The lead is tuned to notes that fit the chord" on={p.chords?.tune ?? false} onPress={() => follow({ tune: !(p.chords?.tune ?? false) })} /><Switch name="Play on Keys" note="Phrases with the chords of the song are played again" on={p.chords?.keys ?? true} onPress={() => follow({ keys: !(p.chords?.keys ?? true) })} />
         </View>
-      </KeptScroll>
-      {!wide && foot}
+      </Footed>
       <Menu pop title={menu === 'chord' && now ? nameOf(now) : menu === 'find' ? 'Listen to' : undefined} onClose={() => setMenu('')} items={menu === 'chord' && now ? [
         { label: 'Copy', icon: 'copy', onPress: () => { copied = { beats: now.beats, root: now.root, kind: now.kind }; st.say('Copied. Tap a free bar to paste it'); } }, ...(copied ? [{ label: 'Paste behind it', note: 'What lies behind makes room', icon: 'put' as const, onPress: () => putAt(now.at + now.beats, copied!, copied!.beats, true) }] : []), { label: 'Duplicate', icon: 'dup', onPress: () => putAt(now.at + now.beats, now, now.beats, true) },
         { label: 'Split in two', icon: 'split', line: true, disabled: now.beats < 0.5, onPress: () => edit(splitChord(p, now.id), 'Split a chord') }, { label: 'Move earlier', icon: 'back', disabled: list[0]?.id === now.id, onPress: () => edit(swapChord(p, now.id, -1), 'Moved a chord') }, { label: 'Move later', icon: 'right', disabled: list[list.length - 1]?.id === now.id, onPress: () => edit(swapChord(p, now.id, 1), 'Moved a chord') },

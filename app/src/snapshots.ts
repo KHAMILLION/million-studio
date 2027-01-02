@@ -6,7 +6,8 @@
 // compare. Only knobs, lines and ways are kept, never sounds, so one costs next to nothing.
 
 import { leadOf } from './align.ts';
-import type { AutomationLane, Project, Snapshot, SnapshotTrack, Track } from './format.ts';
+import { beginOf, clipSpan } from './blocks.ts';
+import type { AutoBlock, AutomationLane, Project, Snapshot, SnapshotTrack, Track } from './format.ts';
 import { newId, newTrack } from './format.ts';
 import { settleRoutes } from './routes.ts';
 
@@ -15,7 +16,7 @@ export const KEPT: { id: Kept; name: string }[] = [{ id: 'volume', name: 'Volume
 export const ALL_KEPT: Kept[] = KEPT.map((x) => x.id);
 export const snapshotsOf = (p: Project): Snapshot[] => p.snapshots ?? [];
 const put = (p: Project, list: Snapshot[]): Project => { const { snapshots: _s, ...rest } = p; return list.length ? { ...rest, snapshots: list } : rest; };
-const of = (t: Track): SnapshotTrack => JSON.parse(JSON.stringify({ id: t.id, gainDb: t.gainDb, pan: t.pan, mute: t.mute, solo: t.solo, effects: t.effects, effectsOff: t.effectsOff, blend: t.blend, preset: t.preset, mods: t.mods, tune: t.tune, type: t.type, name: t.name, color: t.color, out: t.out, outOff: t.outOff, sends: t.sends, automation: t.automation }));
+const of = (t: Track): SnapshotTrack => JSON.parse(JSON.stringify({ id: t.id, gainDb: t.gainDb, pan: t.pan, mute: t.mute, solo: t.solo, effects: t.effects, effectsOff: t.effectsOff, blend: t.blend, preset: t.preset, mods: t.mods, tune: t.tune, type: t.type, name: t.name, color: t.color, out: t.out, outOff: t.outOff, sends: t.sends, automation: t.automation, blocks: (t.blocks ?? []).map((b) => ({ ...b, sound: beginOf(t, b.clip) })) }));
 const look = (p: Project): Pick<Snapshot, 'master' | 'tracks'> => ({ master: JSON.parse(JSON.stringify({ gainDb: p.master.gainDb, finish: p.master.finish, automation: p.master.automation, mods: p.master.mods })), tracks: p.tracks.map(of) });
 export function keepMix(p: Project, now = new Date()): { project: Project; id: string } {
   const list = snapshotsOf(p), names = new Set(list.map((x) => x.name));
@@ -46,6 +47,8 @@ export function recallMix(p: Project, id: string, what: Kept[] = ALL_KEPT, only 
     const k = s.tracks.find((x) => x.id === t.id);
     if (!k || (only && t.id !== only)) return t;
     let n: Track = { ...t, automation: lines(t.automation, k.automation) };
+    // Blocks go back to the clips that are still there, to the same words of them.
+    if (k.blocks) { const then = k.blocks.filter((b) => has(sortOf(b.target))).flatMap((b): AutoBlock[] => { const { sound, ...own } = copy(b), at = beginOf(t, b.clip); return !clipSpan(t, b.clip) ? [] : [sound && at && sound[0] === at[0] ? { ...own, start: own.start + sound[1] - at[1] } : own]; }), all = [...(t.blocks ?? []).filter((b) => !has(sortOf(b.target))), ...then]; n = { ...without(n, 'blocks'), ...(all.length ? { blocks: all } : {}) }; }
     if (has('volume')) n = { ...n, gainDb: k.gainDb, pan: k.pan, mute: k.mute, solo: k.solo };
     if (has('effects')) n = { ...without(n, 'effectsOff', 'blend', 'preset', 'mods'), effects: copy(k.effects), ...some({ mods: copy(k.mods), effectsOff: k.effectsOff, blend: k.blend, preset: copy(k.preset) }) };
     // Notes placed by hand belong to the singing, not to the mix.
@@ -63,7 +66,8 @@ export function isMix(p: Project, id: string): boolean {
   const s = snapshotsOf(p).find((x) => x.id === id), now = look(p);
   if (!s || s.tracks.length !== p.tracks.length) return false;
   // Names and colours are not heard. What an older mix does not know does not count either.
-  const sign = (x: Pick<Snapshot, 'master' | 'tracks'>, old: boolean) => JSON.stringify([x.master.gainDb, x.master.finish ?? 0, old ? 0 : x.master.automation ?? [], x.master.mods ?? 0, [...x.tracks].sort((a, b) => (a.id < b.id ? -1 : 1)).map(({ name: _n, color: _c, type: _t, out, outOff, sends, automation, ...t }) => [t, ...(old ? [] : [out, outOff, sends, automation])])]);
+  const bare = s.tracks.some((t) => !t.blocks);
+  const sign = (x: Pick<Snapshot, 'master' | 'tracks'>, old: boolean) => JSON.stringify([x.master.gainDb, x.master.finish ?? 0, old ? 0 : x.master.automation ?? [], x.master.mods ?? 0, [...x.tracks].sort((a, b) => (a.id < b.id ? -1 : 1)).map(({ name: _n, color: _c, type: _t, out, outOff, sends, automation, blocks, ...t }) => [t, ...(old ? [] : [out, outOff, sends, automation]), ...(bare ? [] : [(blocks ?? []).map(({ sound: _s, ...b }) => b)])])]);
   const old = s.tracks.some((t) => !t.type);
   return sign(now, old) === sign({ master: s.master, tracks: s.tracks }, old);
 }
@@ -76,7 +80,7 @@ const change = (p: Project, which: (t: Track) => boolean, to: (t: Track) => Part
 const louder = (p: Project, by: number): Project | string => {
   if (!p.tracks.some(isVoice)) return NO_VOICE;
   // A volume with a line goes up or down with all of it.
-  return change(p, isVoice, (t) => ({ gainDb: Math.max(-60, Math.min(12, Math.round((t.gainDb + by) * 10) / 10)), automation: t.automation.map((l) => (l.target === 'gainDb' ? { ...l, points: l.points.map((q) => ({ ...q, value: q.value <= -59.5 ? q.value : Math.max(-60, Math.min(12, q.value + by)) })) } : l)) }));
+  return change(p, isVoice, (t) => ({ gainDb: Math.max(-60, Math.min(12, Math.round((t.gainDb + by) * 10) / 10)), automation: t.automation.map((l) => (l.target === 'gainDb' ? { ...l, points: l.points.map((q) => ({ ...q, value: q.value <= -59.5 ? q.value : Math.max(-60, Math.min(12, q.value + by)) })) } : l)), ...(t.blocks ? { blocks: t.blocks.map((b) => (b.target === 'gainDb' ? { ...b, points: b.points.map((q) => ({ ...q, value: q.value <= -59.5 ? q.value : Math.max(-60, Math.min(12, q.value + by)) })) } : b)) } : {}) }));
 };
 const NO_VOICE = 'There is no voice in this song yet', NO_BEAT = 'There is no beat in this song yet';
 export const READY_MIXES: ReadyMix[] = [

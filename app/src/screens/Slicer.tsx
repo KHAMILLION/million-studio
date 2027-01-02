@@ -12,7 +12,8 @@ import { assetOfClip, bar, barsOfClip, given, hearPad, hearSlices, hitsIn, padTo
 import { addCut, barsOf, BEATS, CUTS, cutsOf, dropCut, FINE, MOST_BARS, MOST_PADS, mostOver, moveCut, NO_STEPS, ORDER_GROUPS, ORDERS, PAD, padEnd, padsAt, setBars, setFine, setPad, stepsPerBar, type CutBy, type Pad, type SlicePlan, type Step } from '../slicer';
 import { studio, useStudio } from '../studio';
 import { placeName } from '../trail';
-import { KeptScroll, useKept } from '../ui/keep';
+import { Footed } from '../ui/Footed';
+import { useKept } from '../ui/keep';
 import { Num } from '../ui/Num';
 import { anchorAt, Bare, Button, Menu, MenuButton, Tap, Txt, u } from '../ui/parts';
 import { Icon } from '../ui/icons';
@@ -56,7 +57,7 @@ export function SlicerPage() {
       <ToolTop title="Slicer" help="slicer" foot={foot}><Ready kind="slicer" title="Slicer" color={color} items={ORDERS} groups={ORDER_GROUPS} disabled={busy || !ready} play={{ on: v.heard === 'slices', toggle: () => void hearSlices(plan, piece) }}
         begin={() => { old.current = plan; lastOrder.current = ''; }} run={(x) => { const seed = lastOrder.current === x.id ? throws + 1 : throws; setThrows(seed); lastOrder.current = x.id; change('plan' in x ? { ...plan, ...(x.plan as Partial<SlicePlan>) } : x.make(old.current ?? plan, { length: piece.length, framesPerBeat: beat, beatsPerBar: beats, key: p.key, seed })); }} drop={() => { if (old.current) change(old.current); }}
         own={(o) => ({ ...ORDERS[0], id: o.id, name: o.name, note: '', group: 'Mine', own: true, make: (y: SlicePlan) => { const d = o.data as Pick<SlicePlan, 'steps' | 'fine' | 'swing' | 'short'>; return { ...y, ...d, steps: d.steps.map((z) => (z ? { ...z, pad: z.pad % Math.max(1, y.pads.length) } : z)) }; } })} mine={() => ({ steps: plan.steps, fine: plan.fine, swing: plan.swing, short: plan.short })} /></ToolTop>
-      <KeptScroll id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 4, paddingBottom: 18, gap: 16 }}>
+      <Footed foot={!wide && foot} id={placeName(v)} style={u.grow} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 4, paddingBottom: 18, gap: 16 }}>
         <View style={side}><Wave name="The sound. Tap a piece to hear it, hold to cut there" shape={shape} length={piece.length} color={color} at={padAt >= 0 && pad ? pad.at + padAt : -1} part={pad ? { from: pad.at, to: padEnd(plan.pads, now, piece.length) } : null}
           marks={plan.pads.map((x, i) => ({ at: x.at, label: `Cut ${i}`, on: i === now && i > 0, still: i === 0 }))} onTap={(f) => { let i = plan.pads.length - 1; while (i > 0 && plan.pads[i].at > f) i--; if (ready) hit(i); }} onHold={(f) => { const r = addCut(plan, f, piece.length); if (r) { change({ ...r.plan, cut: 'hand' }); setAt(r.pad); } else st.say(plan.pads.length >= MOST_PADS ? '32 pieces is the most' : 'Too close to another cut'); }}
           onPull={(i, f, done) => { const next = moveCut(plan, i, f, piece.length); change({ ...next, cut: 'hand' }); setAt(i); if (done) void hearPad(next, i, piece); }} onMark={(i) => hit(i)} /></View>
@@ -83,8 +84,7 @@ export function SlicerPage() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Small name="Stop at the next one" on={plan.short} onPress={() => change({ ...plan, short: !plan.short })} /><View style={u.grow} /><Txt style={q.head}>Times over</Txt><Bare icon="minus" size={16} label="Fewer times" disabled={plan.over < 2} onPress={() => change({ ...plan, over: plan.over - 1 })} /><Num name="Times over" show={String(plan.over)} text={String(plan.over)} onSet={(x) => change({ ...plan, over: Math.max(1, Math.min(most, Math.round(x))) })} style={{ width: 24, alignItems: 'center' }} /><Bare icon="plus" size={16} label="More times" disabled={plan.over >= most} onPress={() => change({ ...plan, over: plan.over + 1 })} /></View>
         </View>}
         {!ready && <Txt style={[side, { color: C.soft }]}>Looking for the hits</Txt>}
-      </KeptScroll>
-      {!wide && foot}
+      </Footed>
       <Menu pop color={color} title={padMenu >= 0 ? `Pad ${padMenu + 1}` : undefined} onClose={() => setMenu(null)} items={padMenu >= 0 ? [
         { label: 'Play on Keys', note: 'This piece becomes an instrument', icon: 'keys', onPress: () => { given.piece = null; void padToKeys(plan, padMenu, piece); } },
         { label: 'Copy its sound', icon: 'copy', line: true, onPress: () => { const { at: _a, ...rest } = plan.pads[padMenu]; copied = rest; st.say('Copied'); } },
