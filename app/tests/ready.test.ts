@@ -11,6 +11,7 @@ import { createProject, fadeAt, newTrack, parseProject, serialiseProject, toEngi
 import { chordsOf, hitsOf } from '../src/keys.ts';
 import { engineLanes, pointsOf, valueOn } from '../src/lanes.ts';
 import { COLORS } from '../src/master.ts';
+import { READY_BLOCKS } from '../src/moves.ts';
 import { ALIGNS, fadeFrames, FADES, keepMoves, lastWord, MASTERS, MOVE_GROUPS, MOVES, PHRASES, phrase, putMoves, voiceOf, wordsIn, type Voice } from '../src/ready.ts';
 import { addPart, partsOf } from '../src/sections.ts';
 import { fromTemplate, TEMPLATES } from '../src/templates.ts';
@@ -37,7 +38,7 @@ test('the lines of a voice and the words in them are found', () => {
 });
 test('every ready move makes a song that can be saved and played, or says what it needs', () => {
   const { p, voice, sung } = song(), full = parted(p);
-  assert.equal(new Set(MOVES.map((x) => x.id)).size, MOVES.length); for (const g of MOVE_GROUPS) assert.ok(MOVES.filter((x) => x.group === g).length >= 3, g);
+  assert.equal(new Set(MOVES.map((x) => x.id)).size, MOVES.length); for (const g of MOVE_GROUPS) assert.ok([...READY_BLOCKS, ...MOVES].filter((x) => x.group === g).length >= 3, g);
   for (const x of MOVES) {
     const r = x.make({ p: full, t: full.tracks[0], at: 4.6 * S, voice: sung }); assert.ok(typeof r !== 'string', `${x.name}: ${r}`);
     sound(r); const t = r.tracks.find((o) => o.id === voice)!; assert.ok(t.automation.some((l) => l.points.length > 1), x.name);

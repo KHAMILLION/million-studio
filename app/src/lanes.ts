@@ -6,11 +6,12 @@
 // pure functions. A line belongs to one knob of one track, and its points are
 // places in the song. What the engine gets is worked out here as well.
 
+import { blockPoints, blockSpan, blocksOf, clipsOf } from './blocks.ts';
 import { placeOf, typed, typedIn, unitOf, valueAt as knobValue } from './effects.ts';
 import { spread } from './curves.ts';
 import type { AudioClip, AutomationLane, AutomationPoint, Project, Track, Tune } from './format.ts';
 import { modLines } from './mods.ts';
-import { newId } from './format.ts';
+import { newId, tempoOf } from './format.ts';
 import { masterChain } from './master.ts';
 import { numbersOf, resting } from './tune.ts';
 
@@ -84,6 +85,47 @@ export function valueOn(points: AutomationPoint[], frame: number): number {
   const a = points[lo], b = points[hi];
   return a.curve === 'hold' ? a.value : a.value + ((b.value - a.value) * (frame - a.frame)) / (b.frame - a.frame);
 }
+const MOMENT = 96; // 2 ms, so that a line that begins somewhere else never clicks
+const heard = new WeakMap<Track, Map<string, AutomationPoint[]>>();
+/** What a knob does through the whole song, in straight pieces: its line, and over it the blocks that lie on the clips. Nothing when nobody moves it. */
+export function heardLine(p: Project, t: Track | undefined, g: Target | undefined): AutomationPoint[] {
+  if (!t || !g) return [];
+  const own = pointsOf(t, g.id), blocks = blocksOf(t, g.id).filter((b) => !b.off);
+  if (!blocks.length) return spread(own, g);
+  const bpm = tempoOf(p), key = `${g.id}|${g.now}|${bpm}`, known = heard.get(t) ?? new Map<string, AutomationPoint[]>(), old = known.get(key);
+  if (old) return old;
+  heard.set(t, known);
+  // Where two lie over each other, the one that was made last is heard.
+  let all: { from: number; to: number; points: AutomationPoint[]; /** It goes up to the end of its clip. */ out: boolean }[] = [];
+  const clips = clipsOf(t);
+  for (const b of blocks) {
+    const s = blockSpan(t, b), points = s ? blockPoints(t, b, g, bpm) : [];
+    if (!s || !points.length) continue;
+    all = all.flatMap((x) => (x.to <= s.from || x.from >= s.to ? [x] : [...(x.from < s.from ? [{ ...x, to: s.from, out: false }] : []), ...(x.to > s.to ? [{ ...x, from: s.to }] : [])]));
+    all.push({ ...s, points: thin(spread(points, g), g, 0.004), out: clips.some((c) => c.id === b.clip && c.to <= s.to) });
+  }
+  all.sort((a, b) => a.from - b.from);
+  const base = spread(own, g), rest = (f: number) => clean(base.length ? drawnOn(base, f, g, base) : g.now), curve = g.step ? 'hold' as const : 'linear' as const, out: AutomationPoint[] = [];
+  const put = (frame: number, value: number, c: AutomationPoint['curve'] = curve) => { const f = Math.round(frame), last = out[out.length - 1]; if (last && f <= last.frame) { if (f === last.frame) out[out.length - 1] = { frame: f, value, curve: c }; } else out.push({ frame: f, value, curve: c }); };
+  const jump = (at: number, value: number) => { if (!g.step && out.length) { put(at, out[out.length - 1].value); put(at + MOMENT, value); } else put(at, value); };
+  const under = (from: number, to: number) => { for (const q of base) if (q.frame > from && q.frame < to) put(q.frame, q.value, q.curve); };
+  if (all.length && all[0].from > 0) { put(0, rest(0)); under(0, all[0].from); if (base.length) put(all[0].from, rest(all[0].from - 1)); }
+  all.forEach((x, i) => {
+    const at = (f: number) => clean(drawnOn(x.points, f, g, x.points)), next = all[i + 1]?.from ?? Infinity;
+    jump(x.from, at(x.from + (g.step || !out.length ? 0 : MOMENT)));
+    for (const q of x.points) if (q.frame > x.from + MOMENT && q.frame < x.to) put(q.frame, q.value, q.curve);
+    put(x.to, at(x.to - 1));
+    if (next <= x.to) return;
+    // Behind its clip there is only what rings out, and that stays as the block left it.
+    const clip = clips.find((c) => c.from >= x.to)?.from ?? Infinity, back = x.out && !base.length ? clip : x.to;
+    if (back >= next || back === Infinity) return;
+    jump(back, rest(back + MOMENT)); under(back + MOMENT, next); if (next < Infinity && base.length) put(next, rest(next - 1));
+  });
+  known.set(key, out);
+  return out;
+}
+/** Every knob of a track that is moved, by a line or by a block. */
+export const movedKnobs = (t: Track): string[] => [...new Set([...t.automation.filter((l) => l.points.length).map((l) => l.target), ...(t.blocks ?? []).map((b) => b.target)])];
 /** The same, as straight as it is drawn: in the way of the knob. */
 export const drawnOn = (line: AutomationPoint[], frame: number, g: Pick<Target, 'place' | 'value' | 'straight' | 'step'>, points = spread(line, g)): number =>
   (g.straight || g.step ? valueOn(points, frame) : g.value(valueOn(points.map((q) => ({ ...q, value: g.place(q.value) })), frame)));
@@ -205,17 +247,17 @@ export function giveBack(now: AutomationPoint[], old: AutomationPoint[], until: 
 }
 /** Lines of knobs that are not there any more are left out. */
 export function tidyLanes(p: Project): Project {
-  const lost = (t: Track) => (l: AutomationLane) => { const [what, id] = l.target.split('/'); return (what === 'effects' && !t.effects.some((e) => e.id === id)) || (what === 'sends' && !(t.sends ?? []).some((s) => s.to === id)); };
-  if (!p.tracks.some((t) => t.automation.length && t.automation.some(lost(t)))) return p;
-  return { ...p, tracks: p.tracks.map((t) => { const gone = lost(t); return t.automation.some(gone) ? { ...t, automation: t.automation.filter((l) => !gone(l)) } : t; }) };
+  const lost = (t: Track) => (l: { target: string }) => { const [what, id] = l.target.split('/'); return (what === 'effects' && !t.effects.some((e) => e.id === id)) || (what === 'sends' && !(t.sends ?? []).some((s) => s.to === id)); };
+  if (!p.tracks.some((t) => t.automation.some(lost(t)) || t.blocks?.some(lost(t)))) return p;
+  return { ...p, tracks: p.tracks.map((t) => { const gone = lost(t); if (!t.automation.some(gone) && !t.blocks?.some(gone)) return t; const { blocks, ...own } = t, left = blocks?.filter((b) => !gone(b)); return { ...own, automation: t.automation.filter((l) => !gone(l)), ...(left?.length ? { blocks: left } : {}) }; }) };
 }
 /** The lines of a copied track, for the new names of its effects. */
-export const renameLanes = (lanes: AutomationLane[], names: Map<string, string>): AutomationLane[] => lanes.map((l) => { const [what, id, key] = l.target.split('/'); return what === 'effects' ? { ...l, target: `effects/${names.get(id) ?? id}/${key}` } : l; });
+export const renameLanes = <T extends { target: string }>(lanes: T[], names: Map<string, string>): T[] => lanes.map((l) => { const [what, id, key] = l.target.split('/'); return what === 'effects' ? { ...l, target: `effects/${names.get(id) ?? id}/${key}` } : l; });
 
 /** The effects of a copied track under names of their own, and its lines with them. */
-export function ownEffects(t: Track): Pick<Track, 'effects' | 'automation' | 'mods'> {
+export function ownEffects(t: Track): Pick<Track, 'effects' | 'automation' | 'mods' | 'blocks'> {
   const names = new Map(t.effects.map((e) => [e.id, newId('fx')]));
-  return { effects: t.effects.map((e) => ({ ...e, id: names.get(e.id)! })), automation: renameLanes(t.automation, names), ...(t.mods ? { mods: t.mods.map((m) => ({ ...m, knobs: m.knobs.map((k) => { const [what, id, key] = k.target.split('/'); return what === 'effects' ? { ...k, target: `effects/${names.get(id) ?? id}/${key}` } : k; }) })) } : {}) };
+  return { effects: t.effects.map((e) => ({ ...e, id: names.get(e.id)! })), automation: renameLanes(t.automation, names), ...(t.blocks ? { blocks: renameLanes(t.blocks, names).map((b) => ({ ...b, id: newId('b') })) } : {}), ...(t.mods ? { mods: t.mods.map((m) => ({ ...m, knobs: m.knobs.map((k) => { const [what, id, key] = k.target.split('/'); return what === 'effects' ? { ...k, target: `effects/${names.get(id) ?? id}/${key}` } : k; }) })) } : {}) };
 }
 
 // ---- For the engine ----
@@ -247,20 +289,21 @@ function wholeLanes(p: Project): EngineLane[] {
   })];
 }
 export function engineLanes(p: Project, t: Track): EngineLane[] {
-  if (!t.automation.length && !t.mods?.length) return [];
+  if (!t.automation.length && !t.mods?.length && !t.blocks?.length) return [];
   if (t.id === WHOLE) return wholeLanes(p);
   const all = targetsOf(p, t), moved = modLines(p, t);
   // What a modulator moves comes as small pieces already, with the drawn line in it.
-  return [...moved.map((l) => ({ ...l, ready: true })), ...t.automation.filter((l) => !moved.some((m) => m.target === l.target)).map((l) => ({ ...l, ready: false }))].flatMap((l) => {
+  return [...moved.map((l) => ({ ...l, ready: true })), ...movedKnobs(t).filter((x) => !moved.some((m) => m.target === x)).map((target) => ({ target, points: heardLine(p, t, all.find((x) => x.id === target)), ready: false }))].flatMap((l) => {
     const g = all.find((x) => x.id === l.target), [what, id, key] = l.target.split('/');
     if (!g || !l.points.length || what === 'tune' || what === 'mods') return [];
     const target = what === 'gainDb' ? 'gain' : what === 'pan' ? 'pan' : what === 'sends' ? `send:${(t.sends ?? []).findIndex((s) => s.to === id)}` : `fx:${t.effects.findIndex((e) => e.id === id)}:${key}`;
-    return [{ target, points: (l.ready ? l.points : pieces(spread(l.points, g), g)).map(row).join('') }];
+    return [{ target, points: (l.ready ? l.points : pieces(l.points, g)).map(row).join('') }];
   });
 }
 /** What the lines on the autotune knobs make of one clip, in the frames of its sound. Empty without any. */
-export function tuneMoves(t: Track, c: Pick<AudioClip, 'startFrame' | 'sourceStartFrame' | 'lengthFrames'>): string {
-  const lines = t.tune?.on ? t.automation.filter((l) => l.target.startsWith('tune/') && l.points.length).map((l) => ({ ...l, points: spread(l.points) })) : [];
+export function tuneMoves(t: Track, c: Pick<AudioClip, 'startFrame' | 'sourceStartFrame' | 'lengthFrames'>, p?: Project): string {
+  const knobs = t.tune?.on ? movedKnobs(t).filter((x) => x.startsWith('tune/')) : [], all = p && knobs.length && t.blocks ? targetsOf(p, t) : [];
+  const lines = knobs.map((target) => ({ target, points: all.length ? heardLine(p!, t, all.find((g) => g.id === target)) : spread(pointsOf(t, target)) })).filter((l) => l.points.length);
   if (!lines.length) return '';
   const from = c.startFrame, to = from + c.lengthFrames, marks = new Set([from, to]);
   for (const l of lines) l.points.forEach((q, i) => {

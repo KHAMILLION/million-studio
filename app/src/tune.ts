@@ -184,7 +184,7 @@ export function numbersOf(x: Tune): { speed: number; amount: number; humanize: n
   return { speed: m ? 300 * Math.pow(1 - share, 1.6) : Math.max(style.slow ?? 0, speedOf(x.level)), amount: x.amount * reachOf(x.level), humanize: x.humanize, vibrato: x.vibrato, tone: Math.max(-12, Math.min(12, tone + x.tone)), hold: m ? (m.hold[0] + (m.hold[1] - m.hold[0]) * x.level) * share : 0, hum: !!m?.hum && share > 0.5, lead, layers };
 }
 /** A knob that moves through the song lays its voices with all of the style, and the moves turn them down. */
-export const resting = (t: Track): Tune => (t.automation.some((l) => l.target === 'tune/level' && l.points.length) ? { ...t.tune!, level: 1 } : t.tune!);
+export const resting = (t: Track): Tune => (t.automation.some((l) => l.target === 'tune/level' && l.points.length) || t.blocks?.some((b) => b.target === 'tune/level' && !b.off) ? { ...t.tune!, level: 1 } : t.tune!);
 export function tuneText(p: Project, t: Track): string {
   if (!t.tune?.on) return '';
   const { speed, amount, humanize, vibrato, tone, hold, hum, lead, layers } = numbersOf(resting(t)), key = keyOf(p, t), notes = notesOf(key).reduce((b, n) => b | (1 << n), 0);
