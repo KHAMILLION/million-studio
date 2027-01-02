@@ -76,7 +76,7 @@ export function ReadyList<T extends ReadyItem>({ kind, title, items, groups, now
   return (
     <Layer onBack={() => close(true)}>
       <Pressable style={StyleSheet.absoluteFill} onPress={() => close(true)} accessibilityLabel="Close presets" />
-      <Animated.View style={[s.sheet, { left: side, right: side, height: Math.round(height * (wide ? 0.86 : find !== null ? 0.9 : 0.58)), paddingBottom: bottom, transform: [{ translateY: come.interpolate({ inputRange: [0, 1], outputRange: [height * 0.4, 0] }) }] }]}><Frost corner={26} />
+      <Animated.View style={[s.sheet, { left: side, right: side, height: Math.round(height * (wide ? 0.86 : find !== null ? 0.9 : 0.58)), paddingBottom: bottom, transform: [{ translateY: come.interpolate({ inputRange: [0, 1], outputRange: [height * 0.4, 0] }) }] }]}><Frost corner={26} soft={26} tint="rgba(24,28,24,0.84)" />
         <View style={s.top}>
           <Bare icon="x" label={tried ? 'Put it back' : 'Close'} onPress={() => close(false)} />
           <Txt lines={1} style={s.title}>{title}</Txt>

@@ -84,17 +84,19 @@ export function StudioScreen() {
   const song = v.tab === 'tracks' && !Room && !v.panel, floats = !flat && !keys && (song || v.tab === 'settings' || (v.tab === 'advanced' && !v.page)), below = floats ? stack : 0;
   // At the upper end as well: what is long enough to be moved goes on under it.
   const slides = song || v.tab === 'settings' || v.tab === 'lyrics' || (v.tab === 'advanced' && !v.page), above = slides ? head : 0;
-  const pills = <View style={[(floats || flat) && s.pillsBox, flat && { backgroundColor: C.pale }]}>{floats && <Frost of="song" corner={22} whole={C.glass} />}<Pills style={[s.pills, (floats || flat) && { backgroundColor: 'transparent' }]} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: flat ? (room.width < 760 ? s.smaller : s.small) : s.pill, face: (on) => <><Icon name={icon} size={flat ? 19 : 21} color={on ? C.black : C.white} />{active[id] && <View style={[s.pillDot, flat && { right: 6, top: 5 }, { backgroundColor: on ? C.black : track ? colorOfTrack(track) : C.brand }]} />}</> }))} /></View>;
-  // Sideways all of them stand on one strip of glass, and glass on glass would show nothing.
-  const pane = (x: ReactNode, corner = 21) => <View style={[{ borderRadius: corner }, flat && { backgroundColor: C.pale }]}>{!flat && <Frost of="song" corner={corner} whole={C.glass} />}{x}</View>;
-  const exit = pane(<Round clear icon="back" label="Leave the studio" onPress={leave} />, 20), out = pane(<Round clear icon="share" label="Export" disabled={recording} onPress={async () => { await st.stop(); nav.go({ name: 'export' }); }} />, 20);
+  const rest = covered && v.mixer && v.mode !== 'stopped';
+  const pills = <View style={[(floats || flat) && s.pillsBox, flat && { backgroundColor: C.pale }]}>{floats && <Frost of="song" corner={22} whole={C.glass} calm={rest} />}<Pills style={[s.pills, (floats || flat) && { backgroundColor: 'transparent' }]} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: flat ? (room.width < 760 ? s.smaller : s.small) : s.pill, face: (on) => <><Icon name={icon} size={flat ? 19 : 21} color={on ? C.black : C.white} />{active[id] && <View style={[s.pillDot, flat && { right: 6, top: 5 }, { backgroundColor: on ? C.black : track ? colorOfTrack(track) : C.brand }]} />}</> }))} /></View>;
+  // All of them stand on one strip of glass. Four panes instead of one would cost four times as much while the song moves under them.
+  const pane = (x: ReactNode) => <View key={flat ? 'flat' : 'up'} style={{ borderRadius: 19, overflow: 'hidden', backgroundColor: C.pale }}>{x}</View>;
+  const exit = pane(<Round clear icon="back" label="Leave the studio" onPress={leave} />), out = pane(<Round clear icon="share" label="Export" disabled={recording} onPress={async () => { await st.stop(); nav.go({ name: 'export' }); }} />);
   const ears = !recording && track?.role !== 'beat' && <HearButton />;
   return (
     <View style={[u.grow, { paddingTop: edge.top ? 0 : flat ? 4 : 8, paddingBottom: edge.bottom || keys || flat ? 0 : 6 }]}>
       {/* Sideways there is little height, so everything around the song fits in one row. While typing, the words need all of it. */}
       <View pointerEvents="box-none" style={{ zIndex: 3 }} onLayout={(e) => setHead(Math.round(e.nativeEvent.layout.height))}>
-      {!flat ? <View pointerEvents="box-none" style={s.head}>{exit}{pane(tabs)}{out}</View> : !keys && <View style={[s.flat, room.width < 760 && { gap: 4, paddingHorizontal: 4 }]}>{slides && <Frost of="song" corner={0} lens={0} whole={C.black} />}{exit}{pane(tabs, 20)}{v.tab === 'tracks' && !Room && !v.fix && pills}<View style={u.grow} />{v.tab === 'tracks' && !Room && room.width > 850 && ears}<Transport />{out}</View>}
-      {!Room && !(flat && (keys || (v.tab === 'tracks' && (v.mixer || (v.panel && v.panel !== 'voice'))))) && (v.tab === 'tracks' || v.tab === 'lyrics' || (v.tab === 'advanced' && v.page === 'automation')) && <View>{slides && <Frost of="song" corner={0} lens={0} whole={C.black} />}<Ruler /></View>}
+      {slides && <Frost of="song" corner={0} lens={0} whole={C.black} calm={rest} />}
+      {!flat ? <View pointerEvents="box-none" style={s.head}>{exit}{pane(tabs)}{out}</View> : !keys && <View style={[s.flat, room.width < 760 && { gap: 4, paddingHorizontal: 4 }]}>{exit}{pane(tabs)}{v.tab === 'tracks' && !Room && !v.fix && pills}<View style={u.grow} />{v.tab === 'tracks' && !Room && room.width > 850 && ears}<Transport />{out}</View>}
+      {!Room && !(flat && (keys || (v.tab === 'tracks' && (v.mixer || (v.panel && v.panel !== 'voice'))))) && (v.tab === 'tracks' || v.tab === 'lyrics' || (v.tab === 'advanced' && v.page === 'automation')) && <Ruler />}
       </View>
       <View style={[u.grow, { overflow: 'hidden', marginBottom: -below, marginTop: -above }]}><AboveContext.Provider value={above}><BelowContext.Provider value={below}><Under id="song" style={u.grow}>
         {Room ? <Come key={v.page} from={26} style={u.grow}><Room /></Come> : v.tab !== 'tracks' ? <Come key={v.tab} from={26} style={u.grow}>{v.tab === 'lyrics' ? <Lyrics /> : v.tab === 'settings' ? <StudioSettings /> : <Advanced />}</Come>
@@ -103,9 +105,9 @@ export function StudioScreen() {
         {standing && <TrackStrip standing />}
       </Under></BelowContext.Provider></AboveContext.Provider></View>
       <View pointerEvents="box-none" onLayout={(e) => setStack(Math.round(e.nativeEvent.layout.height))}>
-      {v.turning && !v.moving && (v.tab === 'tracks' || v.page === 'automation') ? <MoveTool key={v.turning} /> : v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{!keys && !!v.pen && v.tab === 'tracks' && <Penning />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && !Room && !flat && <View pointerEvents="box-none" style={s.voice}>{pills}<View style={u.grow} />{ears && (floats ? <View style={s.earsBox}><Frost of="song" corner={22} />{ears}</View> : ears)}</View>}
+      {v.turning && !v.moving && (v.tab === 'tracks' || v.page === 'automation') ? <MoveTool key={v.turning} /> : v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{!keys && !!v.pen && v.tab === 'tracks' && <Penning />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && !Room && !flat && <View pointerEvents="box-none" style={s.voice}>{pills}<View style={u.grow} />{ears && (floats ? <View style={s.earsBox}><Frost of="song" corner={22} calm={rest} />{ears}</View> : ears)}</View>}
       {!keys && v.strip && !standing && <TrackStrip standing={false} />}
-      {!keys && !flat && <Transport floats={floats} />}</>}
+      {!keys && !flat && <Transport floats={floats} rest={rest} />}</>}
       </View>
       {!!v.moving && <MovesSheet />}
     </View>
@@ -124,10 +126,10 @@ function FixBar() {
   if (own) return <View style={s.fix}><Frost of="song" corner={24} />{recording ? words(v.counting ? String(v.counting) : 'Records the red part') : <><View style={{ flex: 1, flexDirection: 'row', gap: 6, paddingLeft: 8 }}>{([['Starts here', 0], ['Stops here', 1]] as const).map(([name, end]) => <Tap key={name} label={`Recording ${name.toLowerCase()}`} onPress={() => st.punchHere(end)} style={s.punch}><Txt lines={1} style={{ fontSize: 13, fontWeight: '600' }}>{name}</Txt></Tap>)}</View>{hear}{done}</>}</View>;
   return <View style={s.fix}><Frost of="song" corner={24} /><Bare icon="back" label="The line before" disabled={recording} onPress={() => void st.stepFix(-1)} />{words(recording ? (v.counting ? String(v.counting) : 'Sing the red line') : 'Sing this line')}<Bare icon="right" label="The next line" disabled={recording} onPress={() => void st.stepFix(1)} />{hear}{done}</View>;
 }
-function Transport({ side, floats }: { /** Over the song, as a bar of glass. */ floats?: boolean; /** Standing at the right end, for the rack when the phone lies. */ side?: boolean }) {
+function Transport({ side, floats, rest }: { /** The glass rests while the mixer moves over it. */ rest?: boolean; /** Over the song, as a bar of glass. */ floats?: boolean; /** Standing at the right end, for the rack when the phone lies. */ side?: boolean }) {
   const [clicks, setClicks] = useState(false), [ways, setWays] = useState(false), v = useStudio(), st = studio(), recording = v.mode === 'recording', playing = v.mode === 'playing', { width, wide } = useScreen(), tight = wide && !side && width < 760 ? s.tight : undefined, mixing = v.mixer && v.tab === 'tracks' && !v.panel, over = (!wide && v.tab !== 'tracks') || ['voice', 'effects', 'pitch'].includes(v.panel);
   return (
-    <View style={side ? s.side : [s.transport, wide && s.transportFlat, floats && s.bar]}>{floats && <Frost of="song" corner={30} />}
+    <View style={side ? s.side : [s.transport, wide && s.transportFlat, floats && s.bar]}>{floats && <Frost of="song" corner={30} calm={rest} />}
       <Bare style={tight} icon="mixer" label="Mixer" on={mixing || v.strip} disabled={recording} onPress={() => { if (mixing) closeMixer(width); else if (over && v.project.tracks.length) st.set({ strip: !v.strip }); else st.set({ mixer: true, tab: 'tracks', panel: '', regionId: '' }); }} />
       <Bare style={tight} icon="undo" label="Undo" disabled={!v.canUndo || recording} onPress={st.undo} />
       <Bare style={tight} icon="spot" label="Back to where you were, and from there to the beginning" disabled={recording} onPress={st.toMark} />

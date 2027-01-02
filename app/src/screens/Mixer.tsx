@@ -29,7 +29,7 @@ import { useScreen } from '../ui/screen';
 
 // The mixer: one pane of glass for each track, and the whole song below them.
 
-const STRIP = 84, SIDE = 58, FOOT = 104;
+const STRIP = 84, SIDE = 58, FOOT = 114;
 /** The pane of a track: clear glass in its own colour, and lit while the track is chosen. The others step back. */
 const paneOf = (color: string, on: boolean): ViewStyle => ({ backgroundColor: clear(color, on ? 0.34 : 0.13) });
 
@@ -61,7 +61,7 @@ export function Mixer() {
           <View style={[s.side, { top: tracks.length * STRIP, height: 62 }]}><Tap label="Add track" onPress={() => nav.go({ name: 'newTrack' })} style={s.add}><Icon name="plus" size={21} /></Tap></View>
         </View>
       </KeptScroll></Under>
-      <View style={[s.foot, { bottom: Math.max(4, below) }]}><Frost of="desk" corner={24} tint="rgba(30,34,30,0.72)" />
+      <View style={[s.foot, { bottom: Math.max(4, below) }]}><Frost of="desk" corner={24} tint="rgba(30,34,30,0.72)" whole="#20241F" calm={v.mode !== 'stopped'} />
         <View style={s.master}><Tap label="Show the level of the whole song" on={!metered} onPress={() => { engine.feel(); st.meter(''); }} style={[s.whole, !metered && { backgroundColor: C.brandDark }]}><Txt style={{ fontSize: 13, fontWeight: '600', color: metered ? C.white : C.brand }}>Whole song</Txt></Tap><Master />
           <Tap label="Mastering" on={finished} onPress={() => { engine.feel(); st.set({ panel: 'master', mixer: false }); }} style={[s.wand, finished && { backgroundColor: C.brand }]}><Icon name="wand" size={18} color={finished ? C.ink : C.white} /></Tap>
           <View style={{ marginLeft: -6, marginRight: -10 }}><Dots label="Options for the whole song" size={18} onPress={() => setWhole(true)} /></View></View>
