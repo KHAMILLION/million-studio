@@ -18,11 +18,7 @@ def look(what):
 os.makedirs("build", exist_ok=True)
 adb("shell", "wm", "size", "720x1600", check=False); adb("shell", "wm", "density", "320", check=False); adb("shell", "cmd", "overlay", "enable", "com.android.internal.display.cutout.emulation.tall", check=False); time.sleep(5)
 adb("install", "-r", "-g", sys.argv[1]); adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "millionstudio-poc://voice", PACKAGE); time.sleep(25)
-look("song!"); tap("Close panel"); tap("Advanced", 3); look("advanced!")
-for i in range(6):
-    adb("shell", "input", "swipe", "360", "1000", "360", "640", "500"); time.sleep(1.5)
-    if not look(f"scrolled {i + 1}"): time.sleep(5); look(f"scrolled {i + 1} later")
-    print("   Mix Snapshots at", bounds("Mix Snapshots")) if os.path.exists("build") else None
-look("end!"); print(adb("shell", "dumpsys", "gfxinfo", PACKAGE, check=False)[:1500])
+tap("Close panel"); tap("Advanced", 3)
+step7 = ("Vocal Align", "Time FX", "Mix Snapshots")
+for x in step7: print("found", x, t.find(x), bounds(x)); tap(x); print("   open:", tap("Back"))
 t.tools(); t.sounds()
-print("\n".join(l for l in adb("logcat", "-d", "-v", "raw", check=False).splitlines() if "FATAL" in l)[:2000])
