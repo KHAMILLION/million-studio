@@ -93,11 +93,14 @@ def bounds(label):
     return (0, 300, 1080, 1500)
 
 
+UNDER = ("Vocal Align", "Time FX", "Mix Snapshots", "Arranger")  # they stand on a page that goes on under the bar of glass
+
+
 def find(label):
-    """Scrolls down until something with this name can be seen."""
+    """Scrolls down until something with this name can be seen, and is not under a bar."""
     for _ in range(9):
         x0, y0, x1, y1 = bounds(label)
-        if (x0, y0, x1, y1) != (0, 300, 1080, 1500) and y1 - y0 > 60 and y0 > 260 and y1 < 1290: return True
+        if (x0, y0, x1, y1) != (0, 300, 1080, 1500) and y1 - y0 > 60 and y0 > 260 and y1 < (1080 if label in UNDER else 1290): return True
         adb("shell", "input", "swipe", "360", "1000", "360", "640", "500"); time.sleep(1.5)
     return False
 
