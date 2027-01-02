@@ -300,7 +300,8 @@ export function Tracks() {
   return (
     <View style={s.area} onLayout={(e) => setTall(e.nativeEvent.layout.height)}>
       <Under id="tracks" style={u.grow}><KeptScroll list={list1} id={`song/${v.project.id}/tracks/`} scrollEnabled={!held && !across && need > tall} onScroll={(e) => setScroll(e.nativeEvent.contentOffset.y)} scrollEventThrottle={32} showsVerticalScrollIndicator={false} contentContainerStyle={{ height: high }}>
-        <View style={{ height: high }} {...hands} accessible accessibilityLabel={`Timeline with ${list.length} tracks`}>
+        <View style={{ height: high }} {...hands}>
+          <View pointerEvents="none" accessible accessibilityLabel={`Timeline with ${list.length} tracks`} style={{ position: 'absolute', left: 0, right: 0, top: above, bottom: 0 }} />
           {list.map((t, i) => <View key={t.id} pointerEvents="none" style={[s.row, { top: tops[i] }, t.id === v.trackId && { backgroundColor: tint(colorOfTrack(t), 0.13) }]} />)}
           <SongCanvas style={{ position: 'absolute', left: 0, right: 0, top: 0, height: high }} scene={look} />
           {list.map((t, i) => linesOf(t).map((target, k) => <View key={`${t.id}/${target}`} style={[s.line, { top: tops[i] + ROW + k * LANE }]}><LaneView track={t} target={target} scale={scale} onBusy={setAcross} /><LaneChip track={t} target={target} /></View>))}

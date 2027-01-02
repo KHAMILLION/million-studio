@@ -39,7 +39,11 @@ def main():
     note("The app turns with the phone", bounds("Leave the studio")[1] < 200)
     tap("Mixer", 3); shot("look-9-sideways-mixer"); tap("Mixer", 2); tap("Advanced", 3); shot("look-10-sideways-advanced"); tap("Automation", 3); shot("look-11-sideways-automation")
     adb("shell", "settings", "put", "system", "user_rotation", "0"); time.sleep(4); shot("look-12-upright"); note("And back", bounds("Automation") != (0, 300, 1080, 1500))
-    tap("Back", 2); tap("Routing", 3); shot("look-13-routing"); tap("Presets for Routing", 3); shot("look-14-presets"); tap("One reverb for all voices", 2); tap("Done", 2); shot("look-15-map")
+    # Movements: chosen from the list, turned in their panel, and seen under their clip.
+    tap("Movements", 4); shot("look-30-movements"); tap("Slow drift", 2); tap("Done", 3); shot("look-31-automation-page"); tap("Done", 2)
+    tap("Tracks", 3); shot("look-32-song-with-blocks")
+    tap("Mixer", 3); shot("look-33-mixer"); tap("Play", 3); shot("look-34-mixer-playing"); frames("mixer of glass while playing"); tap("Stop", 2); tap("Mixer", 2)
+    tap("Settings", 3); shot("look-35-settings"); tap("Lyrics", 3); shot("look-36-lyrics"); tap("Advanced", 3); tap("Routing", 3); shot("look-13-routing"); tap("Presets for Routing", 3); shot("look-14-presets"); tap("One reverb for all voices", 2); tap("Done", 2); shot("look-15-map")
     # The large tools of 0.18, as Android draws them.
     # A clip is chosen first, for they work on one. They come in the order of the page, which keeps its place.
     tap("Tracks", 3); x = bounds("Timeline with 1 tracks"); adb("shell", "input", "tap", str((x[0] + x[2]) // 2 + 90), str(x[1] + 60)); time.sleep(2); tap("Advanced", 3)

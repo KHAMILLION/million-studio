@@ -335,7 +335,7 @@ export function AutomationPage() {
         <MenuButton label={`When I let go: ${v.settings.latch ? 'it stays there' : 'the old line comes back'}. Choose`} disabled={v.writing || v.mode === 'recording'} onPress={() => setHow(true)} style={[s.how, flat && { height: 36, width: 50 }]}><Icon name={v.settings.latch ? 'cHold' : 'cSmooth'} size={17} /><Icon name="chev" size={11} color={C.soft} /></MenuButton></View>;
   return (
     <View style={u.grow}>
-      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} />{(!flat || width > 760) && <Txt lines={1} style={[!flat && u.grow, { fontSize: 19, fontWeight: '700' }]}>Automation</Txt>}{flat && <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12 }}><View style={{ flex: 1, maxWidth: 300 }}><Pens /></View><View style={u.grow} />{recorder}</View>}<HelpMark id="automation" />
+      <View style={s.top}><Bare icon="back" label="Back" onPress={st.back} />{(!flat || width > 760) && <Txt lines={1} style={[!flat && u.grow, { fontSize: width < 400 ? 16 : 19, fontWeight: '700' }]}>Automation</Txt>}{flat && <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12 }}><View style={{ flex: 1, maxWidth: 300 }}><Pens /></View><View style={u.grow} />{recorder}</View>}<HelpMark id="automation" />
         {forTrack && <Tap label="Movements" disabled={v.mode === 'recording'} onPress={() => { engine.feel(); st.set({ moving: forTrack.id }); }} style={s.presets}><Icon name="cWave" size={16} />{width > 345 && <Txt style={{ fontSize: 13, fontWeight: '700' }}>Movements</Txt>}</Tap>}
         <MenuButton label="Add a line" onPress={() => setAdding(true)} style={u.bare}><Icon name="plus" /></MenuButton></View>
       {!flat && <Pens />}
@@ -362,7 +362,7 @@ export function AutomationPage() {
 }
 
 const s = StyleSheet.create({
-  presets: { height: 34, borderRadius: 17, paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: C.chip }, lane: { position: 'absolute', left: 0, right: 0, height: LANE - 1, overflow: 'hidden' }, chip: { position: 'absolute', left: 4 }, chipIn: { minWidth: 60, height: 38, borderRadius: 10, paddingHorizontal: 8, justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.78)' },
+  presets: { height: 34, borderRadius: 17, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.chip }, lane: { position: 'absolute', left: 0, right: 0, height: LANE - 1, overflow: 'hidden' }, chip: { position: 'absolute', left: 4 }, chipIn: { minWidth: 60, height: 38, borderRadius: 10, paddingHorizontal: 8, justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.78)' },
   top: { height: 48, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center' }, head: { height: HEAD, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 8 }, none: { color: C.faint, textAlign: 'center', marginTop: 60 },
   tools: { position: 'absolute', right: 10, flexDirection: 'row', borderRadius: 22, paddingHorizontal: 4, height: 44, alignItems: 'center' }, value: { height: 32, minWidth: 54, borderRadius: 16, paddingHorizontal: 11, marginHorizontal: 3, alignItems: 'center', justifyContent: 'center', backgroundColor: C.chip },
   word: { width: 54, fontSize: 12, fontWeight: '600', color: C.soft }, shaper: { position: 'absolute', left: 10, right: 10, borderRadius: 20, paddingLeft: 14, paddingRight: 4, paddingVertical: 4, flexDirection: 'row', alignItems: 'center', gap: 4 },

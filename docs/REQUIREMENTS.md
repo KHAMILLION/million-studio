@@ -170,6 +170,12 @@ Set by the project owner on 23 and 28 December 2026. A change that breaks one of
 | 163 | Instruments, drum machine, piano roll, arpeggio, chords and scale (105 to 109) | `instrument.cpp`, `drums.cpp`, `parts.ts`, `screens/Drums.tsx`, `Roll.tsx`, `Instrument.tsx` |
 | 164 | MIDI keyboard over USB (110) | `Midi.kt`, `screens/Midi.tsx` |
 | 165 | Sound library with own sounds (111) | `screens/Library.tsx`, `making.ts` |
+| 166 | After a finger rested on the song, and with an instrument open, Play, Stop and Record always work (153 to 155) | `setSong` in `engine.cpp`, the queue in `engine.ts`, `reload` in `studio.ts` |
+| 167 | Automation lies under its clip as a block and behaves like a clip: tap, hold, drag, pull the ends, split, copy, paste, duplicate, delete, the same menu. It is as long as its clip and goes along with it. A line for the whole track stays possible (128, 129) | `blocks.ts`, `screens/Lines.tsx`, `screens/Moves.tsx` |
+| 168 | Ready movements that follow the tempo, also in the studio and not only in Advanced, and a panel that changes speed, depth, shape, first side and softness while they are heard (130 to 133, 142) | `READY_BLOCKS` in `moves.ts`, `MoveTool` and `MovesSheet` in `screens/Moves.tsx` |
+| 169 | Bend a line between two points, repeat by pulling the end, linked copies, send to another knob or track, flip, backwards, stronger, calmer, stretch, fewer points, switch off, the knob touched last stands first, save as one's own (134 to 141) | `moves.ts`, `screens/Moves.tsx`, `screens/Lines.tsx` |
+| 170 | Glass has a light of its own, so it looks the same over a black page. Tabs, exit, share, ruler, tools, feet of pages and the pages behind them (143 to 147) | `Glass.kt`, `ui/frost.tsx`, `ui/Footed.tsx`, `screens/Studio.tsx` |
+| 171 | The mixer is glass over the song: a clear pane in the colour of each track, slim faders in which the sound glows, the chosen one lit, the whole song on a pane of its own (148 to 152) | `screens/Mixer.tsx`, `ui/glass.tsx` |
 
 Also standing: everything works without internet and without an account; the project format is documented and names no engine; effects are real sound processing; affordable phones come first; builds are repeatable.
 
