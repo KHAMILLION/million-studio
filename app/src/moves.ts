@@ -11,7 +11,7 @@ import { spread } from './curves.ts';
 import { UNITS, type UnitId } from './effects.ts';
 import type { AutoBlock, AutomationPoint, Movement, Project, Track } from './format.ts';
 import { tempoOf } from './format.ts';
-import { drawnOn, heardLine, lineFor, movedKnobs, pointsOf, setPoints, shapeSpan, takeSpan, targetOf, thin, type Target } from './lanes.ts';
+import { drawnOn, heardLine, lineFor, movedKnobs, pointsOf, setPoints, shapeSpan, shiftLine, takeSpan, targetOf, thin, type Target } from './lanes.ts';
 import { ECHOES, need, tuned, type Move, type MoveAt } from './ready.ts';
 
 const bare = (t: Track): Track => { const { blocks: _b, ...rest } = t; return rest; };
@@ -44,7 +44,7 @@ export function toPoints(p: Project, id: string): Project {
   const f = findBlock(p, id), s = f && blockSpan(f.track, f.block), g = f && targetOf(p, f.track, f.block.target);
   if (!f || !s || !g || !f.block.move) return p;
   const c = clipsOf(f.track).find((x) => x.id === f.block.clip)!, begin = c.from + f.block.start;
-  return changeBlock(p, id, { move: undefined, points: even(blockPoints(f.track, f.block, g, tempoOf(p)), g, s.from, s.to).map((q) => ({ ...q, frame: q.frame + s.from - begin })) });
+  return changeBlock(p, id, { move: undefined, points: thin(even(blockPoints(f.track, f.block, g, tempoOf(p)), g, s.from, s.to), g, 0.008).map((q) => ({ ...q, frame: q.frame + s.from - begin })) });
 }
 export type Turn = 'flip' | 'back' | 'stronger' | 'calmer' | 'thin' | 'fill';
 /** One step for a whole block. A movement keeps following the tempo. */
@@ -67,6 +67,15 @@ export function turnBlock(p: Project, id: string, how: Turn): Project {
   if (how === 'thin') return put(thin(pts, g, 0.02));
   const a = pts[0].frame, z = pts[pts.length - 1].frame;
   return z - a < 1 || one ? p : put(pts.map((q) => ({ ...q, frame: Math.round(from + ((q.frame - a) * (to - from)) / (z - a)) })).filter((q, i, x) => !i || q.frame > x[i - 1].frame));
+}
+/** The knob is turned while blocks move it: it goes, and everything in the blocks goes along. */
+export function liftBlocks(p: Project, trackId: string, g: Target, from: number, to: number): Project {
+  const by = g.place(to) - g.place(from), up = (v: number) => g.value(Math.max(0, Math.min(1, g.place(v) + by))), [what, id, key] = g.id.split('/'), rest = up(g.now);
+  return { ...p, tracks: p.tracks.map((t): Track => {
+    if (t.id !== trackId) return t;
+    const blocks = t.blocks?.map((b) => (b.target === g.id && !b.move ? { ...b, points: shiftLine(b.points, g, from, to) } : b)), own = { ...t, ...(blocks ? { blocks } : {}) };
+    return what === 'gainDb' || what === 'pan' ? { ...own, [what]: rest } : what === 'effects' ? { ...own, effects: t.effects.map((e) => (e.id === id ? { ...e, params: { ...e.params, [key]: rest } } : e)) } : what === 'tune' && t.tune ? { ...own, tune: { ...t.tune, [id]: rest } } : what === 'sends' ? { ...own, sends: t.sends?.map((s) => (s.to === id ? { ...s, gainDb: rest } : s)) } : what === 'mods' ? { ...own, mods: t.mods?.map((m) => (m.id === id ? { ...m, value: rest } : m)) } : own;
+  }) };
 }
 /** The same block for another knob, or for a clip of another track at the same moment of the song. */
 export function sendBlock(p: Project, id: string, trackId: string, target = ''): { project: Project; id: string } | string {
@@ -139,7 +148,10 @@ export function putBlocks(p: Project, trackId: string, clips: string[], x: Ready
 }
 /** A move that is worked out from the words and the parts of the song. What it does to a track with clips becomes blocks, unless a line was there. */
 export function putMove(x: MoveAt, m: Pick<Move, 'make'>): Project | string {
-  const r = m.make(x);
+  return asBlocks(x, m.make(x));
+}
+/** What a move added to a track, as blocks on its clips. */
+export function asBlocks(x: Pick<MoveAt, 't'>, r: Project | string): Project | string {
   if (typeof r === 'string' || !clipsOf(x.t).length) return r;
   const now = r.tracks.find((t) => t.id === x.t.id)!, had = new Set(movedKnobs(x.t));
   return now.automation.filter((l) => !had.has(l.target)).reduce((q, l) => toBlocks(q, x.t.id, l.target), r);

@@ -13,7 +13,7 @@ import { createProject, parseProject, serialiseProject, type Asset, type Automat
 import { engineLanes, heardLine, setPoints, targetOf, tidyLanes, tuneMoves, valueOn } from '../src/lanes.ts';
 import { modLines, NEW_MOD, setMods } from '../src/mods.ts';
 import { isMix, keepMix, recallMix } from '../src/snapshots.ts';
-import { clipFor, keepBlock, putBlocks, putMove, READY_BLOCKS, sendBlock, toBlocks, toPoints, toTrackLine, turnBlock } from '../src/moves.ts';
+import { clipFor, keepBlock, liftBlocks, putBlocks, putMove, READY_BLOCKS, sendBlock, toBlocks, toPoints, toTrackLine, turnBlock } from '../src/moves.ts';
 import { MOVES } from '../src/ready.ts';
 import { changeTune, resting } from '../src/tune.ts';
 
@@ -143,6 +143,7 @@ test('a block is turned over, played backwards, made stronger, opened as points 
   const short = putInBlock(p, id, [pt(S * 6, -1), pt(S * 8, 1)]); near(at(turnBlock(short, id, 'fill'), S * 9), 0);
   let v = putBlocks(song(), voice(song()).id, [], READY_BLOCKS[0]); assert.equal(typeof v, 'string'); const s = song(); v = putBlocks(s, voice(s).id, [clip(s).id], READY_BLOCKS[0]); assert.ok(typeof v !== 'string'); const m = v.ids[0], q = v.project;
   const pts = toPoints(q, m); assert.ok(!findBlock(pts, m)!.block.move && findBlock(pts, m)!.block.points.length > 4); for (const x of [4.5, 7, 11.2]) near(at(pts, S * x), at(q, S * x), 0.02); again(pts); near(at(turnBlock(q, m, 'flip'), S * 7), -at(q, S * 7), 0.02);
+  const up = liftBlocks(p, voice(p).id, targetOf(p, voice(p), 'pan')!, 0, 0.1); near(at(up, S * 4 + 200), -0.9); near(voice(up).pan, 0.1); near(at(up, S * 2), 0.1); again(up);
   // To the volume of the same clip, and to the beat at the same moment.
   const same = sendBlock(p, id, voice(p).id, 'gainDb'); assert.ok(typeof same !== 'string'); assert.ok(at(same.project, S * 5, voice(p).id, 'gainDb') < -25); const beat = p.tracks.find((t) => t.role !== 'voice')!, over = sendBlock(p, id, beat.id); assert.ok(typeof over !== 'string'); for (const x of [5, 9, 13]) near(at(over.project, S * x, beat.id), at(p, S * x)); near(at(over.project, S * 2, beat.id), 0); again(over.project);
   assert.equal(typeof sendBlock(moveRegion(p, regions(p, beat)[0].id, S * 90), id, beat.id), 'string');

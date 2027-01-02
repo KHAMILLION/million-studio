@@ -61,7 +61,7 @@ export function Ready<T extends ReadyItem>(props: Props<T>) {
   </>;
 }
 const seek = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
-function ReadyList<T extends ReadyItem>({ kind, title, items, groups, now, color = C.brand, put, what = 'Chose a preset', after, run, drop, play, above, own, mine, face, onClose }: Props<T> & { onClose: () => void }) {
+export function ReadyList<T extends ReadyItem>({ kind, title, items, groups, now, color = C.brand, put, what = 'Chose a preset', after, run, drop, play, above, own, mine, face, onClose }: Props<T> & { onClose: () => void }) {
   const v = useStudio(), st = studio(), { height, width, wide } = useScreen(), side = wide ? Math.max(0, (width - 620) / 2) : 0, { bottom } = useSafeAreaInsets(), come = useComing(COMING), [group, setGroup] = useKept(`ready/${kind}`, 'All'), [find, setFind] = useState<string | null>(null);
   const [on, setOn] = useState(now ?? ''), [tried, setTried] = useState(false), [naming, setNaming] = useState<{ id: string; text: string } | null>(null), [menu, setMenu] = useState<T | null>(null), over = useRef(false);
   const kept = own ? st.ownOf(kind).map(own) : [], all = [...kept, ...items], loved = v.settings.loved ?? [], star = (x: T) => `${kind}:${x.id}`;

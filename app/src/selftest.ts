@@ -5,7 +5,9 @@
 import { version } from '../package.json';
 import { Asset as BundledFile } from 'expo-asset';
 
-import { addFix, addTrack, setRegion, addImport, addRounds, addTake, regions, silentPart, treatRegion, UNTREATED, songLength, vocalIndex } from './edit';
+import { READY_BLOCKS, putBlocks } from './moves';
+import { settleBlocks } from './blocks';
+import { addFix, addTrack, moveRegion, setRegion, addImport, addRounds, addTake, regions, silentPart, treatRegion, UNTREATED, songLength, vocalIndex } from './edit';
 import { addEffect, applyPreset, freshParams, paramsFor, MOST_UNITS, PRESETS, UNITS } from './effects';
 import { BEATS, beatNotes, helpText, KITS, newPart, NO_HELP, noteText, partFrames, patchText, readyIns } from './parts';
 import { engine, WARP_KINDS, LEVELS, suggestedLevel, type Level, type Status } from './engine';
@@ -376,6 +378,32 @@ export async function runSelfTest(options: { seconds: number; level?: Level; onS
     deleteFile(out.uri);
     const [straight, soft, slow, smooth] = heard;
     return { pass: ok.every(Boolean) && s.missedFrames === 0 && s.state === 'playing' && made >= 12 && points > 20 && soft > straight && straight > smooth && smooth > slow && slow > 0, detail: `${ok.length} settings of ${delays.length} delays while playing, ${s.missedFrames} missed frames. ${voice.lines.length} lines found, ${made} moves with ${points} points. Fades: ${heard.map((x) => x.toFixed(3)).join(', ')}` };
+  });
+
+  await check('Another song while one plays, and the song while an instrument is open', async () => {
+    const states: string[] = [], now = () => states.push(engine.status().state), errors: string[] = [], calm = (x: Promise<unknown>) => x.catch((e) => { errors.push(String(e).slice(0, 60)); });
+    await load(project); await engine.play(0); await wait(500);
+    // The song is changed under the finger, and played again at once.
+    await load(project); await engine.play(48000); await wait(400); now();
+    // Orders that are given without waiting for the last one still come in their order.
+    for (let i = 0; i < 12; i++) { void calm(engine.stop()); void calm(load(project)); void calm(engine.play(i * 24000)); await wait(i % 3 ? 15 : 120); }
+    await engine.play(0); await wait(400); now(); await engine.stop(); await wait(200); now();
+    const open = await engine.holdInstrument(patchText(readyIns('keys-grand'), () => undefined), '', -1).then(() => true, () => false); engine.press(60, 0.8); await wait(300);
+    await calm(load(project)); await calm(engine.playOn(0, 0)); await wait(500); now(); await engine.stop(); await engine.dropInstrument(); await wait(200); now();
+    return { pass: open && !errors.length && states.join() === 'playing,playing,stopped,playing,stopped', detail: `${states.join(', ')}${errors.length ? `. ${errors.slice(0, 3).join('; ')}` : ''}` };
+  });
+
+  await check('Automation that lies on its clip, and every movement', async () => {
+    const at = vocalIndex(project), t = project.tracks[at], own = regions(project, t)[0], out = newAudioFile(project), beat = regions(project, project.tracks[0])[0], alone = (p: Project): Project => ({ ...p, tracks: [{ ...p.tracks[0], effects: [], automation: [], mute: false, solo: false }] });
+    // A fade over the clip, heard at its beginning and near its end, and the same after the clip was moved.
+    const fade = putBlocks(alone(project), project.tracks[0].id, [beat.id], READY_BLOCKS.find((x) => x.name === 'Fades over the clip')!); if (typeof fade === 'string') return { pass: false, detail: fade };
+    const moved = settleBlocks(fade.project, moveRegion(fade.project, beat.id, beat.start + 96000)), long = beat.end - beat.start, heard: number[] = [];
+    for (const [p, by] of [[fade.project, 0], [moved, 96000]] as const) { await engine.exportWav(toEngineSong(p, assetUri(project)).song, out.uri, 24); heard.push(await engine.peakBetween(out.uri, beat.start + by, Math.round(long * 0.15)), await engine.peakBetween(out.uri, beat.start + by + Math.round(long * 0.85), Math.round(long * 0.1))); }
+    deleteFile(out.uri);
+    await load(project); await engine.play(0); await wait(300); let made = 0, points = 0; const ok: boolean[] = [];
+    for (const x of READY_BLOCKS) { const r = putBlocks(project, t.id, [own.id], x); if (typeof r === 'string') continue; made++; const lanes = engineLanes(r.project, r.project.tracks[at]); points += lanes.reduce((n, l) => n + l.points.split(';').length, 0); ok.push(await engine.setEffects(at, engineEffects(r.project.tracks[at], r.project), lanes)); await wait(60); }
+    await wait(200); const s = engine.status(); await engine.stop();
+    return { pass: made === READY_BLOCKS.length && ok.every(Boolean) && s.missedFrames === 0 && s.state === 'playing' && heard[1] < heard[0] * 0.5 && Math.abs(heard[0] - heard[2]) < 0.02 && Math.abs(heard[1] - heard[3]) < 0.02, detail: `${made} movements with ${points} points while playing, ${s.missedFrames} missed frames. The fade: ${heard.map((x) => x.toFixed(3)).join(', ')}` };
   });
 
   await check('Our own sounds, and one of them played on keys', async () => {

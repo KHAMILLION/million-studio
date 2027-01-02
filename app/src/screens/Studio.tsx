@@ -31,6 +31,7 @@ import { RollPage } from './Roll';
 import { Advanced } from './Advanced';
 import { MasteringPanel, TunerPanel } from './Master';
 import { ClipTool } from './ClipTool';
+import { MovesSheet, MoveTool } from './Moves';
 import { EffectsPanel, Rack } from './Effects';
 import { Mixer, stands, STANDING, TrackStrip } from './Mixer';
 import { PitchPanel } from './Pitch';
@@ -63,9 +64,9 @@ export function StudioScreen() {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       const now = st.view;
       const to = st.behind();
-      if (now.mode === 'recording') void st.stop(); else if (now.tool) st.closeTool(); else if (now.strip) st.set({ strip: false }); else if (now.rack === 'chain' && now.tab === 'tracks' && st.rackOut) st.rackOut();
+      if (now.mode === 'recording') void st.stop(); else if (now.turning) st.set({ turning: '' }); else if (now.tool) st.closeTool(); else if (now.strip) st.set({ strip: false }); else if (now.rack === 'chain' && now.tab === 'tracks' && st.rackOut) st.rackOut();
       else if (to && now.mixer && !now.panel && placeName(to) === placeName(ROOT)) closeMixer(wide.current);
-      else if (to) st.back(); else if (now.regionId || now.many.length) st.set({ regionId: '', many: [] }); else void goBack.current();
+      else if (to) st.back(); else if (now.regionId || now.many.length || now.block) st.set({ regionId: '', many: [], block: '' }); else void goBack.current();
       return true;
     });
     return () => sub.remove();
@@ -80,7 +81,7 @@ export function StudioScreen() {
   // Drums, instruments, notes and sounds belong to the tracks, and take the whole room while they are open.
   const Room = v.tab === 'tracks' ? ROOMS[v.page] : undefined;
   // The song goes on under the bars, which are glass. A page that has its own end stays above them.
-  const floats = !flat && !Room && v.tab === 'tracks' && !v.panel && !v.tool && !v.fix, below = floats ? stack : 0;
+  const floats = !flat && !Room && v.tab === 'tracks' && !v.panel && !v.tool && !v.turning && !v.fix, below = floats ? stack : 0;
   const pills = <View style={!flat && floats && s.pillsBox}>{!flat && floats && <Frost of="song" corner={22} whole={C.glass} />}<Pills style={[s.pills, !flat && floats && { backgroundColor: 'transparent' }]} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: flat ? (room.width < 760 ? s.smaller : s.small) : s.pill, face: (on) => <><Icon name={icon} size={flat ? 19 : 21} color={on ? C.black : C.white} />{active[id] && <View style={[s.pillDot, flat && { right: 6, top: 5 }, { backgroundColor: on ? C.black : track ? colorOfTrack(track) : C.brand }]} />}</> }))} /></View>;
   const exit = <Round icon="back" label="Leave the studio" onPress={leave} />, out = <Round icon="share" label="Export" disabled={recording} onPress={async () => { await st.stop(); nav.go({ name: 'export' }); }} />;
   const ears = !recording && track?.role !== 'beat' && <HearButton />;
@@ -96,10 +97,11 @@ export function StudioScreen() {
         {standing && <TrackStrip standing />}
       </Under></BelowContext.Provider></View>
       <View pointerEvents="box-none" onLayout={(e) => setStack(Math.round(e.nativeEvent.layout.height))}>
-      {v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{!keys && !!v.pen && v.tab === 'tracks' && <Penning />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && !Room && !flat && <View pointerEvents="box-none" style={s.voice}>{pills}<View style={u.grow} />{ears && (floats ? <View style={s.earsBox}><Frost of="song" corner={22} />{ears}</View> : ears)}</View>}
+      {v.turning && !v.moving && (v.tab === 'tracks' || v.page === 'automation') ? <MoveTool key={v.turning} /> : v.tab === 'tracks' && v.tool ? <ClipTool /> : <>{!keys && v.writing && v.page !== 'automation' && <Writing />}{!keys && !!v.pen && v.tab === 'tracks' && <Penning />}{v.tab === 'tracks' && v.fix ? <FixBar /> : v.tab === 'tracks' && !Room && !flat && <View pointerEvents="box-none" style={s.voice}>{pills}<View style={u.grow} />{ears && (floats ? <View style={s.earsBox}><Frost of="song" corner={22} />{ears}</View> : ears)}</View>}
       {!keys && v.strip && !standing && <TrackStrip standing={false} />}
       {!keys && !flat && <Transport floats={floats} />}</>}
       </View>
+      {!!v.moving && <MovesSheet />}
     </View>
   );
 }

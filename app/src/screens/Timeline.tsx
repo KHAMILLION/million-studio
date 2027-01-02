@@ -314,7 +314,7 @@ export function Tracks() {
       )}
       <DotTools top={(id, target) => { const i = list.findIndex((t) => t.id === id), k = i < 0 ? -1 : linesOf(list[i]).indexOf(target), y = (tops[i] ?? 0) + ROW + k * LANE - scroll; return k < 0 ? null : y + LANE + 50 < tall ? y + LANE + 4 : y - 48; }} />
       {!chosen && !many.size && toolRow >= 0 && !held && !v.tool && <View style={[s.tools, { top: Math.max(4, toolsTop) }, clear]}><Frost of="tracks" corner={22} /><Tap label="Paste at the line" onPress={st.paste} style={s.paste}><Icon name="put" color={C.brand} /><Txt style={{ fontWeight: '600', fontSize: 14 }}>Paste</Txt></Tap></View>}
-      {!empty && !v.tool && <View style={[s.bring, { bottom: 12 + below, borderRadius: 23 }]}><Frost of="tracks" corner={23} whole={C.glass} /><Round clear icon="note" label="Import a sound" size={46} onPress={() => st.importFile()} /></View>}
+      {!empty && !v.tool && !v.block && !v.dot && !v.span && <View style={[s.bring, { bottom: 12 + below, borderRadius: 23 }]}><Frost of="tracks" corner={23} whole={C.glass} /><Round clear icon="note" label="Import a sound" size={46} onPress={() => st.importFile()} /></View>}
       <TrackMenu trackId={trackMenu} onClose={() => setTrackMenu('')} />
     </View>
   );
@@ -346,6 +346,7 @@ function clipMenu(p: Project, r: Region): MenuItem[] {
     { label: 'Duplicate', icon: 'dup', onPress: st.duplicateClip },
     ...(next && rejoin(p, [r.id, next]) ? [{ label: 'Rejoin with the next clip', icon: 'join' as const, onPress: () => st.rejoin([r.id, next]) }] : []),
     ...(next ? [{ label: 'Merge with the next clip', icon: 'merge' as const, onPress: () => void st.merge([r.id, next]) }] : []),
+    { label: 'Movements', icon: 'cWave', more: true, onPress: () => { const f = findRegion(p, r.id); if (f) st.openMoves(f.track.id); } },
     { label: 'Effects for this clip', icon: 'tune', more: true, onPress: st.clipEffects },
     { label: 'Gain', icon: 'gain', line: true, more: true, value: g.gainDb ? gainText(g.gainDb) : undefined, onPress: () => st.openTool('gain') },
     { label: 'Normalize', icon: 'normal', onPress: st.normalize },
