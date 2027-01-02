@@ -87,14 +87,15 @@ export function StudioScreen() {
   const rest = covered && v.mixer && v.mode !== 'stopped';
   const pills = <View style={[(floats || flat) && s.pillsBox, flat && { backgroundColor: C.pale }]}>{floats && <Frost of="song" corner={22} whole={C.glass} calm={rest} />}<Pills style={[s.pills, (floats || flat) && { backgroundColor: 'transparent' }]} mark={{ borderRadius: 19 }} value={panel} onPick={(name) => { engine.feel(); st.set({ panel: v.panel === name ? '' : (name as Panel), mixer: false }); }} items={PANELS.map(([id, label, icon]) => ({ id, label, disabled: recording, style: flat ? (room.width < 760 ? s.smaller : s.small) : s.pill, face: (on) => <><Icon name={icon} size={flat ? 19 : 21} color={on ? C.black : C.white} />{active[id] && <View style={[s.pillDot, flat && { right: 6, top: 5 }, { backgroundColor: on ? C.black : track ? colorOfTrack(track) : C.brand }]} />}</> }))} /></View>;
   // All of them stand on one strip of glass. Four panes instead of one would cost four times as much while the song moves under them.
-  const pane = (x: ReactNode) => <View key={flat ? 'flat' : 'up'} style={{ borderRadius: 19, overflow: 'hidden', backgroundColor: C.pale }}>{x}</View>;
-  const exit = pane(<Round clear icon="back" label="Leave the studio" onPress={leave} />), out = pane(<Round clear icon="share" label="Export" disabled={recording} onPress={async () => { await st.stop(); nav.go({ name: 'export' }); }} />);
+  const pane = (x: ReactNode, name = 'tabs') => <View key={`${name}${flat ? ' flat' : ''}`} style={{ borderRadius: 19, overflow: 'hidden', backgroundColor: C.pale }}>{x}</View>;
+  const exit = pane(<Round clear icon="back" label="Leave the studio" onPress={leave} />, 'exit'), out = pane(<Round clear icon="share" label="Export" disabled={recording} onPress={async () => { await st.stop(); nav.go({ name: 'export' }); }} />, 'out');
   const ears = !recording && track?.role !== 'beat' && <HearButton />;
   return (
     <View style={[u.grow, { paddingTop: edge.top ? 0 : flat ? 4 : 8, paddingBottom: edge.bottom || keys || flat ? 0 : 6 }]}>
       {/* Sideways there is little height, so everything around the song fits in one row. While typing, the words need all of it. */}
       <View pointerEvents="box-none" style={{ zIndex: 3 }} onLayout={(e) => setHead(Math.round(e.nativeEvent.layout.height))}>
-      {slides && <Frost of="song" corner={0} lens={0} whole={C.black} calm={rest} />}
+      {/* While the song runs under it, this widest strip rests. So playing costs no more than without it. */}
+      {slides && <Frost of="song" corner={0} lens={0} whole={song ? '#1A1D1A' : C.black} calm={rest || (song && v.mode !== 'stopped')} />}
       {!flat ? <View pointerEvents="box-none" style={s.head}>{exit}{pane(tabs)}{out}</View> : !keys && <View style={[s.flat, room.width < 760 && { gap: 4, paddingHorizontal: 4 }]}>{exit}{pane(tabs)}{v.tab === 'tracks' && !Room && !v.fix && pills}<View style={u.grow} />{v.tab === 'tracks' && !Room && room.width > 850 && ears}<Transport />{out}</View>}
       {!Room && !(flat && (keys || (v.tab === 'tracks' && (v.mixer || (v.panel && v.panel !== 'voice'))))) && (v.tab === 'tracks' || v.tab === 'lyrics' || (v.tab === 'advanced' && v.page === 'automation')) && <Ruler />}
       </View>

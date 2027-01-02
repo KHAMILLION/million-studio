@@ -123,7 +123,7 @@ export const LaneView = memo(function LaneView({ track, target, scale, top = 0, 
       },
       onPanResponderMove: (_, e) => {
         const a = act.current, pen = a.v.mode === 'recording' ? '' : a.v.pen;
-        if (Math.hypot(e.dx, e.dy) > 7) cancel();
+        if (Math.hypot(e.dx, e.dy) > (bends >= 0 ? 3 : 7)) cancel();
         if (pen && e.numberActiveTouches > 1 && mode !== 'scrub') { mode = 'scrub'; begin = e.dx; if (moved) st.line(a.track.id, a.target, now, '', true); moved = null; setLive(null); onBusy(true); }
         if (pen && mode === '' && Math.hypot(e.dx, e.dy) > 4 && a.g) {
           onBusy(true);
@@ -140,7 +140,7 @@ export const LaneView = memo(function LaneView({ track, target, scale, top = 0, 
         }
         if (mode === '' && picked >= 0 && Math.hypot(e.dx, e.dy) > 4) { mode = 'point'; engine.feel('lift'); }
         else if (mode === '' && grip && Math.abs(e.dx) > 4) { held = spanOf(hit); mode = held ? grip : 'done'; engine.feel('lift'); }
-        else if (mode === '' && bends >= 0 && Math.abs(e.dy) > 5 && Math.abs(e.dy) > Math.abs(e.dx)) { mode = 'bend'; engine.feel('lift'); }
+        else if (mode === '' && bends >= 0 && Math.abs(e.dy) > 3 && Math.abs(e.dy) > Math.abs(e.dx)) { mode = 'bend'; engine.feel('lift'); }
         // A chosen block goes with the finger at once, like a chosen clip.
         else if (mode === '' && ready && Math.abs(e.dx) > 5) lift();
         else if (mode === '' && picked < 0 && !ready && Math.abs(e.dx) > 5 && Math.abs(e.dx) > Math.abs(e.dy)) { mode = 'scrub'; begin = e.dx; onBusy(true); }
