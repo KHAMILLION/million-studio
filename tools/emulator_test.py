@@ -358,7 +358,7 @@ def sounds():
         along(group)
         for x in names: find(x); tap(x, 4); shot("18-" + x[6:].lower()); tap("Remove " + x, 2); tap("Add effect", 3); along(group)
     adb("shell", "input", "keyevent", "BACK"); time.sleep(1); tap("Show " + last, 2); tap("Presets for " + last, 3); shot("17-presets"); tap("Slow tide"); note("A ready setting is put on and kept", tap("Done"))
-    tap("Back"); tap("Close panel"); tap("Advanced"); tap("Automation"); tap("Movements", 3); shot("17-moves"); tap("Last word of every line", 3); shot("17-moves-on"); note("A ready move draws its line", tap("Done") and there("Goes in")); tap("Tracks")
+    tap("Back"); tap("Close panel"); tap("Advanced"); tap("Automation"); tap("Movements", 3); shot("17-moves"); tap("Echo on every other bar", 3); shot("17-moves-on"); note("A ready move draws its line", tap("Done") and there("Goes in")); tap("Tracks")
     # What our own copy in Google Drive looks like when it is opened from there: the song without its sounds.
     script = """import { createProject, serialiseProject } from './app/src/format.ts'; process.stdout.write(serialiseProject({ ...createProject('Out of Drive'), id: 'drive1' }))"""
     open("build/drive.million", "w").write(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True).stdout)
